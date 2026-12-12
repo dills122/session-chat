@@ -8,7 +8,8 @@ targets = [
 
 [advisories]
 ignore = [
-  { id = "RUSTSEC-2024-0436", reason = "Re-reviewed at Task 10 start on 2026-09-05: paste 1.0.15 remains an unmaintained transitive Linux-only macro dependency through pinned iroh 1.1.0/netwatch, with no safe upgrade. It has no protocol or cryptographic authority. Owner: @dills122. Remove or review again by 2026-12-04." },
+  { id = "RUSTSEC-2024-0436", reason = "Re-reviewed at Task 10 start on 2026-09-05: paste 1.0.15 remains an unmaintained transitive Linux-only macro dependency through pinned iroh 1.1.0/netwatch, with no safe upgrade. It has no protocol or cryptographic authority. Owner: @dills122. Re-reviewed 2026-12-12: still present through netlink-packet-core/netdev/netwatch with no safe upgrade. Remove or review again by 2027-03-12." },
+  { id = "RUSTSEC-2026-0543", reason = "Reviewed 2026-12-12: chrono 0.4.45 is flagged unmaintained, not vulnerable, and has no safe upgrade. It is a Windows-only transitive dependency of pinned iroh 1.1.0 through netwatch and wmi, used for WMI timestamp parsing with no protocol, cryptographic, or authority role. Owner: @dills122. Remove or review again by 2027-03-12." },
 ]
 
 [licenses]
@@ -24,16 +25,22 @@ allow = [
 ]
 confidence-threshold = 0.8
 exceptions = [
-  # Re-reviewed at Task 10 start on 2026-09-05. These are exact transitive
+  # Re-reviewed at Task 10 start on 2026-09-05 (webpki-roots re-pinned on
+  # 2026-12-12 for RUSTSEC-2026-0381). These are exact transitive
   # dependencies of pinned iroh 1.1.0 and do not permit the license for
   # unrelated crates or later versions.
   { allow = ["MPL-2.0"], crate = "attohttpc@0.30.1" },
   { allow = ["Zlib"], crate = "foldhash@0.2.0" },
   { allow = ["BSD-2-Clause"], crate = "spez@0.1.2" },
-  { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots@1.0.9" },
+  { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots@1.0.12" },
   # Exact Windows support dependency of pinned cap-std 4.0.3. Keep the
   # LLVM exception coupled to Apache-2.0 and scoped to this reviewed version.
   { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "winx@0.36.4" },
+  # Reviewed 2026-12-12 for RUSTSEC-2026-0502. libsqlite3-sys 0.40 builds the
+  # SQLCipher amalgamation from sqlcipher-src, whose package license adds the
+  # SQLite blessing (public-domain dedication) and WTFPL (bundled libtomcrypt)
+  # to MIT and BSD-3-Clause. Neither is copyleft. Scoped to this exact version.
+  { allow = ["blessing", "WTFPL"], crate = "sqlcipher-src@420.0.0" },
 ]
 
 [bans]
