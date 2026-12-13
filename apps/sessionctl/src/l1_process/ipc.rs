@@ -249,48 +249,5 @@ pub(super) fn read_bounded_regular_file(
     path: &Path,
     maximum: usize,
 ) -> Result<Vec<u8>, SessionCtlError> {
-    let before = fs::symlink_metadata(path).at_stage("network invitation metadata")?;
-    if !before.file_type().is_file()
-        || before.len() == 0
-        || before.len() > u64::try_from(maximum).map_err(|_| stage("network invitation bound"))?
-    {
-        return Err(stage("network invitation file"));
-    }
-
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt as _;
-        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
-    }
-    let file = options.open(path).at_stage("network invitation read")?;
-    let after = file.metadata().at_stage("network invitation metadata")?;
-    if !after.file_type().is_file()
-        || after.len() != before.len()
-        || after.len() == 0
-        || after.len() > u64::try_from(maximum).map_err(|_| stage("network invitation bound"))?
-    {
-        return Err(stage("network invitation file"));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt as _;
-        if before.dev() != after.dev() || before.ino() != after.ino() {
-            return Err(stage("network invitation file"));
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt as _;
-        if before.file_attributes() & 0x400 != 0 || after.file_attributes() & 0x400 != 0 {
-            return Err(stage("network invitation file"));
-        }
-    }
-    read_bounded(file, maximum)
+    read_bounded(crate::handoff::open_regular_file(path, maximum)?, maximum)
 }

@@ -175,6 +175,19 @@ The Iroh tests require local loopback socket access. Public N0 endpoint
 construction and reachability cases remain ignored unless an operator
 explicitly runs them with network access.
 
+## Local terminal check on 2026-12-12
+
+On macOS arm64, `sessionctl-fast-adapter loopback` published a fresh test
+authority, imported it to a second file, reloaded it through the join reader,
+and completed the common delivery case. Both joiner snapshots selected
+`direct` with `relay_available=false`. The joiner reported
+`byte_identity=pass` and both roles reported `status=complete`.
+This uses local endpoints with relay and public discovery disabled.
+
+The [operator checklist](../../apps/sessionctl/FAST_HANDOFF.md) separates this
+check from public runs. The [two-computer membership check](sessionctl-net-2026-12-12.md)
+exercised a different command and did not measure the selected route.
+
 ## Open Task 10 evidence
 
 - real two-computer direct and relay runs through the prepared common-adapter

@@ -52,5 +52,7 @@ pub use controller::{
     run_l1_process_demo, run_l1_process_internal_role, run_two_terminal_host, run_two_terminal_join,
 };
 pub use model::L1ProcessReport;
-pub use network::{run_network_host, run_network_join, run_network_loopback_demo};
+pub use network::{
+    import_network_invitation, run_network_host, run_network_join, run_network_loopback_demo,
+};
 pub use resources::resolve_l1_process_git_commit;

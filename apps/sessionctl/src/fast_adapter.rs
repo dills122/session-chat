@@ -2,17 +2,13 @@
 
 use std::{
     fmt,
-    fs::{self, File},
-    io::{self, Read, Write},
+    io::{self, Write},
     path::{Path, PathBuf},
     str::FromStr,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-#[cfg(unix)]
-use std::fs::OpenOptions;
-
-use same_file::Handle;
+use crate::handoff::{FastAdapterAuthorityFileGuard, read_download, validate_new_handoff_paths};
 use session_transport::{
     ContentSecurityClaimV1, DispatchControl, OperationBudget, fast_profile_disclosure_v1,
 };
@@ -167,114 +163,6 @@ impl DispatchControl for LiveDispatchControl {
     }
 }
 
-/// Owns one atomically published Fast operator handoff and, before best-effort
-/// removal, confirms that the pathname still identifies the published file.
-/// A concurrent pathname swap after that comparison remains possible.
-#[doc(hidden)]
-pub struct FastAdapterAuthorityFileGuard {
-    published: Option<GuardedAuthorityPath>,
-    temporary: Option<GuardedAuthorityPath>,
-}
-
-struct GuardedAuthorityPath {
-    path: PathBuf,
-    identity: Handle,
-}
-
-impl FastAdapterAuthorityFileGuard {
-    /// Publishes a new bounded handoff file without replacing an existing path.
-    pub fn create(path: PathBuf, bytes: &[u8]) -> Result<Self, SessionCtlError> {
-        Self::create_with_identity(path, bytes, |file| {
-            file.try_clone().and_then(Handle::from_file)
-        })
-    }
-
-    fn create_with_identity(
-        path: PathBuf,
-        bytes: &[u8],
-        retain_published_identity: impl FnOnce(&File) -> std::io::Result<Handle>,
-    ) -> Result<Self, SessionCtlError> {
-        if bytes.is_empty() || bytes.len() > MAX_FAST_OPERATOR_HANDOFF_BYTES {
-            return Err(stage("Fast adapter handoff bound"));
-        }
-        let temporary = validate_new_handoff_paths(&path)?;
-        #[cfg(unix)]
-        let file = {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            let mut options = OpenOptions::new();
-            options
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW);
-            map_stage(options.open(&temporary), "Fast adapter handoff create")?
-        };
-        #[cfg(windows)]
-        let file = map_stage(
-            session_native_fs::create_owner_only_file(&temporary),
-            "Fast adapter handoff create",
-        )?;
-        let temporary_identity =
-            map_stage(Handle::from_file(file), "Fast adapter handoff identity")?;
-        let mut guard = Self {
-            published: None,
-            temporary: Some(GuardedAuthorityPath {
-                path: temporary.clone(),
-                identity: temporary_identity,
-            }),
-        };
-        let temporary_file = guard
-            .temporary
-            .as_mut()
-            .expect("temporary authority exists while it is written")
-            .identity
-            .as_file_mut();
-        map_stage(
-            temporary_file.write_all(bytes),
-            "Fast adapter handoff write",
-        )?;
-        map_stage(temporary_file.sync_all(), "Fast adapter handoff sync")?;
-        let published_identity = map_stage(
-            retain_published_identity(temporary_file),
-            "Fast adapter handoff identity",
-        )?;
-        map_stage(
-            fs::hard_link(&temporary, &path),
-            "Fast adapter handoff publish",
-        )?;
-        let published_path_identity =
-            map_stage(Handle::from_path(&path), "Fast adapter handoff identity")?;
-        if published_path_identity != published_identity {
-            return Err(stage("Fast adapter handoff identity"));
-        }
-        #[cfg(windows)]
-        map_stage(
-            session_native_fs::verify_owner_only_file(temporary_file),
-            "Fast adapter handoff permissions",
-        )?;
-        guard.published = Some(GuardedAuthorityPath {
-            path,
-            identity: published_identity,
-        });
-        remove_guarded_path(&mut guard.temporary)?;
-        Ok(guard)
-    }
-
-    /// Removes the owned paths when their retained identities still match.
-    pub fn remove(&mut self) -> Result<(), SessionCtlError> {
-        remove_guarded_path(&mut self.published)?;
-        remove_guarded_path(&mut self.temporary)?;
-        Ok(())
-    }
-}
-
-impl Drop for FastAdapterAuthorityFileGuard {
-    fn drop(&mut self) {
-        let _ = remove_guarded_path(&mut self.published);
-        let _ = remove_guarded_path(&mut self.temporary);
-    }
-}
-
 /// Hosts one volatile mailbox and serves the shared connected-delivery case.
 pub async fn run_fast_adapter_host(
     mode: FastAdapterPathMode,
@@ -313,9 +201,7 @@ async fn run_fast_adapter_host_with_endpoint(
         FastAdapterAuthorityFileGuard::create(authority_path.clone(), &encoded)?;
     drop(authorities);
     println!(
-        "mode=fast-adapter-host\nprofile=fast-v1\nrequested_path={}\nmetadata=peer-or-relay-addresses-timing-volume\nendpoint={}\nauthority_handoff=ready",
-        mode,
-        endpoint.id().as_text()
+        "mode=fast-adapter-host\nprofile=fast-v1\nrequested_path={mode}\nmetadata=peer-or-relay-addresses-timing-volume\nauthority_handoff=ready"
     );
 
     let deadline = tokio::time::Instant::now() + OPERATOR_HANDOFF_WAIT;
@@ -450,7 +336,10 @@ pub async fn run_fast_adapter_loopback_demo() -> Result<FastAdapterRunReport, Se
             .await
     });
     wait_for_handoff(&authority_path).await?;
-    let authorities = load_authorities(&authority_path, now, FastAdapterPathMode::Auto)?;
+    let imported = authority_path.with_extension("import.v2");
+    let mut copy = stage_authority(FastAdapterPathMode::Auto, &authority_path, &imported)?;
+    let authorities = load_authorities(&imported, unix_now()?, FastAdapterPathMode::Auto)?;
+    copy.remove()?;
     let client = map_stage(
         IrohFastEndpoint::bind_loopback().await,
         "Fast adapter loopback client",
@@ -572,82 +461,8 @@ pub fn fast_adapter_profile_disclosure_v1(mode: FastAdapterPathMode) -> String {
     )
 }
 
-fn validate_new_handoff_path(path: &Path) -> Result<(), SessionCtlError> {
-    if !path.is_absolute() || path.as_os_str().len() > 4_096 {
-        return Err(stage("Fast adapter handoff path"));
-    }
-    match fs::symlink_metadata(path) {
-        Ok(_) => return Err(stage("Fast adapter handoff path")),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return Err(stage("Fast adapter handoff path")),
-    }
-    if path.parent().is_none_or(|parent| !parent.is_dir()) {
-        return Err(stage("Fast adapter handoff path"));
-    }
-    Ok(())
-}
-
-fn validate_new_handoff_paths(path: &Path) -> Result<PathBuf, SessionCtlError> {
-    validate_new_handoff_path(path)?;
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".partial");
-    let temporary = PathBuf::from(temporary);
-    if temporary == path {
-        return Err(stage("Fast adapter handoff path"));
-    }
-    validate_new_handoff_path(&temporary)?;
-    Ok(temporary)
-}
-
 fn read_handoff(path: &Path) -> Result<Zeroizing<Vec<u8>>, SessionCtlError> {
-    if !path.is_absolute() || path.as_os_str().len() > 4_096 {
-        return Err(stage("Fast adapter handoff path"));
-    }
-    #[cfg(windows)]
-    {
-        let file = map_stage(
-            session_native_fs::open_owner_only_regular_file(path),
-            "Fast adapter handoff read",
-        )?;
-        let metadata = map_stage(file.metadata(), "Fast adapter handoff metadata")?;
-        if !metadata.file_type().is_file()
-            || metadata.len() == 0
-            || metadata.len() > MAX_FAST_OPERATOR_HANDOFF_BYTES as u64
-        {
-            return Err(stage("Fast adapter handoff file"));
-        }
-        read_bounded(file)
-    }
-    #[cfg(unix)]
-    {
-        let before = map_stage(fs::symlink_metadata(path), "Fast adapter handoff metadata")?;
-        if !before.file_type().is_file()
-            || before.len() == 0
-            || before.len() > MAX_FAST_OPERATOR_HANDOFF_BYTES as u64
-        {
-            return Err(stage("Fast adapter handoff file"));
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
-        }
-        let file = map_stage(options.open(path), "Fast adapter handoff read")?;
-        let after = map_stage(file.metadata(), "Fast adapter handoff metadata")?;
-        if !after.file_type().is_file() || after.len() != before.len() {
-            return Err(stage("Fast adapter handoff file"));
-        }
-        // Equal type and length are not identity. Every parse below reads from this
-        // already opened handle, so the handle must be proven to be the same file
-        // the operator selected, not one swapped in by a directory writer.
-        use std::os::unix::fs::MetadataExt as _;
-        if before.dev() != after.dev() || before.ino() != after.ino() {
-            return Err(stage("Fast adapter handoff file"));
-        }
-        read_bounded(file)
-    }
+    crate::handoff::read_for_join(path, MAX_FAST_OPERATOR_HANDOFF_BYTES)
 }
 
 fn load_authorities(
@@ -656,14 +471,42 @@ fn load_authorities(
     expected_path_mode: FastAdapterPathMode,
 ) -> Result<FastMailboxAuthorities, SessionCtlError> {
     let encoded = read_handoff(path)?;
+    decode_authorities(&encoded, now_unix_seconds, expected_path_mode)
+}
+
+fn decode_authorities(
+    encoded: &[u8],
+    now_unix_seconds: u64,
+    expected_path_mode: FastAdapterPathMode,
+) -> Result<FastMailboxAuthorities, SessionCtlError> {
     map_stage(
         FastMailboxAuthorities::decode_operator_handoff_v2(
-            &encoded,
+            encoded,
             now_unix_seconds,
             expected_path_mode.handoff_mode(),
         ),
         "Fast adapter handoff decode",
     )
+}
+
+/// Checks a downloaded mailbox bundle offline and publishes a new private copy.
+pub fn import_fast_authority(
+    mode: FastAdapterPathMode,
+    source: &Path,
+    destination: &Path,
+) -> Result<(), SessionCtlError> {
+    stage_authority(mode, source, destination)?.persist();
+    Ok(())
+}
+
+fn stage_authority(
+    mode: FastAdapterPathMode,
+    source: &Path,
+    destination: &Path,
+) -> Result<FastAdapterAuthorityFileGuard, SessionCtlError> {
+    let bytes = read_download(source, MAX_FAST_OPERATOR_HANDOFF_BYTES)?;
+    decode_authorities(&bytes, unix_now()?, mode)?;
+    FastAdapterAuthorityFileGuard::create(destination.to_owned(), &bytes)
 }
 
 async fn wait_for_handoff(path: &Path) -> Result<(), SessionCtlError> {
@@ -693,46 +536,11 @@ fn fresh_handoff_path() -> Result<PathBuf, SessionCtlError> {
     )))
 }
 
-fn read_bounded(file: File) -> Result<Zeroizing<Vec<u8>>, SessionCtlError> {
-    let mut bytes = Zeroizing::new(Vec::with_capacity(MAX_FAST_OPERATOR_HANDOFF_BYTES));
-    map_stage(
-        file.take((MAX_FAST_OPERATOR_HANDOFF_BYTES + 1) as u64)
-            .read_to_end(&mut bytes),
-        "Fast adapter handoff read",
-    )?;
-    if bytes.is_empty() || bytes.len() > MAX_FAST_OPERATOR_HANDOFF_BYTES {
-        return Err(stage("Fast adapter handoff bound"));
-    }
-    Ok(bytes)
-}
-
 fn map_stage<T, E>(result: Result<T, E>, name: &'static str) -> Result<T, SessionCtlError> {
     match result {
         Ok(value) => Ok(value),
         Err(_) => Err(stage(name)),
     }
-}
-
-fn remove_guarded_path(path: &mut Option<GuardedAuthorityPath>) -> Result<(), SessionCtlError> {
-    let Some(owned) = path.as_ref() else {
-        return Ok(());
-    };
-    let current = match Handle::from_path(&owned.path) {
-        Ok(current) => current,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            *path = None;
-            return Ok(());
-        }
-        Err(_) => return Err(stage("Fast adapter handoff identity")),
-    };
-    if current != owned.identity {
-        *path = None;
-        return Ok(());
-    }
-    drop(current);
-    map_stage(fs::remove_file(&owned.path), "Fast adapter handoff removal")?;
-    *path = None;
-    Ok(())
 }
 
 #[cfg(test)]
@@ -743,6 +551,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::handoff::validate_new_handoff_path;
 
     struct TestDirectory(PathBuf);
 
@@ -957,22 +766,6 @@ mod tests {
         temporary.push(".partial");
         fs::write(temporary, b"existing").expect("write temporary collision");
         assert!(FastAdapterAuthorityFileGuard::create(destination, b"authority").is_err());
-    }
-
-    #[test]
-    fn authority_identity_failure_happens_before_publication() {
-        let directory = TestDirectory::new();
-        let path = directory.join("authority.v2");
-        let temporary = validate_new_handoff_paths(&path).expect("valid handoff paths");
-
-        let result =
-            FastAdapterAuthorityFileGuard::create_with_identity(path.clone(), b"authority", |_| {
-                Err(io::Error::other("injected identity failure"))
-            });
-
-        assert!(result.is_err());
-        assert!(fs::symlink_metadata(path).is_err());
-        assert!(fs::symlink_metadata(temporary).is_err());
     }
 
     #[test]
