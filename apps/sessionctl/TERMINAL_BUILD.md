@@ -1,0 +1,49 @@
+# Session Chat terminal test build
+
+Use test messages only. This experimental client uses public Iroh N0 services.
+Peers and infrastructure may observe addresses, timing and traffic volume.
+Terminal scrollback can retain messages.
+
+## Download and verify
+
+1. In the repository's Actions tab, open **Terminal builds**. Choose a
+   successful run for a revision you trust. Pull request builds can contain
+   unreviewed code. Use the same run for both computers.
+2. Download and extract the matching artifact on each computer. Choose
+   `windows-x64`, `macos-arm64` (Apple silicon) or `linux-x64`. Open a
+   terminal in the extracted folder. No Rust or Node installation is needed.
+3. Check the revision in `BUILD.txt` and compare the executable's SHA-256
+   with the value for your platform in the Actions run summary.
+
+| Platform | Display SHA-256 |
+| --- | --- |
+| Windows PowerShell | `Get-FileHash .\sessionctl-chat.exe -Algorithm SHA256` |
+| macOS | `shasum -a 256 sessionctl-chat` |
+| Linux | `sha256sum sessionctl-chat` |
+
+Stop if the hashes differ. The included `SHA256SUMS` helps detect accidental
+damage. These builds have no publisher signature or notarization. Leave OS
+security protections enabled. If the OS blocks the build, use a reviewed
+source build instead.
+
+## Try a conversation
+
+On macOS and Linux, run `chmod +x ./sessionctl-chat` after verification.
+Use an interactive terminal. Choose one host and one guest.
+
+| Step | macOS or Linux | Windows PowerShell |
+| --- | --- | --- |
+| Host starts | `./sessionctl-chat host` | `.\sessionctl-chat.exe host` |
+| Guest imports | `./sessionctl-chat import "$HOME/Downloads/invitation.v2" "$HOME/guest.v2"` | `.\sessionctl-chat.exe import "$HOME\Downloads\invitation.v2" "$env:LOCALAPPDATA\guest.v2"` |
+| Guest joins | `./sessionctl-chat join HOST_ID "$HOME/guest.v2"` | `.\sessionctl-chat.exe join HOST_ID "$env:LOCALAPPDATA\guest.v2"` |
+
+The host shares the displayed ID and invitation file through an authenticated,
+confidential channel within five minutes. The guest adjusts the downloaded
+filename, selects a new destination and replaces `HOST_ID` with that ID.
+Compare the displayed codes through the trusted channel. A match alone cannot verify
+the guest’s identity. If they match and you trust the guest, type the exact
+`/approve CODE` shown on the host within 60 seconds. Otherwise use `/reject`.
+
+Type a line and press Enter to send. Use `/status` to check the session and
+`/quit` to close it. Remove downloaded, sent and imported invitation copies
+separately. Use a fresh invitation for each new session.

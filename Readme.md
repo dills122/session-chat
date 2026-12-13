@@ -8,6 +8,12 @@ research laboratory with a [two-person terminal client](apps/sessionctl/README.m
 It supports explicit host approval, live text, status and close. Production
 deployment and recovery remain future work.
 
+For a two-computer trial, use the [terminal test builds](apps/sessionctl/TERMINAL_BUILD.md)
+for Windows x64, macOS arm64 or Linux x64. The **Terminal builds** workflow
+packages the client for 14 days on relevant pushes to master and on manual
+runs. It also tests packaging changes on pull requests. These unsigned
+artifacts are intended for testing only.
+
 **Phase 1 is complete.** On 2026-12-12, macOS and Windows passed the
 [two-computer internet check](docs/evidence/sessionctl-net-2026-12-12.md)
 with each computer taking a turn as host. The Mac ran a later revision
@@ -115,7 +121,7 @@ generation. The portable passphrase adapter exercises that boundary with a
 one-shot credential, but `storage-sqlcipher` remains disconnected and no
 production platform protector exists.
 The required cross-platform build and bounded L2 fault matrices are now
-configured; rollback resistance, power-loss/filesystem evidence, packaging,
+configured; rollback resistance, power-loss/filesystem evidence, production installers,
 and production key protection remain unimplemented.
 
 ADR 0018 makes macOS, Windows, and Linux a single local-app delivery gate. The
