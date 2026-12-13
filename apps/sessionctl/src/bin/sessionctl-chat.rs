@@ -2,7 +2,7 @@
 
 use sessionctl::ChatRole;
 use std::{
-    io::{self, BufRead, IsTerminal, Read, Write},
+    io::{self, IsTerminal},
     path::Path,
     process::ExitCode,
 };
@@ -58,99 +58,11 @@ fn chat(role: Option<ChatRole<'_>>) -> Result<(), sessionctl::SessionCtlError> {
     if let Some(role) = role {
         return start(role);
     }
-    let choice = menu(io::stdin().lock(), io::stdout().lock()).map_err(|_| {
-        sessionctl::SessionCtlError::Stage(
-            "invalid or incomplete selection. Run sessionctl-chat --help",
-        )
-    })?;
-    match choice {
-        Choice::Host => start(ChatRole::Host),
-        Choice::Join(id, file) => start(ChatRole::Join(&id, Path::new(&file))),
-        Choice::Quit => Ok(()),
-    }
+    sessionctl::run_terminal_menu(io::stdin().lock(), io::stdout().lock(), start)
 }
 
 fn start(role: ChatRole<'_>) -> Result<(), sessionctl::SessionCtlError> {
     sessionctl::run_terminal_chat(role, io::BufReader::new(io::stdin()), |line| {
         println!("{line}")
     })
-}
-
-enum Choice {
-    Host,
-    Join(String, String),
-    Quit,
-}
-
-fn menu(mut input: impl BufRead, mut output: impl Write) -> io::Result<Choice> {
-    let mut prompt = |label: &str, limit: u64| -> io::Result<String> {
-        write!(output, "{label} ")?;
-        output.flush()?;
-        let mut line = String::new();
-        input.by_ref().take(limit + 2).read_line(&mut line)?;
-        let line = line.strip_suffix('\n').ok_or(io::ErrorKind::InvalidInput)?;
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        if line.trim().is_empty() || line.len() as u64 > limit || line.chars().any(char::is_control)
-        {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        Ok(line.to_owned())
-    };
-    match prompt("[H] Host   [J] Join   [Q] Quit  >", 8)?
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "h" | "host" => Ok(Choice::Host),
-        "j" | "join" => {
-            let host = prompt("Host ID >", 128)?;
-            let file = prompt(
-                "Absolute path to the imported invitation file (no quotes) >",
-                4096,
-            )?;
-            Ok(Choice::Join(host, file))
-        }
-        "q" | "quit" => Ok(Choice::Quit),
-        _ => Err(io::ErrorKind::InvalidInput.into()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn menu_accepts_explicit_choices_and_preserves_spaces_without_echoing_answers() {
-        assert!(matches!(menu(&b"H\n"[..], io::sink()), Ok(Choice::Host)));
-        assert!(matches!(
-            menu(&b"quit\r\n"[..], io::sink()),
-            Ok(Choice::Quit)
-        ));
-        let mut output = Vec::new();
-        let input = b"Join\r\nexample-id\r\n/my files/guest.v2\r\n";
-        assert!(matches!(menu(&input[..], &mut output),
-            Ok(Choice::Join(id, file)) if id == "example-id" && file == "/my files/guest.v2"));
-        let prompts = String::from_utf8(output).unwrap();
-        assert!(!prompts.contains("example-id") && !prompts.contains("guest.v2"));
-    }
-
-    #[test]
-    fn menu_rejects_bad_or_unfinished_input_without_defaulting_to_host() {
-        for line in [
-            "",
-            "\n",
-            "host",
-            "unknown\n",
-            "h\x1b\n",
-            "j\n\n",
-            "j\nid\nfile",
-        ] {
-            assert!(menu(line.as_bytes(), io::sink()).is_err());
-        }
-        for line in [
-            format!("j\n{}\nfile\n", "a".repeat(129)),
-            format!("j\nid\n{}\n", "x".repeat(4097)),
-        ] {
-            assert!(menu(line.as_bytes(), io::sink()).is_err());
-        }
-    }
 }

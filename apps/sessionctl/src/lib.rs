@@ -6,6 +6,7 @@ mod fast_adapter;
 mod handoff;
 mod l1_process;
 mod provenance;
+mod terminal_menu;
 
 #[cfg(session_chat_storage_fault_testing)]
 #[doc(hidden)]
@@ -23,6 +24,7 @@ pub use l1_process::{
     run_l1_process_demo, run_l1_process_internal_role, run_network_host, run_network_join,
     run_network_loopback_demo, run_terminal_chat, run_two_terminal_host, run_two_terminal_join,
 };
+pub use terminal_menu::run_terminal_menu;
 
 use std::{
     fmt::Write as _,
