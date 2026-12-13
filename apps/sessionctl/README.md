@@ -7,12 +7,21 @@ The integration test runs two local clients without public discovery.
 
 ```sh
 cargo build -p sessionctl --bin sessionctl-chat --locked
-cargo test -p sessionctl --test terminal_chat --locked --offline
+cargo test -p sessionctl --bin sessionctl-chat --test terminal_startup --test terminal_chat --locked --offline
 ```
 
 **Host and join use public Iroh N0.** Peers and infrastructure may observe
 addresses, timing and traffic volume. Use a trusted interactive terminal.
 Scrollback can retain plaintext.
+
+Run `./target/debug/sessionctl-chat` on macOS or Linux, or
+`.\target\debug\sessionctl-chat.exe` in Windows PowerShell. Type **H** to
+host, **J** to join or **Q** to quit, then press Enter. The menu stays offline
+until you choose a role. To join, import the invitation first using the command
+below. At the prompts, enter the host ID and the full path to the imported
+copy without quotes. Use `--help` for an offline command summary.
+
+You can also skip the menu with the direct commands.
 
 | Step | macOS or Linux | Windows PowerShell |
 | --- | --- | --- |
