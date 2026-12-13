@@ -96,7 +96,7 @@ checkpoint is distinct from that immutable tested code revision.
   verdicts plus deliberately defective bridges cover the retained adverse
   slices. The cursor-bearing provider/owner composition and closed lifecycle
   evidence matrix complete the P1-5 common verdict work.
-- `transport-iroh` pins Iroh 1.1.0 and retains a direct-only loopback proof of
+- `transport-iroh` pins Iroh 1.3.0 and retains a direct-only loopback proof of
   authenticated endpoint identity, a crate-wide 256 KiB frame ceiling, local
   oversize rejection, fallible bounded allocation, remote length rejection,
   checked operation deadlines, poisoned-link rejection after partial I/O,

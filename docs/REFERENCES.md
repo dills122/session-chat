@@ -55,7 +55,7 @@ review, and interoperability evidence remain open gates.
 - [RFC 9180: Hybrid Public Key Encryption](https://www.rfc-editor.org/rfc/rfc9180)
 - [`mls-rs-core` 0.27.0 HPKE provider API](https://docs.rs/mls-rs-core/0.27.0/mls_rs_core/crypto/trait.CipherSuiteProvider.html)
 - [`mls-rs-crypto-awslc` 0.25.0](https://docs.rs/mls-rs-crypto-awslc/0.25.0/mls_rs_crypto_awslc/)
-- [`hpke` 0.14.0](https://docs.rs/crate/hpke/0.14.0)
+- [`hpke` 0.14.1](https://docs.rs/crate/hpke/0.14.1)
 - [`hpke-rs` advisories](https://rustsec.org/packages/hpke-rs.html)
 - [RFC 6750: OAuth 2.0 Bearer Token Usage](https://www.rfc-editor.org/rfc/rfc6750.html)
 - [RFC 8707: Resource Indicators for OAuth 2.0](https://www.rfc-editor.org/rfc/rfc8707.html)

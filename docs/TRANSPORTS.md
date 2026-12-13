@@ -121,8 +121,8 @@ can observe endpoint identifiers, network addresses, timing, and volume, and
 address lookup, DNS, and NAT traversal add observers. It explicitly marks Fast
 as neither anonymous nor offline-capable.
 
-ADR 0024 selects pinned Iroh 1.1.0 for the first explicit FastV1 online-link
-experiment. The headless cross-computer path uses authenticated Iroh endpoint
+The workspace pins Iroh 1.3.0 for the FastV1 experiment described in ADR 0024.
+The headless cross-computer path uses authenticated Iroh endpoint
 IDs in one canonical text form and bounded Session Chat frames. Its operations
 use checked absolute deadlines no longer than five minutes, and graceful close
 rejects peer reset or connection failure instead of treating either as a
