@@ -7,8 +7,8 @@
 //! delivery operations against an explicitly online, volatile mailbox peer.
 //! It is not an offline mailbox and does not provide durable provider state.
 //!
-//! The endpoint/stream patterns follow Iroh 1.1.0's official examples:
-//! <https://docs.rs/iroh/1.1.0/iroh/#examples>.
+//! The endpoint/stream patterns follow Iroh 1.3.0's official examples:
+//! <https://docs.rs/iroh/1.3.0/iroh/#examples>.
 
 use std::{str::FromStr, time::Duration};
 

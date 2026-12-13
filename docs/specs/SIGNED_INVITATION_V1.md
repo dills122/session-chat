@@ -40,7 +40,7 @@ occurred before callers invoke the correspondingly named transition methods.
 - `minicbor` 2.3.0 for the restricted deterministic-CBOR profile in ADR 0005
 - `ed25519-dalek` 3.0.0 with only `fast` and `zeroize` features
 - `zeroize` 1.9.0 for capability and temporary signing-buffer cleanup
-- `thiserror` 2.0.20 for non-secret library errors
+- `thiserror` 2.0.21 for non-secret library errors
 
 ## Wire contract
 

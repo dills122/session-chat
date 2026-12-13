@@ -2,7 +2,7 @@
 
 `transport-iroh` is the bounded authenticated online link and first connected
 `EnvelopeDelivery` adapter for Session Chat's explicit FastV1 experiment. It
-pins Iroh 1.1.0, uses the AWS-LC TLS provider, and carries nonempty
+pins Iroh 1.3.0, uses the AWS-LC TLS provider, and carries nonempty
 length-prefixed frames under caller-owned size and time bounds. Caller frame
 bounds cannot exceed the crate-wide 256 KiB ceiling.
 Timed operations reject zero or durations above five minutes, derive one
@@ -69,7 +69,7 @@ membership.
 
 Official API sources:
 
-- <https://docs.rs/iroh/1.1.0/iroh/#examples>
-- <https://docs.rs/iroh/1.1.0/iroh/#encryption>
-- <https://docs.rs/iroh/1.1.0/iroh/#relay-servers>
-- <https://docs.rs/iroh/1.1.0/iroh/endpoint/struct.RecvStream.html#method.read_exact>
+- <https://docs.rs/iroh/1.3.0/iroh/#examples>
+- <https://docs.rs/iroh/1.3.0/iroh/#encryption>
+- <https://docs.rs/iroh/1.3.0/iroh/#relay-servers>
+- <https://docs.rs/iroh/1.3.0/iroh/endpoint/struct.RecvStream.html#method.read_exact>
