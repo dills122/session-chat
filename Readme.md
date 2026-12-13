@@ -6,9 +6,10 @@ Session Chat is a protocol-first project for disposable, end-to-end encrypted
 conversations with pluggable admission and delivery. The project is currently a
 headless research and implementation laboratory, not a deployable chat product.
 
-**Current milestone:** Phase 1 is complete. The security-stabilized source-only
-protocol-laboratory prerelease for the next two-computer test is documented as
-[`v0.1.0-alpha.2`](docs/releases/v0.1.0-alpha.2.md).
+**Phase 1 is complete.** On 2026-12-12, macOS and Windows passed the
+[two-computer internet check](docs/evidence/sessionctl-net-2026-12-12.md)
+with each computer taking a turn as host. The Mac ran a later revision
+than the source-only [`v0.1.0-alpha.2` prerelease](docs/releases/v0.1.0-alpha.2.md).
 
 The design principle is: **publish the door, not the key**.
 

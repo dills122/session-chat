@@ -112,11 +112,13 @@ checkpoint is distinct from that immutable tested code revision.
 - [Iroh Fast adapter evidence](evidence/transport-iroh-fast.md) records the
   implemented connected contract, its direct-loopback shared conformance case,
   the dependency-policy re-review, and every remaining Task 10 evidence gate.
-- `sessionctl-net` requires the bearer invitation to be transferred separately
-  over an authenticated confidential channel, then carries the scripted protected-join, Welcome,
-  bidirectional-message, update, removal, and post-removal scenario over that
-  bounded link. Its ordinary retained test is direct-only loopback; an ignored
-  public N0 reachability smoke test is available for explicitly networked runs.
+- The [two-computer internet check](evidence/sessionctl-net-2026-12-12.md)
+  passed on 2026-12-12 with Windows hosting macOS and with macOS hosting
+  Windows. `sessionctl-net` requires a separate authenticated, confidential
+  channel for the bearer invitation. The scripted exchange exercises
+  protected join, Welcome, messages in both directions, a path
+  update, removal, and rejection after removal. The automated test uses
+  direct loopback. Public N0 reachability tests require an explicit opt-in.
 - `session-transport` now also fixes the reusable mailbox lifecycle boundary:
   bounded four-right issuance, exact generation/cursor binding,
   compare-and-swap rotation, explicit resynchronization, and a separate atomic
