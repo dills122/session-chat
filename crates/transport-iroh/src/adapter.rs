@@ -42,7 +42,9 @@ const OPERATOR_HANDOFF_FIELDS: u64 = 8;
 pub const MAX_FAST_MAILBOX_LIFETIME_SECONDS: u64 = 24 * 60 * 60;
 /// Maximum mailboxes retained by one connected Fast mailbox service.
 pub const MAX_FAST_LIVE_MAILBOXES: usize = 64;
-/// Maximum envelopes retained by one connected Fast mailbox.
+/// Hard ceiling on distinct envelope IDs accepted over one mailbox's lifetime.
+/// Acknowledgement and envelope expiry do not free ID slots. A policy may
+/// set a smaller limit to bound the retained idempotency records.
 pub const MAX_FAST_ENVELOPES_PER_MAILBOX: usize = 64;
 /// Maximum aggregate canonical bytes retained by one connected Fast mailbox.
 pub const MAX_FAST_RETAINED_BYTES_PER_MAILBOX: usize = 4 * 1024 * 1024;

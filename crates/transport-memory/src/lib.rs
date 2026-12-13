@@ -27,7 +27,9 @@ const ENVELOPE_DOMAIN: &[u8] = b"session-chat/memory-transport/envelope/v1\0";
 pub const MAX_MEMORY_MAILBOX_LIFETIME_SECONDS: u64 = 24 * 60 * 60;
 /// Maximum simultaneously live mailboxes accepted by one memory adapter.
 pub const MAX_MEMORY_LIVE_MAILBOXES: usize = 64;
-/// Maximum logical envelopes retained by one deterministic mailbox.
+/// Hard ceiling on distinct envelope IDs accepted over one mailbox's lifetime.
+/// Acknowledgement and envelope expiry do not free ID slots. A policy may
+/// set a smaller limit to bound the retained idempotency records.
 pub const MAX_MEMORY_ENVELOPES_PER_MAILBOX: usize = 64;
 /// Maximum accepted delivery attempts for one logical memory envelope.
 pub const MAX_MEMORY_DELIVERY_ATTEMPTS_PER_ENVELOPE: usize = 64;
