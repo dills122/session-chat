@@ -23,6 +23,7 @@ use transport_iroh::{
     FastEndpointAddress, FastEndpointId, IrohFastEndpoint, IrohFastLink,
     MAX_FAST_OPERATION_DURATION,
 };
+use zeroize::Zeroizing;
 
 const MAGIC: &[u8] = b"SCCHAT01";
 const FRAME_LIMIT: usize = MAX_IPC_FRAME_BYTES + MAGIC.len();
@@ -36,8 +37,21 @@ const TEXT: &[u8] = b"text:";
 
 type Result<T> = std::result::Result<T, SessionCtlError>;
 
+// Input is read on a separate thread. A line completed in one phase must
+// never become approval or an outgoing message in the next phase.
+struct InputLine {
+    completed: Instant,
+    text: Zeroizing<String>,
+}
+
+impl InputLine {
+    fn since(&self, prompt: Instant) -> Option<&str> {
+        (self.completed >= prompt).then_some(self.text.as_str())
+    }
+}
+
 struct Terminal<'a> {
-    input: mpsc::Receiver<String>,
+    input: mpsc::Receiver<InputLine>,
     show: &'a mut dyn FnMut(&str),
 }
 
@@ -115,9 +129,9 @@ pub fn run_terminal_chat(
     result
 }
 
-fn read_lines(mut reader: impl BufRead, tx: mpsc::Sender<String>) {
+fn read_lines(mut reader: impl BufRead, tx: mpsc::Sender<InputLine>) {
     loop {
-        let mut line = String::new();
+        let mut line = Zeroizing::new(String::with_capacity(MAX_TEXT + 2));
         // Include room for CRLF. Never reinterpret a long line's tail as a command.
         if reader
             .by_ref()
@@ -132,7 +146,11 @@ fn read_lines(mut reader: impl BufRead, tx: mpsc::Sender<String>) {
         if line.ends_with('\r') {
             line.pop();
         }
-        if line.len() > MAX_TEXT || tx.blocking_send(line).is_err() {
+        let input = InputLine {
+            completed: Instant::now(),
+            text: line,
+        };
+        if input.text.len() > MAX_TEXT || tx.blocking_send(input).is_err() {
             return;
         }
     }
@@ -149,11 +167,15 @@ fn approve(
     wait: Duration,
 ) -> ManualApprovalDecision {
     let code = code(reference);
+    let command = format!("/approve {code}");
+    let prompt = Instant::now();
+    let deadline = prompt + wait;
     (ui.show)(&format!(
-        "Join request. Compare {code} with your guest separately. Identity is unverified.\nType /approve {code} within 60s or /reject."
+        "Join request. Compare {code} with your guest separately. Identity is unverified.\nType {command} within 60s or /reject."
     ));
-    if matches!(rt.block_on(async { timeout(wait, ui.input.recv()).await }),
-        Ok(Some(line)) if line == format!("/approve {code}"))
+    let response = rt.block_on(async { tokio::time::timeout_at(deadline, ui.input.recv()).await });
+    if matches!(response, Ok(Some(line)) if Instant::now() < deadline
+        && line.since(prompt) == Some(command.as_str()))
     {
         ManualApprovalDecision::Approve
     } else {
@@ -227,7 +249,7 @@ fn host_session(
         link.send_frame(&[MAGIC, &welcome].concat(), IO_WAIT)
             .await
             .at_stage("sending welcome")?;
-        if receive(&mut group, &mut link).await? != READY {
+        if receive(&mut group, &mut link).await?.as_slice() != READY {
             return Err(stage("guest confirmation"));
         }
         chat(&mut group, link, ui).await
@@ -282,7 +304,10 @@ async fn send(
         .at_stage("peer disconnected")
 }
 
-async fn receive(group: &mut impl MessageSession, link: &mut IrohFastLink) -> Result<Vec<u8>> {
+async fn receive(
+    group: &mut impl MessageSession,
+    link: &mut IrohFastLink,
+) -> Result<Zeroizing<Vec<u8>>> {
     let bytes = link
         .receive_frame_bounded(IO_WAIT, session_protocol::MAX_WIRE_OBJECT_BYTES)
         .await
@@ -294,7 +319,7 @@ async fn receive(group: &mut impl MessageSession, link: &mut IrohFastLink) -> Re
         .process_protected_message(message)
         .at_stage("invalid peer message")?
     {
-        MessageEvent::Application(data) => Ok(data.as_bytes().to_vec()),
+        MessageEvent::Application(data) => Ok(Zeroizing::new(data.into_bytes())),
         _ => Err(stage("unexpected membership change")),
     }
 }
@@ -312,38 +337,57 @@ fn peer_text(payload: &[u8]) -> Result<&str> {
         .ok_or_else(|| stage("invalid peer text"))
 }
 
+fn chat_input(line: Option<&InputLine>, connected: Instant) -> Option<&str> {
+    match line {
+        None => Some("/quit"),
+        Some(line) if line.text.as_str() == "/quit" => Some("/quit"),
+        Some(line) => line.since(connected),
+    }
+}
+
+fn show_peer(ui: &mut Terminal<'_>, payload: &[u8]) -> Result<()> {
+    let line = Zeroizing::new(format!("Peer: {}", peer_text(payload)?));
+    (ui.show)(&line);
+    Ok(())
+}
+
 async fn chat(
     group: &mut impl MessageSession,
     mut link: IrohFastLink,
     ui: &mut Terminal<'_>,
 ) -> Result<()> {
+    let connected = Instant::now();
     (ui.show)(
         "Connected. Type a message (1024 bytes max), /status or /quit. 30 minutes max, 5 minutes idle.",
     );
-    let end = Instant::now() + SESSION_LIMIT;
+    let end = connected + SESSION_LIMIT;
     tokio::time::timeout_at(end, async {
         loop {
             tokio::select! {
                 ready = link.wait_for_frame(MAX_FAST_OPERATION_DURATION) => {
                     ready.at_stage("idle timeout or disconnect")?;
                     let payload = receive(group, &mut link).await?;
-                    if payload == CLOSE {
+                    if payload.as_slice() == CLOSE {
                         send(group, &mut link, CLOSE).await?;
                         (ui.show)("Peer ended the session.");
                         break;
                     }
-                    (ui.show)(&format!("Peer: {}", peer_text(&payload)?));
+                    show_peer(ui, &payload)?;
                 }
                 line = ui.input.recv() => {
-                    match line.as_deref().unwrap_or("/quit") {
+                    let Some(text) = chat_input(line.as_ref(), connected) else {
+                        (ui.show)("Ignored input received before chat opened.");
+                        continue;
+                    };
+                    match text {
                         "/quit" => {
                             timeout(CLOSE_WAIT, async {
                                 send(group, &mut link, CLOSE).await?;
                                 // Drain text already in flight before the peer saw our close.
                                 loop {
                                     let payload = receive(group, &mut link).await?;
-                                    if payload == CLOSE { return Ok::<_, SessionCtlError>(()); }
-                                    (ui.show)(&format!("Peer: {}", peer_text(&payload)?));
+                                    if payload.as_slice() == CLOSE { return Ok::<_, SessionCtlError>(()); }
+                                    show_peer(ui, &payload)?;
                                 }
                             }).await.at_stage("close timed out")??;
                             break;
@@ -354,7 +398,10 @@ async fn chat(
                         }
                         "" => (),
                         text if text.starts_with('/') || !valid_text(text) => (ui.show)("Use /status, /quit or plain text up to 1024 bytes."),
-                        text => send(group, &mut link, &[TEXT, text.as_bytes()].concat()).await?,
+                        text => {
+                            let payload = Zeroizing::new([TEXT, text.as_bytes()].concat());
+                            send(group, &mut link, &payload).await?;
+                        }
                     }
                 }
             }
@@ -396,9 +443,64 @@ mod tests {
             format!("{line}\r\nok\n{line}x\n/approve abc\n").as_bytes(),
             tx,
         );
-        assert_eq!(rx.blocking_recv().unwrap(), line);
-        assert_eq!(rx.blocking_recv().unwrap(), "ok");
-        assert_eq!(rx.blocking_recv(), None);
+        assert_eq!(rx.blocking_recv().unwrap().text.as_str(), line);
+        assert_eq!(rx.blocking_recv().unwrap().text.as_str(), "ok");
+        assert!(rx.blocking_recv().is_none());
+    }
+
+    #[test]
+    fn queued_input_cannot_cross_a_prompt_boundary() {
+        let rt = Runtime::new().unwrap();
+        let (tx, input) = mpsc::channel(1);
+        let queued = InputLine {
+            completed: Instant::now() - Duration::from_secs(1),
+            text: Zeroizing::new("/approve abababababab".to_owned()),
+        };
+        let mut message = InputLine {
+            completed: queued.completed,
+            text: Zeroizing::new("local draft".to_owned()),
+        };
+        let connected = Instant::now();
+        assert!(chat_input(Some(&message), connected).is_none());
+        assert_eq!(
+            chat_input(Some(&message), message.completed),
+            Some("local draft")
+        );
+        message.text = Zeroizing::new("/quit".to_owned());
+        assert_eq!(chat_input(Some(&message), connected), Some("/quit"));
+        assert_eq!(chat_input(None, connected), Some("/quit"));
+        tx.blocking_send(queued).unwrap();
+        let mut ui = Terminal {
+            input,
+            show: &mut |_| {},
+        };
+        assert_eq!(
+            approve(rt.handle(), &mut ui, &[0xab; 32], APPROVAL_WAIT),
+            ManualApprovalDecision::Reject
+        );
+    }
+
+    #[test]
+    fn invalid_peer_text_never_reaches_the_terminal_or_errors() {
+        let (_tx, input) = mpsc::channel(1);
+        let mut lines = Vec::new();
+        let mut show = |line: &str| lines.push(line.to_owned());
+        let mut ui = Terminal {
+            input,
+            show: &mut show,
+        };
+        for payload in [
+            b"text:secret\x1b[2J".as_slice(),
+            b"text:secret\n/approve",
+            b"text:secret\xff",
+        ] {
+            assert!(matches!(
+                show_peer(&mut ui, payload),
+                Err(SessionCtlError::Stage("invalid peer text"))
+            ));
+        }
+        show_peer(&mut ui, b"text:/quit").unwrap();
+        assert_eq!(lines, ["Peer: /quit"]);
     }
 
     #[test]
@@ -417,30 +519,24 @@ mod tests {
             ),
             ManualApprovalDecision::Reject
         );
-        for line in [
-            None,
-            Some("yes"),
-            Some("/approve"),
-            Some("/approve aaaaaaaaaaaa"),
-            Some("/reject"),
+        use ManualApprovalDecision::{Approve, Reject};
+        for (line, wait, expected) in [
+            ("", APPROVAL_WAIT, Reject),
+            ("yes\n", APPROVAL_WAIT, Reject),
+            ("/approve\n", APPROVAL_WAIT, Reject),
+            ("/approve aaaaaaaaaaaa\n", APPROVAL_WAIT, Reject),
+            ("/reject\n", APPROVAL_WAIT, Reject),
+            ("/approve abababababab\n", Duration::ZERO, Reject),
+            ("/approve abababababab\n", APPROVAL_WAIT, Approve),
         ] {
             let (tx, input) = mpsc::channel(1);
-            if let Some(line) = line {
-                tx.blocking_send(line.to_owned()).unwrap();
-            }
-            drop(tx);
-            assert_eq!(
-                approve(
-                    rt.handle(),
-                    &mut Terminal {
-                        input,
-                        show: &mut |_| {}
-                    },
-                    &[0xab; 32],
-                    APPROVAL_WAIT
-                ),
-                ManualApprovalDecision::Reject
-            );
+            let mut tx = Some(tx);
+            let mut show = |_: &str| read_lines(line.as_bytes(), tx.take().unwrap());
+            let mut ui = Terminal {
+                input,
+                show: &mut show,
+            };
+            assert_eq!(approve(rt.handle(), &mut ui, &[0xab; 32], wait), expected);
         }
     }
 }

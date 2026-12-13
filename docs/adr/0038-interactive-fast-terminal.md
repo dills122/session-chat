@@ -18,8 +18,13 @@ as twelve lowercase hex digits. The host displays the same field from the
 verification and reservation. Only an exact `/approve CODE` within 60 seconds
 permits Add against that pending request. Any other input, EOF or timeout
 rejects the request, abandons the pending authorization and ends the run.
-A new run uses a fresh invitation. The comparison helps people match a request
-over a separate trusted channel. It provides no independent proof of identity.
+The client rejects responses timestamped before the approval prompt even if
+the code matches. It discards text timestamped before the connected prompt
+to keep queued approval input out of messages. The [threat model](../THREAT_MODEL.md)
+describes the limits of this local clock check. Local quit and EOF
+still close the session. A new run uses a fresh invitation. The comparison
+helps people match a request over a separate trusted channel. It provides no
+independent proof of identity.
 
 ## Interactive wire contract
 

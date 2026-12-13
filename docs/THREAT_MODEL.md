@@ -542,11 +542,21 @@ the guest over a separate authenticated channel. A copied invitation can still
 win the race to a prompt, exhaust the wait or trick a distracted operator.
 The short code grants no authority and cannot establish who holds the key.
 A refusal ends the run. The lab clock cannot establish wall-clock freshness.
+The terminal reader timestamps each completed line. A queued response from
+before the approval prompt cannot authorize Add. Text completed before chat
+opens is discarded, and a queued local quit still ends the session. This
+boundary compares monotonic timestamps after a complete line read and just
+before the prompt is displayed. Equal timestamps count as current. It cannot
+distinguish events within a clock tick or detect pasted, partial or buffered
+input that the client has yet to read.
+
 Local terminal input and output are trusted. The CLI refuses redirected chat,
 bounds input and filters peer control characters before display. Peers can
-still send misleading text. Scrollback, screen recording, copied files and
-abnormal exits can expose content or leave artifacts behind. Closing ends
-this connection without revoking a member or guaranteeing erasure.
+still send misleading text. The client zeroizes its own queued lines, chat
+payloads and formatted peer text on drop. This does not clear other buffers,
+scrollback, recordings or copies made by the recipient. Abnormal exits can
+skip cleanup. Closing ends this connection without revoking a member or
+guaranteeing erasure.
 
 Attacker story: an attacker copies a public targeted invitation and submits a
 validly encoded join request for their own key. Correct behavior is a policy
