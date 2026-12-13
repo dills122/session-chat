@@ -27,15 +27,15 @@ capability-admission adapter accepts only proven HPKE opens, owns the exact
 provider-validated KeyPackage, and performs bounded in-memory request-ID/nonce
 replay reservation for one invitation generation. It retains the exact opened
 invitation signature, binds the admission to local v2 state, and consumes an
-explicit simulated approval decision before MLS preparation. Its pending value
-implements a provider-neutral, display-only approval context while retaining
+explicit approval decision before MLS preparation. The scripted paths simulate
+this decision. Its pending value implements a provider-neutral, display-only approval context while retaining
 the exact provider evidence, KeyPackage, and reservation authorities. Copying
 that context or its decision grants no membership authority. Rejection and
 pre-commit failure release invitation and replay state. The legacy in-memory
 apply consumes the invitation immediately; durable composition instead returns
 a one-shot applied result that preserves both reservations until SQL recovery
-proves commit or rollback. It does not perform human UI approval or
-rollback-resistant persistence. ADR 0023 specifies the restartable successor.
+proves commit or rollback. Rollback-resistant persistence remains open.
+ADR 0023 specifies the restartable successor.
 SQLCipher now commits the exact signed invitation and matching HPKE private key
 before publication, revalidates that opening context after restart, and owns
 the bounded authorization replay/conflict shadow. Loss of a live verified or
@@ -535,6 +535,18 @@ request for its exact KeyPackage; they do not verify an intended human. Copying
 a published bearer invitation permits an admission race. Distribution guidance
 and host output require authenticated confidential transfer and disclose
 simulated automatic approval. Future public targeted descriptors remain absent.
+
+The [interactive terminal](adr/0038-interactive-fast-terminal.md) requires
+the host to confirm the pending KeyPackage code before Add. Compare it with
+the guest over a separate authenticated channel. A copied invitation can still
+win the race to a prompt, exhaust the wait or trick a distracted operator.
+The short code grants no authority and cannot establish who holds the key.
+A refusal ends the run. The lab clock cannot establish wall-clock freshness.
+Local terminal input and output are trusted. The CLI refuses redirected chat,
+bounds input and filters peer control characters before display. Peers can
+still send misleading text. Scrollback, screen recording, copied files and
+abnormal exits can expose content or leave artifacts behind. Closing ends
+this connection without revoking a member or guaranteeing erasure.
 
 Attacker story: an attacker copies a public targeted invitation and submits a
 validly encoded join request for their own key. Correct behavior is a policy

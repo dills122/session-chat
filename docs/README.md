@@ -112,6 +112,8 @@ checkpoint is distinct from that immutable tested code revision.
 - [Iroh Fast adapter evidence](evidence/transport-iroh-fast.md) records the
   implemented connected contract, its direct-loopback shared conformance case,
   the dependency-policy re-review, and every remaining Task 10 evidence gate.
+- [Interactive terminal chat](../apps/sessionctl/README.md#interactive-terminal-chat)
+  supports one manually approved Fast conversation on a single live link.
 - [Terminal handoff and Fast adapter checks](../apps/sessionctl/FAST_HANDOFF.md)
   covers local testing and the two-computer procedure for macOS, Windows and Linux.
 - The [two-computer internet check](evidence/sessionctl-net-2026-12-12.md)
@@ -269,6 +271,8 @@ checkpoint is distinct from that immutable tested code revision.
   records the AWS-LC provider manifest patch needed to remove a vulnerable TLS dependency.
 - [Offline Fast handoff import](adr/0037-import-fast-handoffs-offline.md)
   separates downloaded attachments from protected join inputs.
+- [Interactive Fast terminal](adr/0038-interactive-fast-terminal.md)
+  defines the human decision and chat framing for a single session.
 - [Architecture decision records](adr/) record the foundational decisions that
   other documents rely on.
 

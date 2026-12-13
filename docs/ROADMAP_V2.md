@@ -86,8 +86,9 @@ evidence against the real local mailbox. The real capability-admission/MLS path
 now crosses the SQLCipher transaction through an explicit durability-pending
 one-shot value, recovers an ambiguous commit, finalizes invitation state once,
 reopens the owner store, and delivers the exact Welcome to the original joiner.
-Human approval UX and reusable/product network transport remain later-phase
-work. The bounded authenticated Iroh frame-link is an experimental connected
+The separate [terminal experiment](adr/0038-interactive-fast-terminal.md)
+now supports human approval and live two-person text on Fast. Product approval
+UX and reusable production network transport remain later-phase work. The bounded authenticated Iroh frame-link is an experimental connected
 FastV1 `EnvelopeDelivery` adapter; it is not offline delivery, a durable
 mailbox, an anonymity mechanism, or a completed production network profile.
 The complete Phase 1 hostile first-contact matrix is now retained by the
@@ -162,7 +163,7 @@ The checked L2 suites add bounded inviter/joiner application-kill recovery.
 Welcome-delivery application and SQLite commit-window kill recovery are now
 implemented in the checked closeout suites. The [evidence matrix](evidence/phase1-closeout.md)
 records their exact tests, independent review and passing merged-revision full
-three-platform gate. Power-loss evidence, human
+three-platform gate. Power-loss evidence, product
 approval UX, and offline, durable production network profiles remain later
 gates.
 

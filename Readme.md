@@ -4,7 +4,9 @@
 
 Session Chat is a protocol-first project for disposable, end-to-end encrypted
 conversations with pluggable admission and delivery. The project is currently a
-headless research and implementation laboratory, not a deployable chat product.
+research laboratory with a [two-person terminal client](apps/sessionctl/README.md#interactive-terminal-chat).
+It supports explicit host approval, live text, status and close. Production
+deployment and recovery remain future work.
 
 **Phase 1 is complete.** On 2026-12-12, macOS and Windows passed the
 [two-computer internet check](docs/evidence/sessionctl-net-2026-12-12.md)
@@ -90,8 +92,7 @@ atomic visibility, ambiguous-commit recovery, and resumable Welcome-outbox
 semantics over bounded memory records. The SQLCipher laboratory separately
 proves both owner-local transactions through actual MLS persistence calls.
 Integrated product persistence for approval/replay/invitation state, network
-mailbox behavior, human approval UX, and a user-facing chat interface remain
-unimplemented. The in-memory approved-join result now carries
+mailbox behavior and a production approval interface remain unimplemented. The in-memory approved-join result now carries
 only the exact authenticated deposit endpoint beside its MLS outputs, and a
 retained test delivers the encrypted Welcome through the local adapter. The
 SQLCipher conformance path separately proves its durable outbox; neither path

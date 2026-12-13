@@ -22,7 +22,8 @@ use session_crypto::{MessageEvent, ProtectedMessage};
 use session_crypto_hpke::AwsLcInvitationJoinProtector;
 use session_crypto_hpke::InvitationJoinProtector;
 use session_crypto_mls::{
-    SessionGroupId, WelcomeMessage, create_client, create_durable_client_with_storage,
+    DurableStorage, SessionGroupId, SessionMlsConfig, SessionMlsGroup, TransientStorage,
+    WelcomeMessage, create_client, create_durable_client_with_storage,
     create_key_package_validator, load_durable_client_with_storage,
 };
 use session_protocol::{
@@ -93,6 +94,22 @@ pub(super) fn run_alice_init_with_receiver(
     root: &Path,
     receive: impl FnOnce(&dyn Fn(&[u8]) -> bool) -> Result<Vec<u8>, SessionCtlError>,
 ) -> Result<PrivateState, SessionCtlError> {
+    let state = init_host(
+        root,
+        &mut (),
+        |_, validate| receive(validate),
+        |_, _| ManualApprovalDecision::Approve,
+    )?;
+    print!("role=alice-init\nresult=pass\n");
+    Ok(state)
+}
+
+pub(super) fn init_host<T>(
+    root: &Path,
+    context: &mut T,
+    receive: impl FnOnce(&mut T, &dyn Fn(&[u8]) -> bool) -> Result<Vec<u8>, SessionCtlError>,
+    decide: impl FnOnce(&mut T, &[u8; 32]) -> ManualApprovalDecision,
+) -> Result<PrivateState, SessionCtlError> {
     let database_key = Zeroizing::new(random_nonzero::<32>()?);
     let storage = SqlCipherStorage::create(
         &database_path(root),
@@ -117,7 +134,7 @@ pub(super) fn run_alice_init_with_receiver(
         .at_stage("process invitation validation")?;
     crate::handoff::publish_invitation(&direct_invitation_path(root), &encoded_invitation)?;
 
-    let encoded_join = receive(&|bytes| {
+    let encoded_join = receive(context, &|bytes| {
         let Ok(frame) = IpcFrame::decode(bytes) else {
             return false;
         };
@@ -190,12 +207,16 @@ pub(super) fn run_alice_init_with_receiver(
         .reserve_authorization(&protector, authorization_shadow, NOW)
         .at_stage("process durable reservation")?;
     let authorization_attempt_id = *durable_pending.attempt_id();
+    let decision = decide(context, approval_context.key_package_reference());
     let approval_record = encode_approval_record(approval_context);
     let CapabilityApprovalOutcome::Approved(approved) = admission
-        .decide_v2(&mut registry, pending, ManualApprovalDecision::Approve, NOW)
+        .decide_v2(&mut registry, pending, decision, NOW)
         .at_stage("process approval")?
     else {
-        return Err(stage("process approval"));
+        storage
+            .abandon_pending_authorization(durable_pending, &protector, NOW)
+            .at_stage("process rejection cleanup")?;
+        return Err(stage("join declined"));
     };
     let durable_approved = storage
         .approve_authorization(durable_pending, &protector, NOW)
@@ -290,14 +311,16 @@ pub(super) fn run_alice_init_with_receiver(
     drop(alice);
     drop(storage);
 
-    print!("role=alice-init\nresult=pass\n");
     Ok(PrivateState {
         database_key,
         group_id,
     })
 }
 
-pub(super) fn run_alice_resume(root: &Path, state: PrivateState) -> Result<(), SessionCtlError> {
+pub(super) fn resume_host(
+    root: &Path,
+    state: PrivateState,
+) -> Result<SessionMlsGroup<impl SessionMlsConfig, DurableStorage>, SessionCtlError> {
     let PrivateState {
         database_key,
         group_id,
@@ -314,7 +337,7 @@ pub(super) fn run_alice_resume(root: &Path, state: PrivateState) -> Result<(), S
         storage.clone(),
     )
     .at_stage("process Alice identity reload")?;
-    let mut group = alice
+    let group = alice
         .load_group(group_id)
         .at_stage("process Alice group reload")?;
     if group.epoch() != 1 || group.member_count() != 2 {
@@ -343,6 +366,11 @@ pub(super) fn run_alice_resume(root: &Path, state: PrivateState) -> Result<(), S
         return Err(stage("process Welcome coordination"));
     }
 
+    Ok(group)
+}
+
+pub(super) fn run_alice_resume(root: &Path, state: PrivateState) -> Result<(), SessionCtlError> {
+    let mut group = resume_host(root, state)?;
     send_opaque(
         root,
         3,
@@ -394,7 +422,12 @@ pub(super) fn run_alice_resume(root: &Path, state: PrivateState) -> Result<(), S
     Ok(())
 }
 
-pub(super) fn run_bob(root: &Path) -> Result<(), SessionCtlError> {
+type Exchange<'a> = dyn FnMut(IpcFrame, &[u8; 32]) -> Result<Vec<u8>, SessionCtlError> + 'a;
+
+pub(super) fn join_guest(
+    root: &Path,
+    exchange: &mut Exchange<'_>,
+) -> Result<SessionMlsGroup<impl SessionMlsConfig + use<>, TransientStorage>, SessionCtlError> {
     let invitation_bytes = Zeroizing::new(read_bounded_wait(
         &direct_invitation_path(root),
         MAX_WIRE_OBJECT_BYTES,
@@ -450,16 +483,8 @@ pub(super) fn run_bob(root: &Path) -> Result<(), SessionCtlError> {
         .at_stage("process join protection")?
         .encode_canonical()
         .at_stage("process join encoding")?;
-    write_frame(
-        &relay_in(root, 1),
-        IpcFrame::new(FrameKind::ProtectedJoin, 1, vec![protected])?,
-    )?;
-
-    let welcome_frame = IpcFrame::decode(&read_bounded_wait(
-        &relay_out(root, 2),
-        MAX_IPC_FRAME_BYTES,
-        FRAME_WAIT,
-    )?)?;
+    let request = IpcFrame::new(FrameKind::ProtectedJoin, 1, vec![protected])?;
+    let welcome_frame = IpcFrame::decode(&exchange(request, validated.key_package_reference())?)?;
     let mut welcome_parts = welcome_frame.require(FrameKind::WelcomeDeposit, 2)?;
     let endpoint = LocalWelcomeDepositEndpoint::decode_canonical(&welcome_parts.remove(0))
         .at_stage("process Welcome endpoint")?;
@@ -477,7 +502,7 @@ pub(super) fn run_bob(root: &Path) -> Result<(), SessionCtlError> {
     }
     let welcome = WelcomeMessage::from_bytes(received.envelope().ciphertext())
         .at_stage("process Welcome framing")?;
-    let mut group = bob.join_group(welcome, NOW).at_stage("process Bob join")?;
+    let group = bob.join_group(welcome, NOW).at_stage("process Bob join")?;
     welcome_transport
         .acknowledge(&acknowledgement_capability, delivery_id, NOW)
         .at_stage("process Welcome acknowledgement")?;
@@ -485,6 +510,14 @@ pub(super) fn run_bob(root: &Path) -> Result<(), SessionCtlError> {
         return Err(stage("process joined epoch"));
     }
 
+    Ok(group)
+}
+
+pub(super) fn run_bob(root: &Path) -> Result<(), SessionCtlError> {
+    let mut group = join_guest(root, &mut |frame, _| {
+        write_frame(&relay_in(root, 1), frame)?;
+        read_bounded_wait(&relay_out(root, 2), MAX_IPC_FRAME_BYTES, FRAME_WAIT)
+    })?;
     let first = receive_protected(root, 3)?;
     let MessageEvent::Application(application) = group
         .process_protected_message(first)

@@ -1,5 +1,46 @@
 # sessionctl
 
+## Interactive terminal chat
+
+Use the same revision on both machines. Build once before starting the host.
+The integration test runs two local clients without public discovery.
+
+```sh
+cargo build -p sessionctl --bin sessionctl-chat --locked
+cargo test -p sessionctl --test terminal_chat --locked --offline
+```
+
+**Host and join use public Iroh N0.** Peers and infrastructure may observe
+addresses, timing and traffic volume. Use a trusted interactive terminal.
+Scrollback can retain plaintext.
+
+| Step | macOS or Linux | Windows PowerShell |
+| --- | --- | --- |
+| Host starts | `./target/debug/sessionctl-chat host` | `.\target\debug\sessionctl-chat.exe host` |
+| Guest imports the download offline | `./target/debug/sessionctl-chat import "$HOME/Downloads/invitation.v2" "$HOME/guest.v2"` | `.\target\debug\sessionctl-chat.exe import "$HOME\Downloads\invitation.v2" "$env:LOCALAPPDATA\guest.v2"` |
+| Guest replaces HOST_ID and joins | `./target/debug/sessionctl-chat join HOST_ID "$HOME/guest.v2"` | `.\target\debug\sessionctl-chat.exe join HOST_ID "$env:LOCALAPPDATA\guest.v2"` |
+
+1. The host sends the displayed ID and invitation file over an authenticated,
+   confidential channel within five minutes. Use the actual downloaded
+   filename and a new local destination. See [handoff help](FAST_HANDOFF.md).
+2. Compare the twelve hexadecimal digits on both screens through that trusted channel.
+   The code identifies the request. It cannot verify a person's identity.
+   The host types the displayed `/approve CODE` within 60 seconds or
+   `/reject`. A mismatch or any other response ends the attempt.
+3. Once connected, type a line and press Enter. Use `/status` for member
+   count and remaining time or `/quit` to close. Keep each line within 1,024
+   UTF-8 bytes. Oversized input ends the session. A five-minute idle wait
+   or 30-minute session limit also ends it.
+4. Start a fresh host for another chat. The client cleans up its temporary
+   directory on normal exit. Remove your downloaded and imported files
+   separately. Forced termination may leave files behind.
+
+This [experiment](../../docs/adr/0038-interactive-fast-terminal.md) has no
+history, reconnect or offline inbox. The earlier Mac and Windows internet
+check used the scripted client below.
+
+## Scripted client
+
 `sessionctl` is the headless Phase 1 composition and conformance client. One
 run creates fresh Alice and Bob clients, durably retains a secret-capability
 invitation before publication, protects and verifies the exact join request,
