@@ -58,7 +58,7 @@ transport, and a deployable client remain unimplemented.
 - `ed25519-dalek` 3.0.0 for strict invitation signatures
 - pinned `mls-rs-crypto-awslc` 0.25.0 and `mls-rs-crypto-hpke` 0.21.0 for the
   first HPKE adapter, without exposing provider types
-- `hpke` 0.14.0 as a dev-only independent interoperability oracle
+- `hpke` 0.14.1 as a dev-only independent interoperability oracle
 - the existing exact `thiserror` and `zeroize` workspace dependencies for
   coarse errors and owned-secret cleanup
 
