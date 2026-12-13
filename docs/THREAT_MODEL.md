@@ -301,7 +301,15 @@ Assumptions:
   file identity and leaves a replacement already present at comparison time
   untouched. The portable compare-then-remove sequence has a residual
   concurrent pathname-swap race and remains laboratory behavior.
-- The handoff reader parses only from one validated handle. Unix retains
+- [Offline import](adr/0037-import-fast-handoffs-offline.md) accepts a
+  deliberately selected download with inherited permissions. It bounds the
+  regular file, verifies the invitation signature and scripted validity or
+  checks the mailbox format, live expiry and requested path mode, and publishes
+  exactly those bytes to a new protected file. The original may already have
+  been read or replaced. A valid file alone cannot identify its sender or
+  prove it came from the current host. Use a trusted local parent directory
+  and an authenticated confidential transfer. Remove both copies after use.
+- Both Fast join commands parse only from one validated handle. Unix retains
   `O_NOFOLLOW` plus device/inode comparison. Windows opens once with
   no-reparse semantics, rejects directory or reparse handles, obtains stable
   volume/file-index identity from that handle, and requires its effective DACL
@@ -311,7 +319,7 @@ Assumptions:
 - Handoff creation requests owner-only mode at creation on every supported
   family. Windows supplies a protected Owner Rights/Local System DACL during
   exclusive temporary-file creation, reads back and verifies the effective
-  descriptor before writing any mailbox capability bytes, and verifies the
+  descriptor before writing any mailbox or invitation capability bytes, and verifies the
   published hard link still names the retained object. Native calls and unsafe
   blocks are isolated behind the safe `session-native-fs` contract. These
   controls do not resist same-principal process or memory compromise.

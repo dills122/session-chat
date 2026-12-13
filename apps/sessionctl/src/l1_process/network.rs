@@ -2,7 +2,7 @@
 
 use super::super::StageResult;
 use super::super::{SessionCtlError, stage};
-use super::ipc::{FrameKind, IpcFrame, atomic_write, read_bounded_regular_file, read_bounded_wait};
+use super::ipc::{FrameKind, IpcFrame, atomic_write, read_bounded_wait};
 use super::resources::{
     ProcessRoot, direct_invitation_path, fresh_process_root_path, relay_in, relay_out,
 };
@@ -11,6 +11,7 @@ use super::{
     CAPABILITY_HANDOFF_DISCLOSURE, FRAME_WAIT, MAX_IPC_FRAME_BYTES, NETWORK_OPERATION_WAIT,
     OPERATOR_HANDOFF_WAIT,
 };
+use crate::handoff::publish_invitation;
 use session_protocol::{MAX_WIRE_OBJECT_BYTES, SignedCapabilityInvitationV2};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -50,13 +51,7 @@ pub async fn run_network_join(
     let (root, endpoint) = prepare_public_endpoint(
         root,
         "network join endpoint",
-        |root| {
-            atomic_write(
-                &direct_invitation_path(root.path()),
-                &invitation,
-                MAX_WIRE_OBJECT_BYTES,
-            )
-        },
+        |root| publish_invitation(&direct_invitation_path(root.path()), &invitation),
         IrohFastEndpoint::bind_public,
     )
     .await?;
@@ -107,12 +102,8 @@ pub(super) async fn connect_network_loopback_join(
         NETWORK_OPERATION_WAIT,
     )
     .await?;
-    SignedCapabilityInvitationV2::decode_and_verify(&invitation).at_stage("network invitation")?;
-    atomic_write(
-        &direct_invitation_path(root.path()),
-        &invitation,
-        MAX_WIRE_OBJECT_BYTES,
-    )?;
+    verify_invitation(&invitation)?;
+    publish_invitation(&direct_invitation_path(root.path()), &invitation)?;
     let link = endpoint
         .connect_address(host, NETWORK_OPERATION_WAIT, MAX_IPC_FRAME_BYTES)
         .await
@@ -236,12 +227,28 @@ pub(super) async fn network_host_bridge_after_join(
         .at_stage("network host close")
 }
 
-pub(super) fn read_network_invitation(path: &Path) -> Result<Zeroizing<Vec<u8>>, SessionCtlError> {
-    if !path.is_absolute() || path.as_os_str().len() > 4_096 {
-        return Err(stage("network invitation path"));
+fn verify_invitation(bytes: &[u8]) -> Result<(), SessionCtlError> {
+    let invitation =
+        SignedCapabilityInvitationV2::decode_and_verify(bytes).at_stage("network invitation")?;
+    // Both roles in this scripted experiment use the same laboratory clock.
+    if !(invitation.issued_at_unix_seconds()..invitation.expires_at_unix_seconds())
+        .contains(&crate::NOW)
+    {
+        return Err(stage("network invitation validity"));
     }
-    let invitation = Zeroizing::new(read_bounded_regular_file(path, MAX_WIRE_OBJECT_BYTES)?);
-    SignedCapabilityInvitationV2::decode_and_verify(&invitation).at_stage("network invitation")?;
+    Ok(())
+}
+
+/// Verifies a downloaded signed invitation offline and publishes a private copy.
+pub fn import_network_invitation(source: &Path, destination: &Path) -> Result<(), SessionCtlError> {
+    let bytes = crate::handoff::read_download(source, MAX_WIRE_OBJECT_BYTES)?;
+    verify_invitation(&bytes)?;
+    publish_invitation(destination, &bytes)
+}
+
+pub(super) fn read_network_invitation(path: &Path) -> Result<Zeroizing<Vec<u8>>, SessionCtlError> {
+    let invitation = crate::handoff::read_for_join(path, MAX_WIRE_OBJECT_BYTES)?;
+    verify_invitation(&invitation)?;
     Ok(invitation)
 }
 

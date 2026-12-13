@@ -22,8 +22,96 @@ use transport_iroh::{
 const USAGE: &str = concat!(
     "usage: sessionctl-fast-adapter host <auto|relay-only> ",
     "<absolute-new-authority-file> | join <auto|relay-only> ",
-    "<absolute-authority-file>\n"
+    "<absolute-authority-file> | import <auto|relay-only> <absolute-download> ",
+    "<absolute-new-authority-file> | loopback\n"
 );
+
+#[test]
+fn terminal_loopback_proves_delivery_without_public_services() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sessionctl-fast-adapter"))
+        .arg("loopback")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let evidence = String::from_utf8(output.stdout).unwrap();
+    assert!(evidence.starts_with("network=loopback\n"));
+    assert!(evidence.contains("path_observation=final\nselected_path=direct\n"));
+    assert!(evidence.contains("byte_identity=pass\nstatus=complete\n"));
+    assert_eq!(evidence.matches("status=complete").count(), 2);
+    assert!(!evidence.contains("endpoint="));
+}
+
+#[tokio::test]
+async fn offline_import_checks_policy_expiry_and_publishes_joinable_bytes() {
+    let dir = test_private_dir::PrivateDir::new().unwrap();
+    let source = dir.path().join("download (1).v2");
+    let dest = dir.path().join("authority.v2");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let endpoint = IrohFastEndpoint::bind_loopback().await.unwrap();
+    let import = |mode: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_sessionctl-fast-adapter"))
+            .args(["import", mode])
+            .arg(&source)
+            .arg(&dest)
+            .output()
+            .unwrap()
+    };
+    for bytes in [
+        vec![],
+        vec![42; MAX_FAST_OPERATOR_HANDOFF_BYTES + 1],
+        b"not an authority".to_vec(),
+        issue_handoff(&endpoint, now - 600, FastOperatorPathModeV1::Auto),
+        issue_handoff(&endpoint, now, FastOperatorPathModeV1::RelayOnly),
+    ] {
+        fs::write(&source, &bytes).unwrap();
+        let output = import("auto");
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(!dest.exists());
+        assert!(!temporary_handoff_path(&dest).exists());
+    }
+    let bytes = issue_handoff(&endpoint, now, FastOperatorPathModeV1::RelayOnly);
+    fs::write(&source, &bytes).unwrap();
+    assert!(sessionctl::import_network_invitation(&source, &dest).is_err());
+    assert!(!dest.exists());
+    #[cfg(windows)]
+    assert!(
+        prepare_fast_adapter_join_v1(
+            &mut Vec::new(),
+            FastAdapterPathMode::RelayOnly,
+            &source,
+            now
+        )
+        .is_err()
+    );
+    let output = import("relay-only");
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, b"authority_import=complete\n");
+    assert!(fs::read(&dest).unwrap() == bytes);
+    assert!(fs::read(&source).unwrap() == bytes);
+    assert!(!temporary_handoff_path(&dest).exists());
+    prepare_fast_adapter_join_v1(&mut Vec::new(), FastAdapterPathMode::RelayOnly, &dest, now)
+        .expect("normal join preflight accepts the imported file");
+    assert!(!import("relay-only").status.success());
+    assert!(!import("private").status.success());
+    fs::remove_file(&dest).unwrap();
+    fs::write(
+        &source,
+        issue_handoff(&endpoint, now, FastOperatorPathModeV1::Auto),
+    )
+    .unwrap();
+    assert!(import("auto").status.success());
+    prepare_fast_adapter_join_v1(&mut Vec::new(), FastAdapterPathMode::Auto, &dest, now).unwrap();
+    endpoint
+        .close(std::time::Duration::from_secs(5))
+        .await
+        .unwrap();
+}
 
 #[test]
 fn common_adapter_harness_passes_over_a_classified_direct_loopback_path() {

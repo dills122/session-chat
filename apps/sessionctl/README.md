@@ -73,6 +73,8 @@ messenger backups or the recipient device may retain copies, so this is not a
 secure-erasure guarantee. The messenger is only the temporary bearer-capability
 handoff and is not part of the Session Chat protocol security boundary.
 
+Use the [offline import instructions](FAST_HANDOFF.md) to create a protected
+copy of the download. Windows joins require the protected DACL on this copy.
 Choose a different new local state directory on the second computer and run:
 
 ```sh
@@ -106,6 +108,14 @@ before protocol or public-network work.
 
 ## Common Fast adapter evidence harness
 
+Start with the [terminal checklist](FAST_HANDOFF.md) for macOS, Windows and
+Linux. The following local check exercises publication, import and the shared
+delivery contract without using public N0 services.
+
+```sh
+cargo run -p sessionctl --bin sessionctl-fast-adapter --locked --offline -- loopback
+```
+
 Task 10 has a separate two-computer command that exercises the reusable
 `EnvelopeDelivery` adapter itself. It does not run the full Phase 1 membership
 flow above. Start its volatile mailbox service on the first computer:
@@ -121,10 +131,11 @@ Fast privacy disclosure before creating a public endpoint. It then prints
 policy and contains the deposit, receive, and acknowledgement bearer
 capabilities for one ten-minute test mailbox. Transfer it through the same
 authenticated end-to-end encrypted messenger guidance used for the alpha
-invitation, then run on the second computer:
+invitation. Import the download on the second computer before joining:
 
 ```sh
-cargo run -p sessionctl --bin sessionctl-fast-adapter --locked -- join auto /tmp/session-chat-fast-authority.v2
+cargo run -p sessionctl --bin sessionctl-fast-adapter --locked -- import auto "$HOME/Downloads/session-chat-fast-authority.v2" "$HOME/session-chat-import.v2"
+cargo run -p sessionctl --bin sessionctl-fast-adapter --locked -- join auto "$HOME/session-chat-import.v2"
 ```
 
 The joiner rejects a CLI path mode that differs from the authenticated handoff,

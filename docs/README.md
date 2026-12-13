@@ -112,6 +112,8 @@ checkpoint is distinct from that immutable tested code revision.
 - [Iroh Fast adapter evidence](evidence/transport-iroh-fast.md) records the
   implemented connected contract, its direct-loopback shared conformance case,
   the dependency-policy re-review, and every remaining Task 10 evidence gate.
+- [Terminal handoff and Fast adapter checks](../apps/sessionctl/FAST_HANDOFF.md)
+  covers local testing and the two-computer procedure for macOS, Windows and Linux.
 - The [two-computer internet check](evidence/sessionctl-net-2026-12-12.md)
   passed on 2026-12-12 with Windows hosting macOS and with macOS hosting
   Windows. `sessionctl-net` requires a separate authenticated, confidential
@@ -265,6 +267,8 @@ checkpoint is distinct from that immutable tested code revision.
   binds L1 cleanup to retained directory authority and Fast Windows handoffs to verified native handles.
 - [Patched rustls dependency graph](adr/0036-update-aws-lc-for-patched-rustls.md)
   records the AWS-LC provider manifest patch needed to remove a vulnerable TLS dependency.
+- [Offline Fast handoff import](adr/0037-import-fast-handoffs-offline.md)
+  separates downloaded attachments from protected join inputs.
 - [Architecture decision records](adr/) record the foundational decisions that
   other documents rely on.
 

@@ -115,11 +115,7 @@ pub(super) fn run_alice_init_with_receiver(
     let validated_invitation = registry
         .validate_descriptor_v2(&encoded_invitation, NOW)
         .at_stage("process invitation validation")?;
-    atomic_write(
-        &direct_invitation_path(root),
-        &encoded_invitation,
-        MAX_WIRE_OBJECT_BYTES,
-    )?;
+    crate::handoff::publish_invitation(&direct_invitation_path(root), &encoded_invitation)?;
 
     let encoded_join = receive(&|bytes| {
         let Ok(frame) = IpcFrame::decode(bytes) else {

@@ -3,6 +3,7 @@
 //! Headless Phase 1 composition and conformance flow.
 
 mod fast_adapter;
+mod handoff;
 mod l1_process;
 mod provenance;
 
@@ -11,13 +12,14 @@ mod provenance;
 pub mod l2_process;
 
 pub use fast_adapter::{
-    FastAdapterAuthorityFileGuard, FastAdapterPathMode, FastAdapterRunReport,
-    fast_adapter_profile_disclosure_v1, prepare_fast_adapter_host_v1, prepare_fast_adapter_join_v1,
+    FastAdapterPathMode, FastAdapterRunReport, fast_adapter_profile_disclosure_v1,
+    import_fast_authority, prepare_fast_adapter_host_v1, prepare_fast_adapter_join_v1,
     run_fast_adapter_host, run_fast_adapter_join, run_fast_adapter_loopback_demo,
     write_fast_adapter_profile_disclosure_v1,
 };
+pub use handoff::FastAdapterAuthorityFileGuard;
 pub use l1_process::{
-    L1ProcessReport, resolve_l1_process_git_commit, run_l1_process_demo,
+    L1ProcessReport, import_network_invitation, resolve_l1_process_git_commit, run_l1_process_demo,
     run_l1_process_internal_role, run_network_host, run_network_join, run_network_loopback_demo,
     run_two_terminal_host, run_two_terminal_join,
 };
