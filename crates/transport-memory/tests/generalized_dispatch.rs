@@ -314,7 +314,10 @@ fn memory_adapter_carries_exact_canonical_bytes_through_the_generalized_boundary
         wall_now_unix_seconds: Some(NOW),
         cancelled: false,
     };
-    let mut transport = transport();
+    let mut transport = DeterministicMemoryTransport::new(
+        MemoryMailboxPolicy::new(300, 1, 1, 4).expect("one distinct ID per mailbox"),
+    )
+    .expect("memory transport");
     let (deposit, receive, acknowledgement) = transport
         .create_mailbox(NOW + 180, NOW)
         .expect("mailbox")
@@ -325,7 +328,7 @@ fn memory_adapter_carries_exact_canonical_bytes_through_the_generalized_boundary
     let receipt = ready(EnvelopeDelivery::deposit(
         &mut transport,
         &deposit,
-        deposit_request(opaque, start + Duration::from_secs(5)),
+        deposit_request(opaque.clone(), start + Duration::from_secs(5)),
         &control,
     ))
     .expect("generalized deposit");
@@ -384,6 +387,24 @@ fn memory_adapter_carries_exact_canonical_bytes_through_the_generalized_boundary
     ))
     .expect("lost acknowledgement retry is an indistinguishable no-op");
 
+    assert_eq!(transport.conformance_snapshot().live_envelopes(), 0);
+    let retry = ready(EnvelopeDelivery::deposit(
+        &mut transport,
+        &deposit,
+        deposit_request(opaque, start + Duration::from_secs(5)),
+        &control,
+    ))
+    .expect("acknowledged retry retains its receipt");
+    assert_eq!(retry.delivery_id(), receipt.delivery_id());
+    let Err(full) = ready(EnvelopeDelivery::deposit(
+        &mut transport,
+        &deposit,
+        deposit_request(envelope(0x12, 0x22), start + Duration::from_secs(5)),
+        &control,
+    )) else {
+        panic!("acknowledgement must not free an envelope ID slot");
+    };
+    assert_eq!(full.code(), TransportFailureCode::QueueFull);
     assert!(
         ready(EnvelopeDelivery::poll(
             &mut transport,

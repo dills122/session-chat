@@ -817,7 +817,7 @@ async fn service_outage_is_retryable_and_poisons_the_connected_adapter() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connected_mailbox_enforces_queue_cursor_and_acknowledgement_boundaries() {
-    const REQUESTS: usize = 16;
+    const REQUESTS: usize = 18;
 
     let now = unix_now();
     let host = IrohFastEndpoint::bind_loopback().await.expect("bind host");
@@ -1035,6 +1035,24 @@ async fn connected_mailbox_enforces_queue_cursor_and_acknowledgement_boundaries(
         )
         .await
         .expect("acknowledge second envelope");
+
+    // Both payloads are gone, but both IDs still count toward the lifetime cap.
+    let retry = delivery
+        .deposit(&deposit, deposit_request(&first_bytes), &control)
+        .await
+        .expect("acknowledged retry retains its receipt");
+    assert_eq!(retry.delivery_id(), &first_id);
+    let Err(full) = delivery
+        .deposit(
+            &deposit,
+            deposit_request(&canonical(0x73, 0x83, now)),
+            &control,
+        )
+        .await
+    else {
+        panic!("acknowledgement must not free an envelope ID slot");
+    };
+    assert_eq!(full.code(), TransportFailureCode::QueueFull);
     assert!(
         delivery
             .poll(&receive, poll_request(None, 2, 64 * 1024), &control)

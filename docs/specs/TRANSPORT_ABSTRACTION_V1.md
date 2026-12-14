@@ -624,6 +624,20 @@ struct TransportFailure {
 }
 ```
 
+In the deterministic memory and connected Fast adapters, `QueueFull` can
+mean that the mailbox has exhausted its lifetime budget of distinct envelope
+IDs. Each adapter allows at most 64 per mailbox, with a lower limit configurable
+by policy. Both retain the ID, digest and delivery ID for idempotency.
+Acknowledgement releases payload storage. Neither acknowledgement nor envelope
+expiry returns an ID slot. An empty poll can therefore coexist with a full
+mailbox. While the envelope is valid, an exact retry of an acknowledged
+deposit returns its original delivery ID without redelivery. A new ID needs
+a fresh mailbox once this budget is exhausted.
+
+Separate byte and scheduling limits can also produce `QueueFull`. These
+limits apply only to mailbox operations. The Fast frame link has separate
+per-operation bounds.
+
 Adapter error strings, remote response bodies, routes, full mailbox IDs,
 capabilities, envelope bytes, and network addresses MUST NOT enter
 `public_context`. Detailed local diagnostics must use a separately reviewed,
