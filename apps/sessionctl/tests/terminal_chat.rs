@@ -315,6 +315,47 @@ fn concurrent_quit_and_eof_drain_in_flight_text_in_order() {
 }
 
 #[test]
+fn menu_import_can_join_and_close_over_loopback() {
+    let dir = test_private_dir::PrivateDir::new().unwrap();
+    let download = dir.path().join("chat download.v2");
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::scope(|scope| {
+        let mut host = Driver::start(scope, ChatRole::LoopbackHost(tx));
+        let info = host.expect("Host ID:");
+        let mut lines = info.lines();
+        let id = lines.next().unwrap().strip_prefix("Host ID: ").unwrap();
+        let source = lines.next().unwrap().strip_prefix("Invitation: ").unwrap();
+        std::fs::copy(source, &download).unwrap();
+        let menu = format!("J\n{id}\n{}\n", download.display());
+        let mut imported = None;
+        sessionctl::run_terminal_menu(menu.as_bytes(), std::io::sink(), |role| {
+            let ChatRole::Join(parsed, path) = role else {
+                panic!("expected join");
+            };
+            assert!(parsed == id && path != download);
+            imported = Some(path.to_owned());
+            std::thread::scope(|guest_scope| {
+                let mut guest = Driver::start(
+                    guest_scope,
+                    ChatRole::LoopbackJoin(rx.blocking_recv().unwrap(), path),
+                );
+                let prompt = guest.expect("Compare ");
+                let code = prompt.split_whitespace().nth(1).unwrap();
+                assert!(host.expect("Join request.").contains(code));
+                host.type_line("/approve");
+                host.expect("Connected.");
+                guest.expect("Connected.");
+                guest.type_line("/quit");
+                guest.task.join().unwrap()
+            })
+        })
+        .unwrap();
+        host.task.join().unwrap().unwrap();
+        assert!(download.is_file() && !imported.unwrap().exists());
+    });
+}
+
+#[test]
 fn cli_refuses_redirects_and_invalid_arguments_before_network_use() {
     for args in [
         vec![],

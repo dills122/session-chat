@@ -31,11 +31,25 @@ source build instead.
 On macOS and Linux, run `chmod +x ./sessionctl-chat` after verification.
 Use an interactive terminal. Choose one host and one guest.
 
+Run `.\sessionctl-chat.exe` in Windows PowerShell or `./sessionctl-chat` on
+macOS or Linux. Choose **H** to host. On the other computer, choose **J**
+to import and join. Paste the host ID, then the full path to the chat
+invitation you downloaded. Windows **Copy as path** works with its quotes.
+The menu checks the file offline and joins with a temporary private copy.
+You have three attempts per prompt. Type `/quit` to cancel. Remove your
+download separately when finished.
+
+### Optional direct commands
+
+If you skip the menu, import the download before running `join`.
+
 | Step | macOS or Linux | Windows PowerShell |
 | --- | --- | --- |
 | Host starts | `./sessionctl-chat host` | `.\sessionctl-chat.exe host` |
 | Guest imports | `./sessionctl-chat import "$HOME/Downloads/invitation.v2" "$HOME/guest.v2"` | `.\sessionctl-chat.exe import "$HOME\Downloads\invitation.v2" "$env:LOCALAPPDATA\guest.v2"` |
 | Guest joins | `./sessionctl-chat join HOST_ID "$HOME/guest.v2"` | `.\sessionctl-chat.exe join HOST_ID "$env:LOCALAPPDATA\guest.v2"` |
+
+### Compare and approve
 
 The host shares the displayed ID and invitation file through an authenticated,
 confidential channel within five minutes. Windows hosts can open
