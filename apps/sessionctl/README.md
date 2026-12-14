@@ -34,8 +34,11 @@ You can also skip the menu with the direct commands.
    filename and a new local destination. See [handoff help](FAST_HANDOFF.md).
 2. Compare the twelve hexadecimal digits on both screens through that trusted channel.
    The code identifies the request. It cannot verify a person's identity.
-   The host types the displayed `/approve CODE` within 60 seconds or
-   `/reject`. A mismatch or any other response ends the attempt.
+   Only the host types the displayed `/approve CODE` within 60 seconds or
+   `/reject`. Any other host response ends the attempt. The guest can use
+   `/quit` to cancel. Other complete guest lines within the input limit
+   are discarded while waiting. Check the host terminal for a local reason
+   if the connection closes before approval completes.
 3. Once connected, type a line and press Enter. Use `/status` for member
    count and remaining time or `/quit` to close. Keep each line within 1,024
    UTF-8 bytes. Oversized input ends the session. A five-minute idle wait

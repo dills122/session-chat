@@ -26,6 +26,11 @@ still close the session. A new run uses a fresh invitation. The comparison
 helps people match a request over a separate trusted channel. It provides no
 independent proof of identity.
 
+While waiting for the Welcome, the guest discards ordinary input without
+restarting the frame read or extending its deadline. Guest `/quit` or loss of
+input cancels the wait. The host explains local approval failures without
+echoing input. No refusal reason is sent to the guest.
+
 ## Interactive wire contract
 
 1. Prefix the existing canonical protected-join IPC frame (sequence 1) and
