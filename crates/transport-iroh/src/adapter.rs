@@ -354,6 +354,13 @@ impl Drop for MailboxRecord {
 /// The service owns bounded in-memory delivery state only. Closing or crashing
 /// it loses that state, so it cannot satisfy an offline-mailbox or durability
 /// claim.
+///
+/// Only the authorized serving loop is public. Callers cannot select the
+/// old test loop that replied to denied requests and kept the peer open.
+/// ```compile_fail
+/// use transport_iroh::IrohFastMailboxService;
+/// let _ = IrohFastMailboxService::serve_requests;
+/// ```
 pub struct IrohFastMailboxService {
     policy: FastMailboxPolicy,
     mailboxes: BTreeMap<[u8; MAILBOX_ID_BYTES], MailboxRecord>,
@@ -435,32 +442,6 @@ impl IrohFastMailboxService {
                 expires_at_unix_seconds,
             },
         })
-    }
-
-    /// Serves an exact bounded number of sequential requests and then closes.
-    pub async fn serve_requests(
-        mut self,
-        mut link: IrohFastLink,
-        maximum_requests: usize,
-        operation_duration: Duration,
-    ) -> Result<(), IrohFastError> {
-        if maximum_requests == 0 || maximum_requests > MAX_FAST_REQUESTS_PER_CONNECTION {
-            return Err(IrohFastError::InvalidBound);
-        }
-        for _ in 0..maximum_requests {
-            let deadline = Instant::now()
-                .checked_add(operation_duration)
-                .ok_or(IrohFastError::InvalidBound)?;
-            let request = Zeroizing::new(
-                link.receive_frame(remaining_service_duration(deadline)?)
-                    .await?,
-            );
-            let now = unix_now()?;
-            let response = self.process_request(&request, now)?;
-            link.send_frame(&response, remaining_service_duration(deadline)?)
-                .await?;
-        }
-        link.close(operation_duration).await
     }
 
     /// Serves a bounded authenticated run. Denied requests never count toward
