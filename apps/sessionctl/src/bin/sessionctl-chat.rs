@@ -1,24 +1,43 @@
 #![forbid(unsafe_code)]
 
 use sessionctl::ChatRole;
-use std::{io::IsTerminal, path::Path, process::ExitCode};
+use std::{
+    io::{self, IsTerminal},
+    path::Path,
+    process::ExitCode,
+};
+
+const NOTICE: &str = "Fast online lab. Peers and N0 services may see addresses, timing and traffic volume. Chat is visible in terminal scrollback.";
+const HELP: &str = "Session Chat
+
+  sessionctl-chat                            Choose Host, Join or Quit
+  sessionctl-chat host                       Wait up to 5 minutes for a guest
+  sessionctl-chat import <download> <file>   Make a new private copy offline
+  sessionctl-chat join <host-id> <file>      Request approval from the host
+
+Use absolute paths. Send the invitation and host ID over a trusted, confidential channel.
+Compare the code separately. The host has 60 seconds to /approve CODE or /reject.
+In chat, type a message, /status for time remaining or /quit to leave.";
 
 fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     let result = match arguments.as_slice() {
+        [] => chat(None),
+        [mode] if mode == "--help" || mode == "-h" => {
+            println!("{HELP}\n\n{NOTICE}");
+            return ExitCode::SUCCESS;
+        }
         [mode, source, destination] if mode == "import" => {
             sessionctl::import_network_invitation(Path::new(source), Path::new(destination))
                 .map(|()| println!("Invitation imported."))
         }
-        [mode] if mode == "host" => chat(ChatRole::Host),
-        [mode, id, file] if mode == "join" => chat(ChatRole::Join(
+        [mode] if mode == "host" => chat(Some(ChatRole::Host)),
+        [mode, id, file] if mode == "join" => chat(Some(ChatRole::Join(
             id.to_str().unwrap_or_default(),
             Path::new(file),
-        )),
+        ))),
         _ => {
-            eprintln!(
-                "Usage: sessionctl-chat host | import <absolute-download> <new-absolute-file> | join <host-id> <absolute-invitation-file>"
-            );
+            eprintln!("Run sessionctl-chat --help for usage.");
             return ExitCode::from(2);
         }
     };
@@ -29,16 +48,21 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn chat(role: ChatRole<'_>) -> Result<(), sessionctl::SessionCtlError> {
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+fn chat(role: Option<ChatRole<'_>>) -> Result<(), sessionctl::SessionCtlError> {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(sessionctl::SessionCtlError::Stage(
             "interactive terminal required",
         ));
     }
-    println!(
-        "Fast online lab. Peers and N0 services may see addresses, timing and traffic volume. Chat is visible in terminal scrollback."
-    );
-    sessionctl::run_terminal_chat(role, std::io::BufReader::new(std::io::stdin()), |line| {
+    println!("Session Chat\n{NOTICE}");
+    if let Some(role) = role {
+        return start(role);
+    }
+    sessionctl::run_terminal_menu(io::stdin().lock(), io::stdout().lock(), start)
+}
+
+fn start(role: ChatRole<'_>) -> Result<(), sessionctl::SessionCtlError> {
+    sessionctl::run_terminal_chat(role, io::BufReader::new(io::stdin()), |line| {
         println!("{line}")
     })
 }
