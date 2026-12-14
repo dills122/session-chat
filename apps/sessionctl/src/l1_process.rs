@@ -47,6 +47,8 @@ mod model;
 mod network;
 mod resources;
 mod roles;
+mod terminal_menu;
+pub use terminal_menu::run_terminal_menu;
 #[cfg(test)]
 mod tests;
 
