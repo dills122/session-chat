@@ -58,18 +58,18 @@ impl<'a> Driver<'a> {
 }
 
 fn pending_guest(exercise: impl FnOnce(Driver<'_>, Driver<'_>, &str)) {
-    after_import(|_| {}, exercise);
+    after_import(|_, _| {}, exercise);
 }
 
 fn after_import(
-    transfer: impl FnOnce(&std::path::Path),
+    transfer: impl FnOnce(&mut Driver<'_>, &std::path::Path),
     exercise: impl FnOnce(Driver<'_>, Driver<'_>, &str),
 ) {
     let dir = test_private_dir::PrivateDir::new().unwrap();
     let copy = dir.path().join("guest.v2");
     let (tx, rx) = tokio::sync::oneshot::channel();
     std::thread::scope(|scope| {
-        let alice = Driver::start(scope, ChatRole::LoopbackHost(tx));
+        let mut alice = Driver::start(scope, ChatRole::LoopbackHost(tx));
         let invitation = alice.invitation();
         let import = Command::new(BIN)
             .arg("import")
@@ -79,7 +79,7 @@ fn after_import(
             .unwrap();
         assert!(import.status.success());
         assert_eq!(import.stdout, b"Invitation imported.\n");
-        transfer(&invitation);
+        transfer(&mut alice, &invitation);
         assert!(
             run_terminal_chat(ChatRole::Join("invalid", &copy), std::io::empty(), |_| {}).is_err()
         );
@@ -127,10 +127,37 @@ fn approved_pair_can_chat_in_both_directions_and_close() {
 }
 
 #[test]
+fn host_input_before_arrival_neither_approves_nor_becomes_chat() {
+    after_import(
+        |alice, _| {
+            for line in ["", "/quitt", "private draft", "/approve"] {
+                alice.type_line(line);
+                assert_eq!(
+                    alice.expect("Still waiting"),
+                    "Still waiting for a guest. Input discarded. Type /quit to cancel."
+                );
+            }
+        },
+        |mut alice, mut bob, _| {
+            alice.type_line("/aprove");
+            alice.expect("Type /approve or /reject.");
+            alice.type_line("/approve");
+            alice.expect("Connected.");
+            bob.expect("Connected.");
+            alice.type_line("sent");
+            assert_eq!(bob.expect("Peer:"), "Peer: sent");
+            bob.type_line("/quit");
+            alice.task.join().unwrap().unwrap();
+            bob.task.join().unwrap().unwrap();
+        },
+    );
+}
+
+#[test]
 fn guest_input_while_waiting_neither_cancels_nor_becomes_chat() {
     // Simulate a transfer that removed the host's file before the join.
     after_import(
-        |original| std::fs::remove_file(original).unwrap(),
+        |_, original| std::fs::remove_file(original).unwrap(),
         |mut alice, mut bob, code| {
             bob.type_line("");
             bob.expect("Still waiting");
@@ -199,12 +226,25 @@ fn declined_request_never_receives_a_welcome() {
 
 #[test]
 fn cancelling_before_a_guest_arrives_removes_the_invitation() {
+    cancel_host_wait(Some("/quit"));
+}
+
+#[test]
+fn losing_host_input_before_a_guest_arrives_removes_the_invitation() {
+    cancel_host_wait(None);
+}
+
+fn cancel_host_wait(command: Option<&str>) {
     let (tx, _rx) = tokio::sync::oneshot::channel();
     std::thread::scope(|scope| {
         let mut alice = Driver::start(scope, ChatRole::LoopbackHost(tx));
         let invitation = alice.invitation();
         assert!(invitation.is_file());
-        alice.type_line("/quit");
+        if let Some(line) = command {
+            alice.type_line(line);
+        } else {
+            drop(alice.input);
+        }
         assert!(matches!(
             alice.task.join().unwrap(),
             Err(SessionCtlError::Stage("hosting cancelled"))
