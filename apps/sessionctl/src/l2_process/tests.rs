@@ -143,6 +143,70 @@ fn pipe_failures_keep_distinct_secret_free_causes() {
 }
 
 #[test]
+fn retry_writer_wait_preserves_fragmented_frames_and_rejects_excess_bytes() {
+    use resources::PipeMessage;
+    let (tx, receiver) = mpsc::channel();
+    let mut reader = PipeReader {
+        receiver,
+        join: None,
+        buffered: Vec::new(),
+        eof: false,
+    };
+    let deadline = Instant::now() + FRAME_WAIT;
+    tx.send(PipeMessage::Bytes(vec![1])).unwrap();
+    reader.wait_for_retry_writer(deadline, true).unwrap();
+    tx.send(PipeMessage::Bytes(vec![2, 3])).unwrap();
+    assert_eq!(reader.read_exact_frame(3, FRAME_WAIT).unwrap(), [1, 2, 3]);
+
+    // No readiness byte or framing exception is added to the wire.
+    tx.send(PipeMessage::Bytes(vec![4, 5, 6, 7])).unwrap();
+    reader.wait_for_retry_writer(deadline, false).unwrap();
+    assert_eq!(
+        reader.read_exact_frame(3, FRAME_WAIT),
+        Err(stage("L2 output bound"))
+    );
+}
+
+#[test]
+fn retry_writer_silence_partial_frame_and_eof_fail_closed() {
+    use resources::PipeMessage;
+    let (tx, receiver) = mpsc::channel();
+    let mut reader = PipeReader {
+        receiver,
+        join: None,
+        buffered: Vec::new(),
+        eof: false,
+    };
+    assert_eq!(
+        reader.wait_for_retry_writer(Instant::now(), true),
+        Err(stage("L2 retry writer startup timeout"))
+    );
+    assert_eq!(
+        reader.wait_for_retry_writer(Instant::now(), false),
+        Err(stage("L2 retry writer checkpoint timeout"))
+    );
+    tx.send(PipeMessage::Bytes(vec![1])).unwrap();
+    reader
+        .wait_for_retry_writer(Instant::now() + FRAME_WAIT, true)
+        .unwrap();
+    assert_eq!(
+        reader.read_exact_frame(3, Duration::ZERO),
+        Err(stage("L2 frame timeout"))
+    );
+    tx.send(PipeMessage::Eof).unwrap();
+    assert_eq!(
+        reader.read_exact_frame(3, FRAME_WAIT),
+        Err(stage("L2 output frame"))
+    );
+
+    let mut empty = PipeReader::new(std::io::empty());
+    assert_eq!(
+        empty.wait_for_retry_writer(Instant::now() + FRAME_WAIT, true),
+        Err(stage("L2 output frame"))
+    );
+}
+
+#[test]
 fn pipe_interrupted_read_preserves_the_exact_frame() {
     struct InterruptedOnce(bool);
     impl Read for InterruptedOnce {

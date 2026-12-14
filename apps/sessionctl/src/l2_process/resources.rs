@@ -426,6 +426,29 @@ impl PipeReader {
         }
     }
 
+    // A retry writer does storage work before each checkpoint. Keep the first
+    // chunk in the ordinary buffer for exact frame validation.
+    pub(super) fn wait_for_retry_writer(
+        &mut self,
+        case_deadline: Instant,
+        first: bool,
+    ) -> Result<(), SessionCtlError> {
+        const WRITER_WAIT: Duration = Duration::from_secs(2);
+        let deadline = Instant::now()
+            .checked_add(WRITER_WAIT)
+            .ok_or_else(|| stage("L2 case timeout"))?;
+        let timeout = if first {
+            "L2 retry writer startup timeout"
+        } else {
+            "L2 retry writer checkpoint timeout"
+        };
+        self.receive(deadline.min(case_deadline), timeout)?;
+        if self.eof {
+            return Err(stage("L2 output frame"));
+        }
+        Ok(())
+    }
+
     pub(super) fn read_exact_frame(
         &mut self,
         expected: usize,
@@ -436,9 +459,9 @@ impl PipeReader {
             .ok_or_else(|| stage("L2 output deadline"))?;
         while self.buffered.len() < expected && !self.eof {
             self.receive(deadline, "L2 frame timeout")?;
-            if self.buffered.len() > expected {
-                return Err(stage("L2 output bound"));
-            }
+        }
+        if self.buffered.len() > expected {
+            return Err(stage("L2 output bound"));
         }
         if self.buffered.len() != expected {
             return Err(stage("L2 output frame"));
