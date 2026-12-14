@@ -414,14 +414,20 @@ pub(super) struct CheckpointTrace {
 
 pub(super) fn advance_writer_to_target(
     writer: &mut ManagedChild,
-    target: ControlFrame,
+    config: CaseConfig,
 ) -> Result<CheckpointTrace, SessionCtlError> {
-    let mut traversal = CheckpointTraversal::new(target)?;
+    let mut traversal = CheckpointTraversal::new(config.target)?;
     let mut cases = Vec::new();
     let deadline = Instant::now()
         .checked_add(CASE_WAIT)
         .ok_or_else(|| stage("L2 case timeout"))?;
     for _ in 0..MAX_APPLICATION_CHECKPOINTS {
+        // Only negative retry probes separate writer work from frame receipt.
+        if config.probe.is_retry_conflict() {
+            writer
+                .stdout
+                .wait_for_retry_writer(deadline, cases.is_empty())?;
+        }
         let wait = deadline
             .checked_duration_since(Instant::now())
             .ok_or_else(|| stage("L2 case timeout"))?

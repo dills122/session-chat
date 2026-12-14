@@ -40,6 +40,17 @@ stdout and stderr readers have a separate ten-second EOF deadline. This
 accommodates intermittent Windows pipe-drain delays without accepting a
 lingering child or unbounded output.
 
+The negative inviter and joiner retry-conflict probes run a fresh executable
+snapshot. They allow two seconds for the writer to start each checkpoint
+frame, including startup and storage work before the first frame and
+transaction work between acknowledgements. Silence reports
+`L2 retry writer startup timeout` or `L2 retry writer checkpoint timeout`.
+The first chunk stays in the bounded reader. Completing a partial frame
+retains the one-second limit and reports `L2 frame timeout`. Both waits share
+the original case deadline. No new bytes, acknowledgements or retries are
+introduced. The eight joiner attempts must each confirm a conflict without
+mutation. Evidence-producing sweeps keep their original frame deadlines.
+
 The canonical scenario and layer definitions remain in
 [`REAL_WORLD_E2E_TESTING.md`](REAL_WORLD_E2E_TESTING.md). ADR 0017 retains the
 SQLCipher laboratory decision, and ADR 0021 retains the existing graceful L1

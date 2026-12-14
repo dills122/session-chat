@@ -603,7 +603,7 @@ fn run_controller(
             Err(stage("L2 checkpoint advanced without acknowledgement"))
         };
     }
-    let trace = advance_writer_to_target(&mut writer, config.target)?;
+    let trace = advance_writer_to_target(&mut writer, config)?;
     let observed = trace.target;
 
     match config.probe {
