@@ -11,6 +11,8 @@ const BIN: &str = env!("CARGO_BIN_EXE_sessionctl-chat");
 const OUTPUT_CAPACITY: usize = 8;
 
 struct Driver<'a> {
+    role: &'static str,
+    exit: sync::Receiver<&'static str>,
     task: std::thread::ScopedJoinHandle<'a, Result<(), SessionCtlError>>,
     input: PipeWriter,
     output: sync::Receiver<String>,
@@ -18,26 +20,49 @@ struct Driver<'a> {
 
 impl<'a> Driver<'a> {
     fn start(scope: &'a std::thread::Scope<'a, '_>, role: ChatRole<'a>) -> Self {
+        let label = match role {
+            ChatRole::LoopbackHost(_) => "host",
+            ChatRole::LoopbackJoin(..) => "guest",
+            _ => panic!("only loopback roles are allowed in the terminal driver"),
+        };
         let (input, tx) = pipe().unwrap();
         let (show, output) = sync::sync_channel(OUTPUT_CAPACITY);
+        let (finished, exit) = sync::sync_channel(1);
         let task = scope.spawn(move || {
-            run_terminal_chat(role, BufReader::new(input), |line| {
+            let result = run_terminal_chat(role, BufReader::new(input), |line| {
                 let _ = show.send(line.to_owned());
-            })
+            });
+            // Publish the fixed stage before dropping the output sender. Never
+            // include terminal contents, IDs or invitation paths in diagnostics.
+            let _ = finished.send(match result {
+                Ok(()) => "clean exit",
+                Err(SessionCtlError::Stage(stage)) => stage,
+            });
+            result
         });
         Self {
+            role: label,
+            exit,
             input: tx,
             output,
             task,
         }
     }
 
-    fn expect(&self, prefix: &str) -> String {
+    #[track_caller]
+    fn expect(&self, prefix: &'static str) -> String {
         let line = self
             .output
             .recv_timeout(Duration::from_secs(15))
-            .expect("terminal output");
-        assert!(line.starts_with(prefix), "expected {prefix}");
+            .unwrap_or_else(|error| {
+                let cause = match error {
+                    sync::RecvTimeoutError::Disconnected => "disconnected",
+                    sync::RecvTimeoutError::Timeout => "timed out",
+                };
+                let stage = self.exit.try_recv().unwrap_or("no exit reported");
+                panic!("{} waiting for {prefix} ({cause}, {stage})", self.role);
+            });
+        assert!(line.starts_with(prefix), "{} expected {prefix}", self.role);
         line
     }
 
@@ -221,6 +246,18 @@ fn declined_request_never_receives_a_welcome() {
         ));
         assert!(bob.task.join().unwrap().is_err());
         assert!(bob.output.try_recv().is_err());
+    });
+}
+
+#[test]
+#[should_panic(expected = "host waiting for Join request. (disconnected, hosting cancelled)")]
+fn early_exit_identifies_role_prompt_and_stage() {
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    std::thread::scope(|scope| {
+        let mut host = Driver::start(scope, ChatRole::LoopbackHost(tx));
+        host.invitation();
+        host.type_line("/quit");
+        host.expect("Join request.");
     });
 }
 
