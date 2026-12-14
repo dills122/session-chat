@@ -41,14 +41,15 @@ The host shares the displayed ID and invitation file through an authenticated,
 confidential channel within five minutes. The guest adjusts the downloaded
 filename, selects a new destination and replaces `HOST_ID` with that ID.
 Compare the displayed codes through the trusted channel. A match alone cannot verify
-the guest’s identity. If they match and you trust the guest, type the exact
-`/approve CODE` line on the **host only** within 60 seconds. Otherwise use
+the guest’s identity. If they match and you trust the guest, type **`/approve`**
+on the **host only** within 60 seconds. You can leave off the code. Otherwise use
 `/reject`. The guest waits for **Connected** or types `/quit` to cancel.
 
 If approval fails, check the host terminal first. The host has already
 verified the invitation proof when it shows the comparison code. It does
-not reopen the transferred file for approval. A blank line, extra space or
-wrong code on the host declines the request. A guest disconnect message
+not reopen the transferred file for approval. A blank line or unknown command
+lets you try again within the original 60 seconds. If you use the older
+`/approve CODE` form, a wrong code declines the request. A guest disconnect message
 alone cannot tell you why the connection ended. Retry with a fresh host,
 invitation and import destination.
 

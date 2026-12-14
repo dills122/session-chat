@@ -15,9 +15,17 @@ There is no new admission method, membership factory or persistent chat log.
 The joining terminal displays the first six bytes of its KeyPackage reference
 as twelve lowercase hex digits. The host displays the same field from the
 [approval context](0022-use-a-provider-neutral-approval-context.md) after
-verification and reservation. Only an exact `/approve CODE` within 60 seconds
-permits Add against that pending request. Any other input, EOF or timeout
-rejects the request, abandons the pending authorization and ends the run.
+verification and reservation. Starting with RC3, the host compares the code
+separately and types `/approve` within 60 seconds. Retyping the code added
+friction without proving the host compared it with the guest. The client
+holds one verified request throughout the prompt, so the decision applies
+only to that reserved KeyPackage. The earlier `/approve CODE` form still
+requires the exact code if supplied.
+
+Blank lines and unknown commands repeat the prompt for the same request
+without extending its deadline. A mismatched supplied code, `/reject`,
+`/quit`, stale input, EOF or timeout rejects the request, abandons the
+pending authorization and ends the run.
 The client rejects responses timestamped before the approval prompt even if
 the code matches. It discards text timestamped before the connected prompt
 to keep queued approval input out of messages. The [threat model](../THREAT_MODEL.md)

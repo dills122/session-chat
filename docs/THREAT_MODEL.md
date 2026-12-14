@@ -537,8 +537,13 @@ and host output require authenticated confidential transfer and disclose
 simulated automatic approval. Future public targeted descriptors remain absent.
 
 The [interactive terminal](adr/0038-interactive-fast-terminal.md) requires
-the host to confirm the pending KeyPackage code before Add. Compare it with
-the guest over a separate authenticated channel. A copied invitation can still
+the host to approve one verified, reserved KeyPackage before Add. Compare
+the displayed code with the guest over a separate authenticated channel
+before typing `/approve`. The client cannot tell whether the host compared
+codes. A bare command can be typed without seeing the code. A code supplied
+with the command must match exactly. Retrying an unrecognized command cannot
+change the pending request or extend its 60-second deadline.
+A copied invitation can still
 win the race to a prompt, exhaust the wait or trick a distracted operator.
 The short code grants no authority and cannot establish who holds the key.
 A refusal ends the run. The lab clock cannot establish wall-clock freshness.

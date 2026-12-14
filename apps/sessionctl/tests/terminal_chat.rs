@@ -89,12 +89,10 @@ fn after_import(
         );
         let prompt = bob.expect("Compare ");
         let code = prompt.split_whitespace().nth(1).unwrap();
-        assert!(
-            alice
-                .expect("Join request.")
-                .lines()
-                .any(|line| line == format!("/approve {code}"))
-        );
+        let prompt = alice.expect("Join request.");
+        assert!(prompt.contains(&format!("Compare {code} ")));
+        assert!(prompt.contains("Type /approve"));
+        assert!(!prompt.contains(&format!("/approve {code}")));
         exercise(alice, bob, code);
         assert!(!invitation.exists());
         assert!(copy.exists());
@@ -103,8 +101,8 @@ fn after_import(
 
 #[test]
 fn approved_pair_can_chat_in_both_directions_and_close() {
-    pending_guest(|mut alice, mut bob, code| {
-        alice.type_line(&format!("/approve {code}"));
+    pending_guest(|mut alice, mut bob, _| {
+        alice.type_line("/approve\r");
         alice.expect("Connected.");
         bob.expect("Connected.");
         alice.type_line("/status");
@@ -149,10 +147,27 @@ fn guest_input_while_waiting_neither_cancels_nor_becomes_chat() {
 }
 
 #[test]
+fn blank_and_mistyped_approval_keep_the_same_request_open() {
+    pending_guest(|mut alice, mut bob, _| {
+        for input in ["", "/aprove", "private draft"] {
+            alice.type_line(input);
+            assert_eq!(alice.expect("Type /approve"), "Type /approve or /reject.");
+            assert!(bob.output.try_recv().is_err());
+        }
+        alice.type_line("/approve");
+        alice.expect("Connected.");
+        bob.expect("Connected.");
+        bob.type_line("/quit");
+        alice.task.join().unwrap().unwrap();
+        bob.task.join().unwrap().unwrap();
+    });
+}
+
+#[test]
 fn incorrect_host_input_explains_decline_without_echoing_it() {
     pending_guest(|mut alice, bob, _| {
         alice.type_line("/approve wrong-private-code");
-        let reason = alice.expect("Approval command did not match");
+        let reason = alice.expect("Approval code did not match");
         assert!(!reason.contains("wrong-private-code"));
         assert!(matches!(
             alice.task.join().unwrap(),

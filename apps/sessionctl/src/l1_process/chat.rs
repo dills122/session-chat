@@ -167,23 +167,40 @@ fn approve(
     wait: Duration,
 ) -> ManualApprovalDecision {
     let code = code(reference);
-    let command = format!("/approve {code}");
-    let prompt = Instant::now();
+    let mut prompt = Instant::now();
     let deadline = prompt + wait;
     (ui.show)(&format!(
-        "Join request. Compare {code} with your guest separately. Identity is unverified.\nIf you trust the guest and the codes match, enter this exact line within 60s. Any other input declines the request.\n{command}\nTo decline, type /reject."
+        "Join request. Compare {code} with your guest separately. Identity is unverified.\nType /approve within 60s if the codes match and you trust the guest. No need to retype the code.\nOtherwise type /reject."
     ));
-    let response = rt.block_on(async { tokio::time::timeout_at(deadline, ui.input.recv()).await });
-    let reason = match response {
-        Err(_) => "Approval timed out.",
-        Ok(None) => "Terminal input ended during approval.",
-        Ok(Some(_)) if Instant::now() >= deadline => "Approval timed out.",
-        Ok(Some(line)) => match line.since(prompt) {
-            None => "Input arrived before the approval prompt.",
-            Some("/reject") => return ManualApprovalDecision::Reject,
-            Some(text) if text == command => return ManualApprovalDecision::Approve,
-            Some(_) => "Approval command did not match the displayed line.",
-        },
+    let reason = loop {
+        let response =
+            rt.block_on(async { tokio::time::timeout_at(deadline, ui.input.recv()).await });
+        let line = match response {
+            Err(_) => break "Approval timed out.",
+            Ok(None) => break "Terminal input ended during approval.",
+            Ok(Some(_)) if Instant::now() >= deadline => break "Approval timed out.",
+            Ok(Some(line)) => line,
+        };
+        let Some(text) = line.since(prompt) else {
+            break "Input arrived before the approval prompt.";
+        };
+        match text {
+            "/approve" => return ManualApprovalDecision::Approve,
+            "/reject" | "/quit" => return ManualApprovalDecision::Reject,
+            _ => {
+                if let Some(supplied) = text.strip_prefix("/approve ")
+                    && !supplied.trim().is_empty()
+                {
+                    if supplied == code {
+                        return ManualApprovalDecision::Approve;
+                    }
+                    break "Approval code did not match.";
+                }
+                // Require fresh input on retry, but never restart the deadline.
+                prompt = Instant::now();
+                (ui.show)("Type /approve or /reject.");
+            }
+        }
     };
     (ui.show)(reason);
     ManualApprovalDecision::Reject
@@ -474,7 +491,7 @@ mod tests {
         let (tx, input) = mpsc::channel(1);
         let queued = InputLine {
             completed: Instant::now() - Duration::from_secs(1),
-            text: Zeroizing::new("/approve abababababab".to_owned()),
+            text: Zeroizing::new("/approve".to_owned()),
         };
         let mut message = InputLine {
             completed: queued.completed,
@@ -540,7 +557,7 @@ mod tests {
             ManualApprovalDecision::Reject
         );
         use ManualApprovalDecision::{Approve, Reject};
-        let mismatch = Some("Approval command did not match the displayed line.");
+        let mismatch = Some("Approval code did not match.");
         for (line, wait, expected, reason) in [
             (
                 "",
@@ -548,8 +565,14 @@ mod tests {
                 Reject,
                 Some("Terminal input ended during approval."),
             ),
-            ("yes\n", APPROVAL_WAIT, Reject, mismatch),
-            ("/approve\n", APPROVAL_WAIT, Reject, mismatch),
+            ("/approve\n", APPROVAL_WAIT, Approve, None),
+            (
+                "/approve\n",
+                Duration::ZERO,
+                Reject,
+                Some("Approval timed out."),
+            ),
+            ("/quit\n", APPROVAL_WAIT, Reject, None),
             ("/approve aaaaaaaaaaaa\n", APPROVAL_WAIT, Reject, mismatch),
             (
                 "/approve abababababab \r\n",
