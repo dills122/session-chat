@@ -20,7 +20,7 @@ use tokio::{
     time::{Instant, timeout},
 };
 use transport_iroh::{
-    FastEndpointAddress, FastEndpointId, IrohFastEndpoint, IrohFastLink,
+    FastEndpointAddress, FastEndpointId, IrohFastEndpoint, IrohFastError, IrohFastLink,
     MAX_FAST_OPERATION_DURATION,
 };
 use zeroize::Zeroizing;
@@ -167,20 +167,43 @@ fn approve(
     wait: Duration,
 ) -> ManualApprovalDecision {
     let code = code(reference);
-    let command = format!("/approve {code}");
-    let prompt = Instant::now();
+    let mut prompt = Instant::now();
     let deadline = prompt + wait;
     (ui.show)(&format!(
-        "Join request. Compare {code} with your guest separately. Identity is unverified.\nType {command} within 60s or /reject."
+        "Join request. Compare {code} with your guest separately. Identity is unverified.\nType /approve within 60s if the codes match and you trust the guest. No need to retype the code.\nOtherwise type /reject."
     ));
-    let response = rt.block_on(async { tokio::time::timeout_at(deadline, ui.input.recv()).await });
-    if matches!(response, Ok(Some(line)) if Instant::now() < deadline
-        && line.since(prompt) == Some(command.as_str()))
-    {
-        ManualApprovalDecision::Approve
-    } else {
-        ManualApprovalDecision::Reject
-    }
+    let reason = loop {
+        let response =
+            rt.block_on(async { tokio::time::timeout_at(deadline, ui.input.recv()).await });
+        let line = match response {
+            Err(_) => break "Approval timed out.",
+            Ok(None) => break "Terminal input ended during approval.",
+            Ok(Some(_)) if Instant::now() >= deadline => break "Approval timed out.",
+            Ok(Some(line)) => line,
+        };
+        let Some(text) = line.since(prompt) else {
+            break "Input arrived before the approval prompt.";
+        };
+        match text {
+            "/approve" => return ManualApprovalDecision::Approve,
+            "/reject" | "/quit" => return ManualApprovalDecision::Reject,
+            _ => {
+                if let Some(supplied) = text.strip_prefix("/approve ")
+                    && !supplied.trim().is_empty()
+                {
+                    if supplied == code {
+                        return ManualApprovalDecision::Approve;
+                    }
+                    break "Approval code did not match.";
+                }
+                // Require fresh input on retry, but never restart the deadline.
+                prompt = Instant::now();
+                (ui.show)("Type /approve or /reject.");
+            }
+        }
+    };
+    (ui.show)(reason);
+    ManualApprovalDecision::Reject
 }
 
 async fn accept(
@@ -211,6 +234,24 @@ async fn accept(
     Err(stage("no valid join request"))
 }
 
+fn with_host_invitation<T>(
+    root: &Path,
+    bytes: &[u8],
+    receive: impl FnOnce(&Path) -> Result<T>,
+) -> Result<T> {
+    #[cfg(windows)]
+    {
+        let temp = root.parent().ok_or_else(|| stage("invitation folder"))?;
+        crate::handoff::with_chat_invitation(temp, bytes, receive)
+    }
+    #[cfg(not(windows))]
+    {
+        let path = direct_invitation_path(root);
+        crate::handoff::publish_invitation(&path, bytes)?;
+        receive(&path)
+    }
+}
+
 fn host_session(
     rt: &Handle,
     root: &Path,
@@ -221,11 +262,11 @@ fn host_session(
     let state = init_host(
         root,
         ui,
-        |ui, validate| {
+        |ui, invitation, validate| with_host_invitation(root, invitation, |path| {
             (ui.show)(&format!(
                 "Host ID: {}\nInvitation: {}\nShare both over an authenticated confidential channel. Waiting up to 5 minutes. /quit to cancel.",
                 endpoint.id().as_text(),
-                direct_invitation_path(root).display()
+                path.display()
             ));
             let (link, bytes) = rt.block_on(async {
                 tokio::select! {
@@ -235,7 +276,7 @@ fn host_session(
             })?;
             accepted = Some(link);
             Ok(bytes)
-        },
+        }),
         |ui, reference| approve(rt, ui, reference, APPROVAL_WAIT),
     ).inspect_err(|_| {
         if let Some(link) = accepted.take() {
@@ -267,10 +308,24 @@ fn guest_session(
             link.send_frame(&[MAGIC, &request.encode()?].concat(), IO_WAIT)
                 .await
                 .at_stage("sending join request")?;
-            (ui.show)(&format!("Compare {} with your host separately. Waiting for approval. /quit to cancel.", code(reference)));
-            let frame = tokio::select! {
-                frame = link.receive_frame(APPROVAL_WAIT + IO_WAIT) => frame.at_stage("declined or host unavailable")?,
-                _ = ui.input.recv() => return Err(stage("join cancelled")),
+            (ui.show)(&format!("Compare {} with your host separately. Only the host approves. Wait for Connected or type /quit to cancel.", code(reference)));
+            // Keep one receive and deadline alive. Restarting a partially read
+            // frame after a keystroke would poison the ordered link.
+            let welcome = link.receive_frame(APPROVAL_WAIT + IO_WAIT);
+            tokio::pin!(welcome);
+            let frame = loop {
+                tokio::select! {
+                    frame = &mut welcome => break frame.map_err(|error| match error {
+                        IrohFastError::DeadlineExceeded => stage("timed out waiting for the host's response"),
+                        IrohFastError::ConnectionUnavailable => stage("connection closed before approval completed. Check the host terminal"),
+                        _ => stage("invalid or incomplete host response"),
+                    })?,
+                    line = ui.input.recv() => match line {
+                        Some(line) if line.text.as_str() != "/quit" =>
+                            (ui.show)("Still waiting for the host. Input discarded. Type /quit to cancel."),
+                        _ => return Err(stage("join cancelled")),
+                    }
+                }
             };
             Ok(frame.strip_prefix(MAGIC)
                 .ok_or_else(|| stage("wrong client"))?
@@ -454,7 +509,7 @@ mod tests {
         let (tx, input) = mpsc::channel(1);
         let queued = InputLine {
             completed: Instant::now() - Duration::from_secs(1),
-            text: Zeroizing::new("/approve abababababab".to_owned()),
+            text: Zeroizing::new("/approve".to_owned()),
         };
         let mut message = InputLine {
             completed: queued.completed,
@@ -520,23 +575,54 @@ mod tests {
             ManualApprovalDecision::Reject
         );
         use ManualApprovalDecision::{Approve, Reject};
-        for (line, wait, expected) in [
-            ("", APPROVAL_WAIT, Reject),
-            ("yes\n", APPROVAL_WAIT, Reject),
-            ("/approve\n", APPROVAL_WAIT, Reject),
-            ("/approve aaaaaaaaaaaa\n", APPROVAL_WAIT, Reject),
-            ("/reject\n", APPROVAL_WAIT, Reject),
-            ("/approve abababababab\n", Duration::ZERO, Reject),
-            ("/approve abababababab\n", APPROVAL_WAIT, Approve),
+        let mismatch = Some("Approval code did not match.");
+        for (line, wait, expected, reason) in [
+            (
+                "",
+                APPROVAL_WAIT,
+                Reject,
+                Some("Terminal input ended during approval."),
+            ),
+            ("/approve\n", APPROVAL_WAIT, Approve, None),
+            (
+                "/approve\n",
+                Duration::ZERO,
+                Reject,
+                Some("Approval timed out."),
+            ),
+            ("/quit\n", APPROVAL_WAIT, Reject, None),
+            ("/approve aaaaaaaaaaaa\n", APPROVAL_WAIT, Reject, mismatch),
+            (
+                "/approve abababababab \r\n",
+                APPROVAL_WAIT,
+                Reject,
+                mismatch,
+            ),
+            ("/reject\n", APPROVAL_WAIT, Reject, None),
+            (
+                "/approve abababababab\n",
+                Duration::ZERO,
+                Reject,
+                Some("Approval timed out."),
+            ),
+            ("/approve abababababab\n", APPROVAL_WAIT, Approve, None),
         ] {
             let (tx, input) = mpsc::channel(1);
             let mut tx = Some(tx);
-            let mut show = |_: &str| read_lines(line.as_bytes(), tx.take().unwrap());
+            let mut feedback = None;
+            let mut show = |message: &str| {
+                if let Some(sender) = tx.take() {
+                    read_lines(line.as_bytes(), sender);
+                } else {
+                    feedback = Some(message.to_owned());
+                }
+            };
             let mut ui = Terminal {
                 input,
                 show: &mut show,
             };
             assert_eq!(approve(rt.handle(), &mut ui, &[0xab; 32], wait), expected);
+            assert_eq!(feedback.as_deref(), reason);
         }
     }
 }

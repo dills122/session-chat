@@ -15,12 +15,13 @@ fn help_is_available_offline_with_redirected_input() {
             "sessionctl-chat import",
             "sessionctl-chat join",
             "N0",
-            "/approve",
+            "type /approve",
             "/status",
             "/quit",
         ] {
             assert!(help.contains(expected));
         }
+        assert!(!help.contains("/approve CODE"));
     }
 }
 

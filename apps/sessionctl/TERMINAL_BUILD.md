@@ -38,11 +38,24 @@ Use an interactive terminal. Choose one host and one guest.
 | Guest joins | `./sessionctl-chat join HOST_ID "$HOME/guest.v2"` | `.\sessionctl-chat.exe join HOST_ID "$env:LOCALAPPDATA\guest.v2"` |
 
 The host shares the displayed ID and invitation file through an authenticated,
-confidential channel within five minutes. The guest adjusts the downloaded
-filename, selects a new destination and replaces `HOST_ID` with that ID.
+confidential channel within five minutes. Windows hosts can open
+`%TEMP%\Session Chat Invitations` in Explorer and copy the exact
+`invitation-<id>.v2` file shown by the terminal. The host removes that file
+and leaves the folder in place. On the guest, replace `invitation.v2` in
+the example with the actual downloaded filename, choose a new destination
+and replace `HOST_ID` with that ID.
 Compare the displayed codes through the trusted channel. A match alone cannot verify
-the guest’s identity. If they match and you trust the guest, type the exact
-`/approve CODE` shown on the host within 60 seconds. Otherwise use `/reject`.
+the guest’s identity. If they match and you trust the guest, type **`/approve`**
+on the **host only** within 60 seconds. You can leave off the code. Otherwise use
+`/reject`. The guest waits for **Connected** or types `/quit` to cancel.
+
+If approval fails, check the host terminal first. The host has already
+verified the invitation proof when it shows the comparison code. It does
+not reopen the transferred file for approval. A blank line or unknown command
+lets you try again within the original 60 seconds. If you use the older
+`/approve CODE` form, a wrong code declines the request. A guest disconnect message
+alone cannot tell you why the connection ended. Retry with a fresh host,
+invitation and import destination.
 
 Type a line and press Enter to send. Use `/status` to check the session and
 `/quit` to close it. Remove downloaded, sent and imported invitation copies

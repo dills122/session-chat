@@ -58,6 +58,13 @@ impl<'a> Driver<'a> {
 }
 
 fn pending_guest(exercise: impl FnOnce(Driver<'_>, Driver<'_>, &str)) {
+    after_import(|_| {}, exercise);
+}
+
+fn after_import(
+    transfer: impl FnOnce(&std::path::Path),
+    exercise: impl FnOnce(Driver<'_>, Driver<'_>, &str),
+) {
     let dir = test_private_dir::PrivateDir::new().unwrap();
     let copy = dir.path().join("guest.v2");
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -72,6 +79,7 @@ fn pending_guest(exercise: impl FnOnce(Driver<'_>, Driver<'_>, &str)) {
             .unwrap();
         assert!(import.status.success());
         assert_eq!(import.stdout, b"Invitation imported.\n");
+        transfer(&invitation);
         assert!(
             run_terminal_chat(ChatRole::Join("invalid", &copy), std::io::empty(), |_| {}).is_err()
         );
@@ -81,21 +89,22 @@ fn pending_guest(exercise: impl FnOnce(Driver<'_>, Driver<'_>, &str)) {
         );
         let prompt = bob.expect("Compare ");
         let code = prompt.split_whitespace().nth(1).unwrap();
-        assert!(
-            alice
-                .expect("Join request.")
-                .contains(&format!("/approve {code} "))
-        );
+        let prompt = alice.expect("Join request.");
+        assert!(prompt.contains(&format!("Compare {code} ")));
+        assert!(prompt.contains("Type /approve"));
+        assert!(!prompt.contains(&format!("/approve {code}")));
         exercise(alice, bob, code);
         assert!(!invitation.exists());
+        #[cfg(windows)]
+        assert!(invitation.parent().unwrap().is_dir());
         assert!(copy.exists());
     });
 }
 
 #[test]
 fn approved_pair_can_chat_in_both_directions_and_close() {
-    pending_guest(|mut alice, mut bob, code| {
-        alice.type_line(&format!("/approve {code}"));
+    pending_guest(|mut alice, mut bob, _| {
+        alice.type_line("/approve\r");
         alice.expect("Connected.");
         bob.expect("Connected.");
         alice.type_line("/status");
@@ -114,6 +123,64 @@ fn approved_pair_can_chat_in_both_directions_and_close() {
         bob.task.join().unwrap().unwrap();
         assert_eq!(alice.output.recv().unwrap(), "Session closed.");
         assert_eq!(bob.output.recv().unwrap(), "Session closed.");
+    });
+}
+
+#[test]
+fn guest_input_while_waiting_neither_cancels_nor_becomes_chat() {
+    // Simulate a transfer that removed the host's file before the join.
+    after_import(
+        |original| std::fs::remove_file(original).unwrap(),
+        |mut alice, mut bob, code| {
+            bob.type_line("");
+            bob.expect("Still waiting");
+            bob.type_line("private draft");
+            bob.expect("Still waiting");
+            alice.type_line(&format!("/approve {code}\r"));
+            alice.expect("Connected.");
+            bob.expect("Connected.");
+            bob.type_line("sent");
+            assert_eq!(alice.expect("Peer:"), "Peer: sent");
+            bob.type_line("/quit");
+            alice.task.join().unwrap().unwrap();
+            bob.task.join().unwrap().unwrap();
+        },
+    );
+}
+
+#[test]
+fn blank_and_mistyped_approval_keep_the_same_request_open() {
+    pending_guest(|mut alice, mut bob, _| {
+        for input in ["", "/aprove", "private draft"] {
+            alice.type_line(input);
+            assert_eq!(alice.expect("Type /approve"), "Type /approve or /reject.");
+            assert!(bob.output.try_recv().is_err());
+        }
+        alice.type_line("/approve");
+        alice.expect("Connected.");
+        bob.expect("Connected.");
+        bob.type_line("/quit");
+        alice.task.join().unwrap().unwrap();
+        bob.task.join().unwrap().unwrap();
+    });
+}
+
+#[test]
+fn incorrect_host_input_explains_decline_without_echoing_it() {
+    pending_guest(|mut alice, bob, _| {
+        alice.type_line("/approve wrong-private-code");
+        let reason = alice.expect("Approval code did not match");
+        assert!(!reason.contains("wrong-private-code"));
+        assert!(matches!(
+            alice.task.join().unwrap(),
+            Err(SessionCtlError::Stage("join declined"))
+        ));
+        assert!(matches!(
+            bob.task.join().unwrap(),
+            Err(SessionCtlError::Stage(
+                "connection closed before approval completed. Check the host terminal"
+            ))
+        ));
     });
 }
 
@@ -143,6 +210,8 @@ fn cancelling_before_a_guest_arrives_removes_the_invitation() {
             Err(SessionCtlError::Stage("hosting cancelled"))
         ));
         assert!(!invitation.exists());
+        #[cfg(windows)]
+        assert!(invitation.parent().unwrap().is_dir());
     });
 }
 

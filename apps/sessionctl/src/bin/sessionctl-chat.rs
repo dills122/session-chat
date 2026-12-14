@@ -16,7 +16,8 @@ const HELP: &str = "Session Chat
   sessionctl-chat join <host-id> <file>      Request approval from the host
 
 Use absolute paths. Send the invitation and host ID over a trusted, confidential channel.
-Compare the code separately. The host has 60 seconds to /approve CODE or /reject.
+Compare codes separately. If they match and you trust the guest, type /approve
+on the host within 60 seconds. Otherwise type /reject.
 In chat, type a message, /status for time remaining or /quit to leave.";
 
 fn main() -> ExitCode {
@@ -41,11 +42,17 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if let Err(sessionctl::SessionCtlError::Stage(reason)) = result {
-        eprintln!("Session ended ({reason}).");
-        return ExitCode::FAILURE;
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(sessionctl::SessionCtlError::Stage("join declined")) => {
+            println!("Join declined.");
+            ExitCode::SUCCESS
+        }
+        Err(sessionctl::SessionCtlError::Stage(reason)) => {
+            eprintln!("Session ended ({reason}).");
+            ExitCode::FAILURE
+        }
     }
-    ExitCode::SUCCESS
 }
 
 fn chat(role: Option<ChatRole<'_>>) -> Result<(), sessionctl::SessionCtlError> {

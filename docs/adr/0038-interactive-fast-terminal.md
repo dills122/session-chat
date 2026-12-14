@@ -15,9 +15,17 @@ There is no new admission method, membership factory or persistent chat log.
 The joining terminal displays the first six bytes of its KeyPackage reference
 as twelve lowercase hex digits. The host displays the same field from the
 [approval context](0022-use-a-provider-neutral-approval-context.md) after
-verification and reservation. Only an exact `/approve CODE` within 60 seconds
-permits Add against that pending request. Any other input, EOF or timeout
-rejects the request, abandons the pending authorization and ends the run.
+verification and reservation. Starting with RC3, the host compares the code
+separately and types `/approve` within 60 seconds. Retyping the code added
+friction without proving the host compared it with the guest. The client
+holds one verified request throughout the prompt, so the decision applies
+only to that reserved KeyPackage. The earlier `/approve CODE` form still
+requires the exact code if supplied.
+
+Blank lines and unknown commands repeat the prompt for the same request
+without extending its deadline. A mismatched supplied code, `/reject`,
+`/quit`, stale input, EOF or timeout rejects the request, abandons the
+pending authorization and ends the run.
 The client rejects responses timestamped before the approval prompt even if
 the code matches. It discards text timestamped before the connected prompt
 to keep queued approval input out of messages. The [threat model](../THREAT_MODEL.md)
@@ -25,6 +33,22 @@ describes the limits of this local clock check. Local quit and EOF
 still close the session. A new run uses a fresh invitation. The comparison
 helps people match a request over a separate trusted channel. It provides no
 independent proof of identity.
+
+While waiting for the Welcome, the guest discards ordinary input without
+restarting the frame read or extending its deadline. Guest `/quit` or loss of
+input cancels the wait. The host explains local approval failures without
+echoing input. No refusal reason is sent to the guest.
+
+## Windows invitation folder
+
+The Windows host in RC3 displayed a file inside the disposable session tree.
+Explorer could report a missing location after the guest quit and the host
+removed that tree. The Windows terminal host now publishes a uniquely named
+invitation in a reusable `Session Chat Invitations` folder under the local
+temporary directory. The host keeps the [owner-only file checks](0035-bind-local-artifacts-to-created-filesystem-objects.md)
+and removes its invitation by retained identity when the handoff ends.
+It never recursively clears the reusable folder. Session state stays in
+the disposable tree. Other platforms and the scripted tools keep their paths.
 
 ## Interactive wire contract
 

@@ -31,11 +31,19 @@ You can also skip the menu with the direct commands.
 
 1. The host sends the displayed ID and invitation file over an authenticated,
    confidential channel within five minutes. Use the actual downloaded
-   filename and a new local destination. See [handoff help](FAST_HANDOFF.md).
+   filename and a new local destination. Windows hosts can leave
+   `%TEMP%\Session Chat Invitations` open in Explorer. The client removes
+   the uniquely named invitation when the handoff ends and keeps that
+   folder separate from session data. See [handoff help](FAST_HANDOFF.md).
 2. Compare the twelve hexadecimal digits on both screens through that trusted channel.
    The code identifies the request. It cannot verify a person's identity.
-   The host types the displayed `/approve CODE` within 60 seconds or
-   `/reject`. A mismatch or any other response ends the attempt.
+   If the codes match and you trust the guest, type **`/approve`** on the
+   host within 60 seconds. No need to retype the code. Otherwise type
+   `/reject`. A blank line or unknown command lets you try again within the
+   same 60 seconds. The guest can use
+   `/quit` to cancel. Other complete guest lines within the input limit
+   are discarded while waiting. Check the host terminal for a local reason
+   if the connection closes before approval completes.
 3. Once connected, type a line and press Enter. Use `/status` for member
    count and remaining time or `/quit` to close. Keep each line within 1,024
    UTF-8 bytes. Oversized input ends the session. A five-minute idle wait
@@ -45,8 +53,8 @@ You can also skip the menu with the direct commands.
    separately. Forced termination may leave files behind.
 
 This [experiment](../../docs/adr/0038-interactive-fast-terminal.md) has no
-history, reconnect or offline inbox. The earlier Mac and Windows internet
-check used the scripted client below.
+history, reconnect or offline inbox. The [RC3 two-computer check](../../docs/evidence/sessionctl-chat-rc3.md)
+covered a Windows host and a Mac guest.
 
 ## Scripted client
 
