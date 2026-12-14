@@ -1,0 +1,51 @@
+# ADR 0038 — One interactive Fast conversation
+
+Status: accepted for the terminal laboratory
+
+Date: 2026-12-12
+
+## Decision
+
+Keep the scripted evidence tools unchanged. Give `sessionctl-chat` its own
+two-person session over one ordered [Fast link](0024-use-iroh-for-the-fast-online-link.md).
+Use the existing [offline import](0037-import-fast-handoffs-offline.md),
+capability verification, SQLCipher transaction and Welcome delivery path.
+There is no new admission method, membership factory or persistent chat log.
+
+The joining terminal displays the first six bytes of its KeyPackage reference
+as twelve lowercase hex digits. The host displays the same field from the
+[approval context](0022-use-a-provider-neutral-approval-context.md) after
+verification and reservation. Only an exact `/approve CODE` within 60 seconds
+permits Add against that pending request. Any other input, EOF or timeout
+rejects the request, abandons the pending authorization and ends the run.
+A new run uses a fresh invitation. The comparison helps people match a request
+over a separate trusted channel. It provides no independent proof of identity.
+
+## Interactive wire contract
+
+1. Prefix the existing canonical protected-join IPC frame (sequence 1) and
+   Welcome deposit IPC frame (sequence 2) with the eight ASCII bytes
+   `SCCHAT01`. Both peers require this prefix. The scripted client cannot
+   silently take over approval. The host admits at most 32 candidates in five
+   minutes with the existing short connection and initial frame budgets.
+2. Each subsequent Fast frame carries one canonical opaque envelope containing
+   an MLS protected application message. The guest first sends `ready`. The
+   host waits for this exact authenticated payload before accepting chat.
+3. Each direction can then send `text:` followed by 1–1024 bytes of nonblank
+   UTF-8 without terminal controls, line separators or bidi formatting controls.
+   The exact payload `close` ends chat. A peer that has not sent it replies
+   once with `close`. Simultaneous close also works. Drain in-flight text
+   while awaiting this reply, then require normal Fast shutdown.
+4. Reject other events, invalid payloads and failed MLS processing. Racing
+   keyboard input uses a cancellation-safe, one-byte readiness probe. Retain
+   that byte for the bounded length decoder and refuse graceful shutdown with
+   a buffered prefix. Cancelling a started frame still poisons the link.
+
+## Limits
+
+The owner uses the existing laboratory protocol clock. Monotonic limits bound
+the live handoff, approval, idle wait (five minutes), close reply (five seconds)
+and session (30 minutes). There is no restart, resumption, offline delivery,
+MLS removal on close or secure erasure guarantee. Public N0 can expose metadata.
+The [loopback tests](../../apps/sessionctl/tests/terminal_chat.rs) exercise
+both roles locally. The earlier internet check covered only the scripted tool.

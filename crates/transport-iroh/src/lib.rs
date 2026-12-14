@@ -336,6 +336,7 @@ pub struct IrohFastLink {
     connection: Connection,
     send: SendStream,
     receive: RecvStream,
+    first_byte: Option<u8>,
     maximum_frame_bytes: usize,
     usable: bool,
 }
@@ -353,6 +354,7 @@ impl IrohFastLink {
             connection,
             send,
             receive,
+            first_byte: None,
             maximum_frame_bytes,
             usable: true,
         }
@@ -429,6 +431,29 @@ impl IrohFastLink {
         result
     }
 
+    /// Waits for input without starting a non-cancellable frame read. Safe to
+    /// race against local input. Once ready, call receive_frame to consume it.
+    pub async fn wait_for_frame(&mut self, deadline: Duration) -> Result<(), IrohFastError> {
+        self.require_usable()?;
+        let deadline = checked_deadline(deadline)?;
+        if self.first_byte.is_none() {
+            let mut byte = [0];
+            // RecvStream::read is cancellation safe, unlike read_exact.
+            match timeout_at(deadline, self.receive.read(&mut byte)).await {
+                Ok(Ok(Some(1))) => self.first_byte = Some(byte[0]),
+                result => {
+                    self.poison();
+                    return Err(if result.is_err() {
+                        IrohFastError::DeadlineExceeded
+                    } else {
+                        IrohFastError::ConnectionUnavailable
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Reads one length-prefixed frame and rejects its length before allocation.
     pub async fn receive_frame(&mut self, deadline: Duration) -> Result<Vec<u8>, IrohFastError> {
         self.receive_frame_bounded(deadline, self.maximum_frame_bytes)
@@ -452,13 +477,20 @@ impl IrohFastLink {
         self.usable = false;
         let result = timeout_at(deadline, async {
             let mut length = [0_u8; FRAME_LENGTH_BYTES];
+            let offset = if let Some(byte) = self.first_byte.take() {
+                length[0] = byte;
+                1
+            } else {
+                0
+            };
             self.receive
-                .read_exact(&mut length)
+                .read_exact(&mut length[offset..])
                 .await
                 .map_err(|error| match error {
-                    ReadExactError::FinishedEarly(0) | ReadExactError::ReadError(_) => {
+                    ReadExactError::FinishedEarly(0) if offset == 0 => {
                         IrohFastError::ConnectionUnavailable
                     }
+                    ReadExactError::ReadError(_) => IrohFastError::ConnectionUnavailable,
                     ReadExactError::FinishedEarly(_) => IrohFastError::FrameRejected,
                 })?;
             let length = usize::try_from(u32::from_be_bytes(length))
@@ -488,7 +520,7 @@ impl IrohFastLink {
     /// Confirms outbound receipt and clean inbound finish before bounded shutdown.
     pub async fn close(mut self, deadline: Duration) -> Result<(), IrohFastError> {
         let deadline = checked_deadline(deadline)?;
-        if !self.usable {
+        if !self.usable || self.first_byte.is_some() {
             self.connection.close(1_u8.into(), b"link unusable");
             let _ = timeout_at(deadline, self.endpoint.close()).await;
             return Err(IrohFastError::ConnectionUnavailable);
@@ -588,6 +620,28 @@ mod tests {
             .await
             .expect("connect joiner");
         (host_task, join_link)
+    }
+
+    #[tokio::test]
+    async fn readiness_can_be_cancelled_before_a_frame_and_preserves_the_prefix() {
+        let (host, mut join) = connecting_links(16).await;
+        join.send_frame(b"start", TEST_DEADLINE).await.unwrap();
+        let mut host = host.await.unwrap();
+        assert_eq!(host.receive_frame(TEST_DEADLINE).await.unwrap(), b"start");
+        tokio::select! {
+            biased;
+            _ = host.wait_for_frame(TEST_DEADLINE) => panic!("unexpected frame"),
+            () = std::future::ready(()) => {}
+        }
+        host.send_frame(b"hello", TEST_DEADLINE).await.unwrap();
+        join.wait_for_frame(TEST_DEADLINE).await.unwrap();
+        join.wait_for_frame(TEST_DEADLINE).await.unwrap();
+        assert_eq!(join.receive_frame(TEST_DEADLINE).await.unwrap(), b"hello");
+        join.send_frame(b"bye", TEST_DEADLINE).await.unwrap();
+        host.wait_for_frame(TEST_DEADLINE).await.unwrap();
+        assert!(host.close(TEST_DEADLINE).await.is_err());
+        assert!(join.wait_for_frame(TEST_DEADLINE).await.is_err());
+        assert!(join.send_frame(b"late", TEST_DEADLINE).await.is_err());
     }
 
     #[tokio::test]
