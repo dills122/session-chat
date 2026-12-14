@@ -8,28 +8,28 @@ use std::{
 };
 
 const BIN: &str = env!("CARGO_BIN_EXE_sessionctl-chat");
+const OUTPUT_CAPACITY: usize = 8;
 
-struct Driver {
+struct Driver<'a> {
+    task: std::thread::ScopedJoinHandle<'a, Result<(), SessionCtlError>>,
     input: PipeWriter,
     output: sync::Receiver<String>,
 }
 
-impl Driver {
-    fn start<'a>(
-        scope: &'a std::thread::Scope<'a, '_>,
-        role: ChatRole<'a>,
-    ) -> (
-        Self,
-        std::thread::ScopedJoinHandle<'a, Result<(), SessionCtlError>>,
-    ) {
+impl<'a> Driver<'a> {
+    fn start(scope: &'a std::thread::Scope<'a, '_>, role: ChatRole<'a>) -> Self {
         let (input, tx) = pipe().unwrap();
-        let (show, output) = sync::sync_channel(8);
+        let (show, output) = sync::sync_channel(OUTPUT_CAPACITY);
         let task = scope.spawn(move || {
             run_terminal_chat(role, BufReader::new(input), |line| {
                 let _ = show.send(line.to_owned());
             })
         });
-        (Self { input: tx, output }, task)
+        Self {
+            input: tx,
+            output,
+            task,
+        }
     }
 
     fn expect(&self, prefix: &str) -> String {
@@ -44,22 +44,26 @@ impl Driver {
     fn type_line(&mut self, line: &str) {
         writeln!(self.input, "{line}").unwrap();
     }
-}
 
-fn loopback(allow: bool) {
-    let dir = test_private_dir::PrivateDir::new().unwrap();
-    let copy = dir.path().join("guest.v2");
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    std::thread::scope(|scope| {
-        let (mut alice, host_task) = Driver::start(scope, ChatRole::LoopbackHost(tx));
-        let info = alice.expect("Host ID:");
-        let invitation = PathBuf::from(
+    fn invitation(&self) -> PathBuf {
+        let info = self.expect("Host ID:");
+        PathBuf::from(
             info.lines()
                 .nth(1)
                 .unwrap()
                 .strip_prefix("Invitation: ")
                 .unwrap(),
-        );
+        )
+    }
+}
+
+fn pending_guest(exercise: impl FnOnce(Driver<'_>, Driver<'_>, &str)) {
+    let dir = test_private_dir::PrivateDir::new().unwrap();
+    let copy = dir.path().join("guest.v2");
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::scope(|scope| {
+        let alice = Driver::start(scope, ChatRole::LoopbackHost(tx));
+        let invitation = alice.invitation();
         let import = Command::new(BIN)
             .arg("import")
             .arg(&invitation)
@@ -71,7 +75,7 @@ fn loopback(allow: bool) {
         assert!(
             run_terminal_chat(ChatRole::Join("invalid", &copy), std::io::empty(), |_| {}).is_err()
         );
-        let (mut bob, guest_task) = Driver::start(
+        let bob = Driver::start(
             scope,
             ChatRole::LoopbackJoin(rx.blocking_recv().unwrap(), &copy),
         );
@@ -82,17 +86,15 @@ fn loopback(allow: bool) {
                 .expect("Join request.")
                 .contains(&format!("/approve {code} "))
         );
-        if !allow {
-            alice.type_line("/reject");
-            assert!(matches!(
-                host_task.join().unwrap(),
-                Err(SessionCtlError::Stage("join declined"))
-            ));
-            assert!(guest_task.join().unwrap().is_err());
-            assert!(bob.output.try_recv().is_err());
-            assert!(!invitation.exists());
-            return;
-        }
+        exercise(alice, bob, code);
+        assert!(!invitation.exists());
+        assert!(copy.exists());
+    });
+}
+
+#[test]
+fn approved_pair_can_chat_in_both_directions_and_close() {
+    pending_guest(|mut alice, mut bob, code| {
         alice.type_line(&format!("/approve {code}"));
         alice.expect("Connected.");
         bob.expect("Connected.");
@@ -108,23 +110,99 @@ fn loopback(allow: bool) {
         assert_eq!(bob.expect("Peer:"), "Peer: another message");
         bob.type_line("/quit");
         alice.expect("Peer ended");
-        host_task.join().unwrap().unwrap();
-        guest_task.join().unwrap().unwrap();
-        alice.expect("Session closed.");
-        bob.expect("Session closed.");
-        assert!(!invitation.exists());
-        assert!(copy.exists());
+        alice.task.join().unwrap().unwrap();
+        bob.task.join().unwrap().unwrap();
+        assert_eq!(alice.output.recv().unwrap(), "Session closed.");
+        assert_eq!(bob.output.recv().unwrap(), "Session closed.");
     });
 }
 
 #[test]
-fn approved_pair_can_chat_in_both_directions_and_close() {
-    loopback(true);
+fn declined_request_never_receives_a_welcome() {
+    pending_guest(|mut alice, bob, _| {
+        alice.type_line("/reject");
+        assert!(matches!(
+            alice.task.join().unwrap(),
+            Err(SessionCtlError::Stage("join declined"))
+        ));
+        assert!(bob.task.join().unwrap().is_err());
+        assert!(bob.output.try_recv().is_err());
+    });
 }
 
 #[test]
-fn declined_request_never_receives_a_welcome() {
-    loopback(false);
+fn cancelling_before_a_guest_arrives_removes_the_invitation() {
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    std::thread::scope(|scope| {
+        let mut alice = Driver::start(scope, ChatRole::LoopbackHost(tx));
+        let invitation = alice.invitation();
+        assert!(invitation.is_file());
+        alice.type_line("/quit");
+        assert!(matches!(
+            alice.task.join().unwrap(),
+            Err(SessionCtlError::Stage("hosting cancelled"))
+        ));
+        assert!(!invitation.exists());
+    });
+}
+
+#[test]
+fn guest_can_withdraw_while_approval_is_pending() {
+    pending_guest(|mut alice, mut bob, _| {
+        bob.type_line("/quit");
+        assert!(matches!(
+            bob.task.join().unwrap(),
+            Err(SessionCtlError::Stage("join cancelled"))
+        ));
+        alice.type_line("/reject");
+        assert!(alice.task.join().unwrap().is_err());
+        assert!(alice.output.try_recv().is_err());
+    });
+}
+
+#[test]
+fn host_input_loss_during_approval_declines_the_guest() {
+    pending_guest(|alice, bob, _| {
+        drop(alice.input);
+        assert!(matches!(
+            alice.task.join().unwrap(),
+            Err(SessionCtlError::Stage("join declined"))
+        ));
+        assert!(bob.task.join().unwrap().is_err());
+        assert!(bob.output.try_recv().is_err());
+    });
+}
+
+#[test]
+fn concurrent_quit_and_eof_drain_in_flight_text_in_order() {
+    pending_guest(|mut alice, mut bob, code| {
+        alice.type_line(&format!("/approve {code}"));
+        alice.expect("Connected.");
+        bob.expect("Connected.");
+        // Fill the guest's display queue and leave at least one frame in
+        // flight. The local status response confirms every send completed.
+        let count = OUTPUT_CAPACITY + 2;
+        for i in 0..count {
+            alice.type_line(&format!("line {i}"));
+        }
+        alice.type_line("/status");
+        alice.expect("Connected · 2 members");
+        bob.type_line("/quit");
+        drop(alice.input);
+        for i in 0..count {
+            assert_eq!(bob.expect("Peer:"), format!("Peer: line {i}"));
+        }
+        alice.task.join().unwrap().unwrap();
+        bob.task.join().unwrap().unwrap();
+        for output in [alice.output, bob.output] {
+            // Either endpoint may receive the other's close before it reads local input.
+            let lines: Vec<_> = output.try_iter().collect();
+            assert!(
+                lines == ["Session closed."]
+                    || lines == ["Peer ended the session.", "Session closed."]
+            );
+        }
+    });
 }
 
 #[test]
