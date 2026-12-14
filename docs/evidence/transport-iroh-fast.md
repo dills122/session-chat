@@ -110,6 +110,12 @@ case used by both `transport-memory` and `transport-iroh`. It covers:
 
 A deliberately destructive-poll/no-op-ack adapter must fail at step 5.
 
+The connected service exposes one serving loop, `serve_authorized_requests`.
+Conformance exercises that same loop. A peer with an unknown mailbox loses
+its link without a status reply. A second peer can still use the original
+mailbox. A separate simulated peer exercises client handling of remote
+failure statuses, including `InvalidAuthority`.
+
 The direct-loopback Iroh case additionally checks authenticated endpoint setup
 and clean bidirectional shutdown. Link unit and integration tests retain local
 and remote frame-bound rejection, partial-I/O poisoning, reset rejection,
