@@ -35,6 +35,8 @@ You can also skip the menu with the direct commands.
    `%TEMP%\Session Chat Invitations` open in Explorer. The client removes
    the uniquely named invitation when the handoff ends and keeps that
    folder separate from session data. See [handoff help](FAST_HANDOFF.md).
+   Until a guest arrives, the host can type `/quit` to cancel. Other complete
+   lines within the input limit are discarded without extending the wait.
 2. Compare the twelve hexadecimal digits on both screens through that trusted channel.
    The code identifies the request. It cannot verify a person's identity.
    If the codes match and you trust the guest, type **`/approve`** on the

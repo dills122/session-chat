@@ -269,9 +269,18 @@ fn host_session(
                 path.display()
             ));
             let (link, bytes) = rt.block_on(async {
-                tokio::select! {
-                    result = timeout(OPERATOR_HANDOFF_WAIT, accept(&endpoint, validate)) => result.at_stage("invitation timed out")?,
-                    _ = ui.input.recv() => Err(stage("hosting cancelled")),
+                // Keep the same handoff deadline and candidate budget across keystrokes.
+                let guest = timeout(OPERATOR_HANDOFF_WAIT, accept(&endpoint, validate));
+                tokio::pin!(guest);
+                loop {
+                    tokio::select! {
+                        result = &mut guest => break result.at_stage("invitation timed out")?,
+                        line = ui.input.recv() => match line {
+                            Some(line) if line.text.as_str() != "/quit" =>
+                                (ui.show)("Still waiting for a guest. Input discarded. Type /quit to cancel."),
+                            _ => return Err(stage("hosting cancelled")),
+                        }
+                    }
                 }
             })?;
             accepted = Some(link);
