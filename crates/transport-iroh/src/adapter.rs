@@ -471,30 +471,7 @@ impl IrohFastMailboxService {
                         .await?,
                 );
                 let request = WireRequest::decode(&bytes)?;
-                let now = unix_now()?;
-                match request.operation {
-                    OP_DEPOSIT => self.authorize(
-                        &request,
-                        now,
-                        |record| &record.deposit_digest,
-                        DEPOSIT_DOMAIN,
-                    ),
-                    OP_POLL => self.authorize(
-                        &request,
-                        now,
-                        |record| &record.receive_digest,
-                        RECEIVE_DOMAIN,
-                    ),
-                    OP_ACKNOWLEDGE => self.authorize(
-                        &request,
-                        now,
-                        |record| &record.acknowledgement_digest,
-                        ACKNOWLEDGEMENT_DOMAIN,
-                    ),
-                    _ => return Err(IrohFastError::FrameRejected),
-                }
-                .map_err(|_| IrohFastError::PeerRejected)?;
-                let response = self.process_request(&bytes, now)?;
+                let response = self.process_request(request, unix_now()?)?;
                 link.send_frame(&response, remaining_service_duration(deadline)?)
                     .await?;
             }
@@ -512,15 +489,41 @@ impl IrohFastMailboxService {
 
     fn process_request(
         &mut self,
-        bytes: &[u8],
-        now_unix_seconds: u64,
+        request: WireRequest,
+        now: u64,
     ) -> Result<Vec<u8>, IrohFastError> {
-        let request = WireRequest::decode(bytes)?;
         let operation = request.operation;
+        // Authorization failures close the peer. Only operation failures on
+        // an authorized mailbox can become a wire status.
         let result = match operation {
-            OP_DEPOSIT => self.process_deposit(request, now_unix_seconds),
-            OP_POLL => self.process_poll(request, now_unix_seconds),
-            OP_ACKNOWLEDGE => self.process_acknowledgement(request, now_unix_seconds),
+            OP_DEPOSIT => {
+                let policy = self.policy;
+                let mailbox = self.authorize(
+                    &request,
+                    now,
+                    |record| &record.deposit_digest,
+                    DEPOSIT_DOMAIN,
+                )?;
+                Self::process_deposit(mailbox, &request.payload, now, policy)
+            }
+            OP_POLL => {
+                let mailbox = self.authorize(
+                    &request,
+                    now,
+                    |record| &record.receive_digest,
+                    RECEIVE_DOMAIN,
+                )?;
+                Self::process_poll(mailbox, &request.payload, now)
+            }
+            OP_ACKNOWLEDGE => {
+                let mailbox = self.authorize(
+                    &request,
+                    now,
+                    |record| &record.acknowledgement_digest,
+                    ACKNOWLEDGEMENT_DOMAIN,
+                )?;
+                Self::process_acknowledgement(mailbox, &request.payload)
+            }
             _ => return Err(IrohFastError::FrameRejected),
         };
         match result {
@@ -530,19 +533,12 @@ impl IrohFastMailboxService {
     }
 
     fn process_deposit(
-        &mut self,
-        request: WireRequest,
+        mailbox: &mut MailboxRecord,
+        payload: &[u8],
         now_unix_seconds: u64,
+        policy: FastMailboxPolicy,
     ) -> Result<Vec<u8>, TransportFailureCode> {
-        let maximum_envelopes = self.policy.maximum_envelopes_per_mailbox;
-        let maximum_retained_bytes = self.policy.maximum_retained_bytes_per_mailbox;
-        let mailbox = self.authorize(
-            &request,
-            now_unix_seconds,
-            |record| &record.deposit_digest,
-            DEPOSIT_DOMAIN,
-        )?;
-        let canonical = CanonicalEnvelope::from_canonical_bytes(request.payload.to_vec())
+        let canonical = CanonicalEnvelope::from_canonical_bytes(payload.to_vec())
             .map_err(|_| TransportFailureCode::CorruptRemoteResponse)?;
         if canonical.expires_at_unix_seconds() <= now_unix_seconds
             || canonical.expires_at_unix_seconds() > mailbox.expires_at_unix_seconds
@@ -557,14 +553,14 @@ impl IrohFastMailboxService {
             }
             return Ok(existing.delivery_id.as_bytes().to_vec());
         }
-        if mailbox.envelopes.len() >= maximum_envelopes {
+        if mailbox.envelopes.len() >= policy.maximum_envelopes_per_mailbox {
             return Err(TransportFailureCode::QueueFull);
         }
         let retained_bytes = mailbox
             .retained_bytes
             .checked_add(canonical.as_bytes().len())
             .ok_or(TransportFailureCode::QueueFull)?;
-        if retained_bytes > maximum_retained_bytes {
+        if retained_bytes > policy.maximum_retained_bytes_per_mailbox {
             return Err(TransportFailureCode::QueueFull);
         }
         let delivery_id = DeliveryId::from_provider_bytes(
@@ -594,17 +590,11 @@ impl IrohFastMailboxService {
     }
 
     fn process_poll(
-        &mut self,
-        request: WireRequest,
+        mailbox: &MailboxRecord,
+        payload: &[u8],
         now_unix_seconds: u64,
     ) -> Result<Vec<u8>, TransportFailureCode> {
-        let poll = decode_poll_payload(&request.payload)?;
-        let mailbox = self.authorize(
-            &request,
-            now_unix_seconds,
-            |record| &record.receive_digest,
-            RECEIVE_DOMAIN,
-        )?;
+        let poll = decode_poll_payload(payload)?;
         let start = match poll.cursor {
             Some(cursor) => decode_cursor(mailbox, &cursor)?,
             None => 0,
@@ -647,17 +637,10 @@ impl IrohFastMailboxService {
     }
 
     fn process_acknowledgement(
-        &mut self,
-        request: WireRequest,
-        now_unix_seconds: u64,
+        mailbox: &mut MailboxRecord,
+        payload: &[u8],
     ) -> Result<Vec<u8>, TransportFailureCode> {
-        let ids = decode_acknowledgement_payload(&request.payload)?;
-        let mailbox = self.authorize(
-            &request,
-            now_unix_seconds,
-            |record| &record.acknowledgement_digest,
-            ACKNOWLEDGEMENT_DOMAIN,
-        )?;
+        let ids = decode_acknowledgement_payload(payload)?;
         if ids.iter().any(|delivery_id| {
             !mailbox
                 .envelopes
@@ -690,11 +673,11 @@ impl IrohFastMailboxService {
         now_unix_seconds: u64,
         expected_digest: impl FnOnce(&MailboxRecord) -> &[u8; 32],
         domain: &[u8],
-    ) -> Result<&'a mut MailboxRecord, TransportFailureCode> {
+    ) -> Result<&'a mut MailboxRecord, IrohFastError> {
         let mailbox = self
             .mailboxes
             .get_mut(&request.mailbox_id)
-            .ok_or(TransportFailureCode::InvalidAuthority)?;
+            .ok_or(IrohFastError::PeerRejected)?;
         if mailbox.expires_at_unix_seconds <= now_unix_seconds
             || constant_time::verify_slices_are_equal(
                 expected_digest(mailbox),
@@ -702,7 +685,7 @@ impl IrohFastMailboxService {
             )
             .is_err()
         {
-            return Err(TransportFailureCode::InvalidAuthority);
+            return Err(IrohFastError::PeerRejected);
         }
         Ok(mailbox)
     }
@@ -1521,6 +1504,51 @@ fn fixed_array<const N: usize>(bytes: &[u8]) -> Option<[u8; N]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dispatch_checks_the_exact_right_and_expiry_before_parsing_payloads() {
+        let mut service =
+            IrohFastMailboxService::new(FastMailboxPolicy::new(60, 1, 1, 4096).unwrap());
+        let id = [7; MAILBOX_ID_BYTES];
+        let deposit = [1; CAPABILITY_BYTES];
+        let receive = [2; CAPABILITY_BYTES];
+        let acknowledge = [3; CAPABILITY_BYTES];
+        service.mailboxes.insert(
+            id,
+            MailboxRecord {
+                expires_at_unix_seconds: 10,
+                deposit_digest: capability_digest(DEPOSIT_DOMAIN, &deposit),
+                receive_digest: capability_digest(RECEIVE_DOMAIN, &receive),
+                acknowledgement_digest: capability_digest(ACKNOWLEDGEMENT_DOMAIN, &acknowledge),
+                cursor_key: [4; CAPABILITY_BYTES],
+                order: Vec::new(),
+                envelopes: BTreeMap::new(),
+                retained_bytes: 0,
+            },
+        );
+        let rights = [
+            (OP_DEPOSIT, deposit),
+            (OP_POLL, receive),
+            (OP_ACKNOWLEDGE, acknowledge),
+        ];
+        for (operation, expected) in rights {
+            for (_, secret) in rights {
+                let bytes = WireRequest::encode(operation, &id, &secret, &[]).unwrap();
+                for now in [9, 10] {
+                    let result = service.process_request(WireRequest::decode(&bytes).unwrap(), now);
+                    if now == 9 && secret == expected {
+                        // Only an authorized request can receive a payload error.
+                        let response = WireResponse::decode(&result.unwrap()).unwrap();
+                        assert_eq!(response.operation, operation);
+                        assert_ne!(response.status, 0);
+                    } else {
+                        assert!(matches!(result, Err(IrohFastError::PeerRejected)));
+                    }
+                }
+            }
+        }
+        assert!(service.mailboxes[&id].envelopes.is_empty());
+    }
 
     #[test]
     fn policy_rejects_zero_and_excessive_bounds() {
