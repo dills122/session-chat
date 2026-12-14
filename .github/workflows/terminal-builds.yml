@@ -6,12 +6,15 @@ on:
     paths:
       - '.github/workflows/terminal-builds.yml'
       - 'scripts/package-terminal.mjs'
+      - 'scripts/package-terminal.test.mjs'
       - 'apps/sessionctl/TERMINAL_BUILD.md'
+      - 'apps/sessionctl/FAST_HANDOFF.md'
   push:
     branches: [master]
     paths:
       - '.github/workflows/terminal-builds.yml'
       - 'scripts/package-terminal.mjs'
+      - 'scripts/package-terminal.test.mjs'
       - 'apps/sessionctl/**'
       - 'crates/**'
       - 'vendor/**'
@@ -50,19 +53,31 @@ jobs:
         with:
           node-version-file: .node-version
 
-      - name: Build the terminal client
+      - name: Check package contents and offline smoke requirements
+        run: node --test scripts/package-terminal.test.mjs
+
+      - name: Build the terminal client and Fast adapter
         run: |
           cargo fetch --locked
-          cargo build --release -p sessionctl --bin sessionctl-chat --locked --offline
+          cargo build --release -p sessionctl --bin sessionctl-chat --bin sessionctl-fast-adapter --locked --offline
 
       - name: Stage files, smoke test offline and record SHA-256
         run: node scripts/package-terminal.mjs ${{ matrix.platform }}
 
-      - name: Save test build
+      - name: Save terminal chat test build
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sessionctl-chat-${{ matrix.platform }}-${{ github.sha }}
           path: target/terminal-package/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Save Fast adapter test build
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sessionctl-fast-adapter-${{ matrix.platform }}-${{ github.sha }}
+          path: target/fast-adapter-package/
           if-no-files-found: error
           retention-days: 14
