@@ -79,43 +79,32 @@ distinguishable only through the secret-free conformance snapshot.
 
 ## Retained runner increment
 
-The first runner slice now exposes a versioned adapter bridge that keeps rights
-behind numeric mailbox aliases. The provider-neutral harness owns checked
-fixture generation, virtual checkpoint observations, bounded wake-aware future
-driving, exact canonical-byte normalization, expected-event comparison,
-canonical report bytes, two fresh-adapter replays, and a secret-free final
-adapter-reported quiescence check. The runner accepts only LocalV1 until a
-reviewed profile binder exists. One retained memory trace covers hold/release
-through exact-set acknowledgement, while focused traces cover cancellation,
-deadline, wall-clock failure, unbound-profile rejection, and non-quiescent
-rejection. The factory contract requires independent instances; the type system
-cannot prove absence of shared provider state.
+A versioned bridge hides rights behind numeric mailbox aliases. The neutral
+LocalV1 harness generates checked fixtures, observes virtual checkpoints,
+drives bounded wake-aware futures, normalizes exact canonical bytes, compares
+expected events and emits canonical reports. Enforce fresh double replay
+and secret-free adapter-reported quiescence. Require independent factory
+instances despite possible undetectable shared provider state. Reject unbound
+profiles pending reviewed binders.
 
-Exact retries must reuse the same alias, mailbox, envelope, and raw provider
-receipt; a raw receipt cannot be introduced under another alias. Poll
-normalization binds that receipt to its deposited mailbox and exact deposited
-envelope instead of independently matching global alias maps. `poll-once-drop`
-accepts only the terminal `future-dropped` expectation. The driver waits at
-most one second for a wake after a pending poll, so legal delayed wakes are not
-mistaken for missing wake registration while non-waking work remains bounded.
-An adapter-bridge test proves that delayed-wake drop cleanup releases active
-work before final quiescence. Retry-delay normalization uses exact bounded
-nanoseconds rather than truncating valid fractional seconds.
+Bind retries to identical alias, mailbox, envelope and raw receipt. Forbid
+receipt re-aliasing. Match poll receipts to their specific deposited mailbox
+and envelope. `poll-once-drop` requires terminal `future-dropped`. Allow
+delayed wakeups up to one second after pending polls. Normalize retry
+delays to exact bounded nanoseconds.
 
-The composed LocalV1 verdict fixture covers duplicate delivery, stale replay,
-one-shot corrupt polling, before/after-commit acknowledgement loss, persistent
-outage recovery, invalid cursors, and expiry. Paired conforming/defective bridge
-tests prove detection of changed retry receipts, cross-mailbox poll results,
-ignored deadline checkpoints, and active work retained after future drop. A
-seeded provider context remains structurally unable to cross the closed bridge
-error and snapshot types into runner diagnostics.
+Memory traces cover hold/release through exact-set acknowledgement,
+cancellation, deadline, wall-clock failure, unbound profiles, non-quiescence,
+duplicates, stale replay, one corrupt poll, acknowledgement loss around commit,
+outage recovery, invalid cursors and expiry. Paired bridges detect changed retry
+receipts, cross-mailbox polling, ignored deadlines and work surviving drop.
+Delayed-wake cleanup releases active work before quiescence. Closed error
+and snapshot types exclude seeded provider context from diagnostics.
 
 ## Remaining implementation
 
-1. Complete arbitrary-delay, queue-saturation, and exhaustive
-   authority/resource-bound verdict coverage.
-2. Add profile-specific verdict suites only after their reviewed binding
-   contracts exist.
-
-The implemented parser and provider controls are evidence inputs, not yet a
-conformance verdict for any adapter.
+At review, arbitrary delays, saturation and exhaustive authority/resource
+verdicts remained open. At `4a1934c`, `transport-conformance/tests/memory.rs`
+includes bounded queue saturation and a defective over-accepting bridge.
+Parser and controls alone establish no general adapter verdict. Require
+reviewed bindings before profile-specific suites.

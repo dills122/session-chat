@@ -8,106 +8,89 @@ Date: 2026-08-20
 
 ## Context
 
-ADR 0016 requires an encrypted transaction engine whose key remains outside a
-copied database. ADR 0012 separately requires an inviter-local transaction and
-a joiner-local transaction through the real MLS storage calls. The isolated
-SQLCipher spike passed on macOS, but did not exercise Session Chat's adapter or
-justify platform-vault and production claims.
+ADRs 0016 and 0012 require encryption with external keys and separate inviter
+and joiner transactions through real MLS calls. The macOS SQLCipher spike
+established neither adapter integration nor production or vault readiness.
 
 ## Decision
 
-Use exact `rusqlite` 0.40.1 with bundled SQLCipher 4.14.0 and its
-`bundled-sqlcipher-vendored-openssl` feature in the isolated
-`storage-sqlcipher` workspace adapter for the next durability laboratory. The
-vendored OpenSSL graph avoids relying on differently discovered system crypto
-libraries across the three required CI operating systems.
+The isolated `storage-sqlcipher` decision pinned `rusqlite` 0.40.1 with bundled
+SQLCipher 4.14.0 and `bundled-sqlcipher-vendored-openssl`. Vendoring avoids
+system discovery variance across three CI platforms. Cover native source, build
+cost, licensing and advisories in locked dependency review. At RC5
+[Cargo.toml](../../Cargo.toml) pins `rusqlite` 0.42.0 and [schema
+migrations](../../crates/storage-sqlcipher/src/schema.rs) reach v6 (ADR 0023).
 
-- The database accepts only an externally supplied nonzero 32-byte raw key.
-- One keyed connection uses rollback-journal mode, `synchronous=FULL`,
-  memory-only temporary storage, secure deletion, disabled trusted schemas,
-  foreign keys, strict tables, parameterized values, and coarse public errors.
-- The inviter stages its bounded application metadata and commits it only from
-  the actual `Group::write_to_storage` provider call.
-- The joiner coordinates the upstream group-storage write and subsequent exact
-  KeyPackage deletion behind one shared SQL transaction.
-- Transaction IDs provide recovery after ambiguous commit results; exact retry
-  is idempotent and conflicting state fails closed.
-- Secret-bearing input types omit `Clone`, `Debug`, and `Display`, and retained
-  Rust buffers use zeroization where their types permit it.
-- Schema version 2 persists one nonzero store identity and the exact canonical
-  Welcome/LocalV1 endpoint beside bounded delivery state, attempt count,
-  persisted attempt ceiling, monotonic lease generation, opaque lease identity,
-  and lease expiry. SQLite `user_version` must agree with the singleton schema
-  metadata. Valid version-1 pending rows migrate in one exclusive transaction;
-  invalid legacy delivery material rolls the migration back.
-- The adapter implements the sole-owner `WelcomeOutboxPort`. Each lease,
-  acceptance, and failure transition uses one immediate SQL transaction;
-  restart reconstructs work from this ledger, and old-open-scope, stale, or
-  foreign lease results fail closed.
-- The joiner transaction spans the provider's group-write and exact
-  KeyPackage-delete callbacks. While that transaction is pending, every cloned
-  handle rejects all other reads and writes; only the deletion callback may
-  reacquire the connection. The exact pending reference may finish, while a
-  foreign 32-byte reference rolls back. The upstream trait does not authenticate
-  which same-process clone invokes `delete`, so callers sharing an open scope
-  remain trusted not to invoke that callback directly.
-- Schema version 3 retains those semantics and adds one exact 141-byte,
-  versioned MLS client-identity record. Version 4 adds one exact nonzero 32-byte
-  group binding. The public storage boundary carries the record only in an opaque
-  secret type with no `Clone`, `Debug`, or `Display`. The record binds MLS 1.0, the selected
-  ciphersuite, the pinned AWS-LC representation, the session-scoped credential,
-  and the matching signing public/secret key. Creation refuses replacement;
-  reload never generates fallback material or accepts another group; durable
-  group creation and join enforce the same scope; derived-public-key validation
-  and a local-member credential/public-key check precede use of loaded group state.
-  Versions 2 and 3 migrate in exclusive transactions. A frozen version-2 fixture
-  retains leased, delivered, and attempts-exhausted outbox states plus the
-  store identity through version 4, and a forced table conflict proves failed
-  migration restores both schema versions and the original rows. A valid
-  version-1 store advances through every retained migration. A frozen version-3
-  fixture proves that a real identity/group pair remains reloadable when exactly
-  one structurally valid nonzero group identifier exists. The storage migration
-  does not decode provider-owned MLS state; malformed state may bind structurally
-  but the MLS reload boundary still rejects it. Missing or ambiguous group scope
-  rolls the migration back intact. Migration does not
-  invent missing identity material: a legacy store has no reloadable client
-  identity and must fail closed rather than pair a new signer with its old group.
-- The real capability-admission/MLS composition uses an explicit
-  durability-pending one-shot value. A proven SQL rollback releases its
-  in-memory admission reservations and requires the transient MLS group to be
-  discarded; an ambiguous result preserves them until recovery proves commit
-  or rollback. No Welcome is exposed before committed recovery.
-- The adapter retains SQLCipher's default memory policy, which locks and
-  sanitizes its internal cryptographic allocations without enabling the
-  optional process-wide wiping of every SQLite allocation.
-- On Unix, the adapter atomically precreates a new main database at `0600`,
-  tightens existing database and recognized sidecar handles before SQLCipher
-  access, and rejects foreign-owned or non-sticky group- or world-writable
-  ancestry. SQLite opens the canonical database path with no-follow enabled and
-  inherits the main-file mode for new rollback/WAL sidecars. Main and sidecar
-  symlink collisions fail closed. Windows retains protected-parent DACL inheritance as baseline;
-  validation of arbitrary caller-selected ACLs remains outside this laboratory.
+**Transactions**
 
-The headless `sessionctl` laboratory now opens this adapter with a disposable
-random raw key and proves exact identity/group reload after a real close/reopen
-inside one process. The ADR 0021 runner additionally proves the same reload
-contract after graceful Alice process exit and a fresh Alice process while Bob
-and an untrusted forwarder remain separate. No platform protector supplies the
-disposable raw key. SQLCipher is not a rollback anchor. The separate checked L2
-laboratory now covers baseline-derived SQLite-visible failures, selected engine
-commit-window writer kills, and local process kills at every baseline-observed
-inviter and joiner application checkpoint. Raw observations remain non-public;
-the retained L2-8 matrix lets only sealed complete aggregates emit canonical
-per-case bundles after actual compiler/GitHub-run/runner-tuple and artifact
-binding plus multi-surface secret/canary scans. Portable
-passage remains conditional on the exact revision's required three-OS result;
-this decision makes no production, secure-deletion, power-loss, filesystem,
-rollback-resistance, product-recovery, or broader-platform claim. Vendoring
-OpenSSL increases the audited source, native build, license, advisory, and
-compile-time surface; the locked graph and dependency policy must therefore
-cover it explicitly.
+- Accept only externally supplied nonzero 32-byte raw keys. Use one keyed
+  connection, rollback journal, `synchronous=FULL`, memory-only temporary
+  storage, secure deletion, trusted schemas disabled, foreign keys, strict
+  tables, parameterized values and coarse public errors.
+- Commit bounded inviter metadata only from `Group::write_to_storage`. Recover
+  ambiguous commits by transaction ID. Retry exactly and idempotently. Reject
+  conflicts. The one-shot admission value remains pending until proven outcome.
+  Rollback releases reservations and requires discarding transient MLS state.
+  Keep reservations under ambiguity. Require confirmed commit before exposing
+  Welcome.
+- One joiner SQL transaction spans group write and exact KeyPackage deletion.
+  Block every cloned handle from other reads/writes. Only deletion may
+  reacquire. Match the pending reference or roll back on foreign 32-byte
+  references. Upstream cannot authenticate which clone calls `delete`, so trust
+  same-scope callers to avoid direct invocation.
+- Sole-owner `WelcomeOutboxPort` uses one immediate transaction per lease,
+  acceptance or failure. Restart from this ledger. Reject prior-open-scope,
+  stale and foreign results.
 
-The durable client-identity record has this closed layout:
+**Schema and migration**
+
+- Require SQLite `user_version` agreement with singleton metadata. V2 retains
+  nonzero store identity, canonical Welcome/LocalV1 endpoint, bounded delivery
+  state, attempt count and ceiling, monotonic lease generation, opaque lease
+  identity and expiry.
+- V3 adds one exact opaque 141-byte identity. V4 binds one nonzero 32-byte
+  group. Reject replacement, fallback generation or group substitution. Enforce
+  scope on durable creation and join. Check derived public key and local member
+  credential/key before loaded group use.
+- Migrate v1–v3 in exclusive transactions. Valid v1 pending rows traverse every migration.
+  Invalid delivery data rolls back. Frozen v2 retains store ID and leased,
+  delivered and attempts-exhausted rows through v4. Forced table conflicts
+  restore both version fields and original rows.
+- Frozen v3 reloads a real identity/group with exactly one structurally valid
+  nonzero group ID. Missing or ambiguous scope rolls back intact. Migration
+  skips provider decoding. MLS reload rejects malformed state even after
+  structural binding. Never invent missing legacy identity or pair existing
+  groups with fresh signers.
+
+**Secret handling**
+
+- Omit `Clone`, `Debug` and `Display` on secret inputs and identity records.
+  Zeroize Rust buffers where possible. SQLCipher defaults lock and sanitize
+  internal crypto allocations without optional process-wide SQLite wiping.
+- On Unix atomically precreate databases at `0600`. Tighten existing database
+  and recognized sidecar handles before access. Reject foreign-owned or
+  non-sticky group/world-writable ancestry and main/sidecar symlink collisions.
+  Open canonical paths with no-follow. New rollback/WAL sidecars inherit
+  main-file mode. Windows assumes protected-parent DACL inheritance without
+  arbitrary ACL validation.
+
+**Evidence**
+
+Headless `sessionctl` reloads exact identity/group across in-process
+close/reopen with disposable random keys outside platform protection. ADR 0021
+also demonstrates graceful Alice replacement alongside separate Bob and
+untrusted forwarding processes. Checked L2 covers baseline-derived
+SQLite-visible failures, selected engine commit-window kills and local process
+kills at every observed inviter/joiner application checkpoint.
+
+Raw observations stay private. Historical L2-8 required sealed complete
+aggregates, compiler/GitHub-run/runner and artifact binding and multi-surface
+secret/canary scans for canonical case bundles. See [provenance
+correction](#provenance-correction). Portability requires three-OS results for
+that revision. No production, secure deletion, power-loss, filesystem, rollback
+resistance, product recovery or broader platform guarantees.
+
+**Closed client-identity layout**
 
 | Offset | Length | Meaning |
 | ---: | ---: | --- |
@@ -120,22 +103,17 @@ The durable client-identity record has this closed layout:
 | 45 | 32 | Ed25519 signing public key |
 | 77 | 64 | AWS-LC Ed25519 signing secret representation |
 
-The record is storage-internal, not a wire object. Unknown identifiers, wrong
-length, zero fields, inconsistent key halves, or a failed domain-separated
-sign/verify self-check are rejected before a client or group is returned.
-A separate schema column binds the unchanged version-1 record to one group, so
-the frozen identity format remains compatible without permitting a caller to
-reinterpret the signer under a different group identifier.
-A committed identity-v1 hex fixture uses RFC 8032 test-only Ed25519 material;
-the load-only path must recover its exact credential and public key and produce
-a KeyPackage accepted by the separate validator.
+Storage only. Reject unknown IDs, incorrect length, zero fields, inconsistent
+key halves or failed domain-separated sign/verify self-check before returning
+client/group. A separate column binds the frozen v1 signer to one group. The
+identity-v1 hex fixture uses RFC 8032 test-only material. Load-only must recover
+exact credential/public key and produce an independently accepted KeyPackage.
 
 ## Platform protector direction
 
-Use the factual capability contract in `session-storage`; do not select one
-generic keychain guarantee. ADR 0018 supersedes the earlier macOS-first
-implementation order: select and prove one portable baseline on macOS, Windows,
-and Linux before adding any native enhanced protector.
+Follow `session-storage` factual capabilities. ADR 0018 replaces macOS-first
+order with a proven common macOS/Windows/Linux baseline before native
+enhancements.
 
 ## Required next gates
 
@@ -156,16 +134,18 @@ and Linux before adding any native enhanced protector.
 
 ## Alternatives
 
-Plain SQLite, redb, and custom encrypted snapshots remain rejected for the
-first adapter because they require Session Chat to design record encryption or
-do not protect copied files. The disposable SQLCipher spike remains historical
-compatibility evidence; production code must use the workspace adapter and its
-real MLS integration tests.
+Rejected plain SQLite, redb and custom encrypted snapshots for missing
+copied-file protection or requiring local record encryption design. Production
+work must use the workspace adapter and real MLS tests. The disposable spike
+records compatibility only.
 
 ## Provenance correction
 
-[ADR 0027](0028-authenticate-l2-evidence-and-own-test-artifacts.md) supersedes
-the unsigned `l2-evidence-v1` promotion claim above. Only self-reported candidate
-v2 records can be collected locally; hosted provenance requires external
-attestation verification. Existing historical process-recovery evidence does
-not become a signed attestation retroactively.
+[ADR 0028](0028-authenticate-l2-evidence-and-own-test-artifacts.md) retired
+unsigned `l2-evidence-v1` promotion. Local candidate v2 and successor v3 are
+retired. [ADR 0030](0030-demote-l2-redaction-until-capture-is-owned.md) limits
+secret scans to known surfaces. [ADR
+0034](0034-bind-evidence-to-in-process-git-and-build-compiler.md) requires
+candidate v4. Local reports remain self-reported. Hosted provenance requires
+external attestation verification without retroactive signing of historical
+results.

@@ -15,7 +15,7 @@ const CURRENT_CLAIM_POLICY = Object.freeze({
     evidence: Object.freeze([
       'crates/session-crypto-hpke/tests/capability_join_protection.rs',
     ]),
-    limitations: Object.freeze(['no_human_approval_ux', 'no_production_readiness']),
+    limitations: Object.freeze(['no_approval_ui_in_hpke', 'no_production_readiness']),
     surfaces: Object.freeze([
       'docs/INDEPENDENT_AUDIT_BRIEF.md',
       'site/src/pages/security.astro',

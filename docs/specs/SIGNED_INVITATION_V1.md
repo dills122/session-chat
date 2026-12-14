@@ -4,35 +4,24 @@ Status: implemented in the Phase 1 protocol laboratory
 
 ## Objective
 
-Add the first authenticated invitation boundary to the headless Rust protocol
-laboratory. An inviter can sign one deterministic, expiring, single-use secret
-capability invitation; a recipient can parse and authenticate it without
-mutation; and the inviter-owned core can reserve, release, and consume local
-state through the ADR 0008 lifecycle.
-
-This slice proves invitation integrity, explicit signature-domain separation,
-time-policy enforcement, local-issuance anchoring, and transition exclusivity.
-It does not yet prove that admission validation or MLS membership actually
-occurred before callers invoke the correspondingly named transition methods.
+The headless Rust lab signs deterministic expiring single-use invitations,
+verifies them read-only and enforces local issuance and exclusive ADR 0008
+transitions. Method names alone cannot establish prior admission or MLS
+membership.
 
 ## Assumptions
 
-1. The inviter signing key is fresh and invitation-scoped. The embedded public
-   key proves only that one key signed the descriptor; authenticity still comes
-   from the channel, later admission evidence, or an out-of-band fingerprint.
-2. The descriptor is the Phase 1 secret-capability mode, so it intentionally
-   contains a 32-byte bearer capability and must be shared through a secret
-   channel. Targeted publicly postable invitations come later and must not use
-   this schema as a bearer credential.
-3. Callers supply cryptographically random key material, invitation IDs,
-   challenges, and capabilities. This crate does not add an RNG or key-storage
-   policy.
-4. Expiration and allowed clock skew are acceptance policy, not transport
-   behavior. The core receives an explicit current time and configurable
-   maximum lifetime/skew so tests remain deterministic.
-5. Descriptor validation is read-only. Only local issuance creates registry
-   state. Reservation, release, and consumption are atomic within one `&mut`
-   in-memory registry; durable cross-layer transactions are deferred.
+1. A fresh invitation-scoped key proves descriptor signing. Authenticate
+   separately via channel, later admission evidence or out-of-band fingerprint.
+2. Share the 32-byte bearer capability secretly. Public targeted invitations
+   require another schema.
+3. Callers supply cryptographically random keys, invitation IDs, challenges
+   and capabilities. No RNG or key-storage policy here.
+4. Supply current time, maximum lifetime and skew explicitly to the core
+   for deterministic acceptance independent of transport.
+5. Only issuance creates state. Validation reads it. Reserve, release and
+   consume atomically within one `&mut` in-memory registry. Cross-layer
+   durability requires a separate transaction.
 
 ## Tech stack
 
@@ -111,20 +100,15 @@ attacker input, wall-clock reads, network calls, or ambient global state are all
 
 ## Testing strategy
 
-- Commit one exact signed wire fixture generated from a deterministic test key.
-- Prove round-trip parsing, strict signature verification, and every public
-  accessor against that fixture.
-- Tamper each signed class of field and prove authentication fails.
-- Reject wrong lengths and CBOR types for every field, unknown
-  versions/object-types/suites/modes/use policies, non-deterministic integers,
-  indefinite arrays and every byte string, trailing bytes, oversized inputs,
-  zero decoded IDs/challenges/capabilities, and distinct invalid or weak keys.
-- Prove descriptor validation never mutates lifecycle state; only local issuance
-  consumes capacity; substituted same-ID descriptors cannot reserve local state;
-  one request owns a reservation; release permits retry; only a matching
-  reservation can be consumed; and rejected input leaves state unchanged.
-- Run the complete workspace formatting, Clippy, and test gates after each
-  complete increment.
+- Retain an exact deterministic-key fixture. Verify round-trip, strict
+  signature, all accessors and rejection after tampering each signed field class.
+- Reject wrong lengths/types, unknown versions/object types/suites/modes/use
+  policies, non-deterministic integers, indefinite arrays or byte strings,
+  trailing bytes, oversize, zero IDs/challenges/capabilities and distinct
+  invalid or weak keys.
+- Exercise all lifecycle criteria below. Only issuance consumes capacity.
+  Rejected input must leave state unchanged.
+- Run workspace formatting, Clippy and tests after each increment.
 
 ## Boundaries
 
@@ -141,25 +125,21 @@ attacker input, wall-clock reads, network calls, or ambient global state are all
 
 ## Success criteria
 
-1. A stable canonical fixture authenticates with `ed25519-dalek` 3.0.0.
-2. Any changed signed byte fails before state mutation.
-3. Descriptor validation succeeds only when signature and configured time policy
-   are valid and does not create, reserve, or consume local state.
-4. A remotely supplied self-signed descriptor cannot occupy inviter lifecycle state.
-5. A locally issued invitation permits one reservation at a time, release is
-   retryable, and a successful membership transition consumes it once.
-6. A same-ID descriptor with another valid signature cannot operate on local state.
-7. Lifecycle memory cannot exceed its configured capacity and expired entries are pruned.
-8. Existing opaque-envelope behavior remains unchanged and still rejects an
-   invitation object type.
-9. All workspace gates pass with the lockfile.
+1. `ed25519-dalek` 3.0.0 authenticates the stable canonical fixture.
+2. Any changed signed byte fails before mutation.
+3. Validation requires valid signature and configured time policy without state changes.
+4. Remote self-signing cannot occupy inviter state.
+5. One request owns the reservation. Release permits retry. Matching membership consumes once.
+6. Another valid signature with the same ID cannot operate on local state.
+7. Enforce capacity and prune expired entries.
+8. Preserve opaque-envelope behavior including invitation rejection.
+9. Pass locked workspace gates.
 
 ## Follow-on decisions and deferred questions
 
-- ADR 0014 now resolves the HPKE suite, invitation encryption key, protected
-  join-request schema, and capability proof construction for a new local-only
-  invitation v2 contract. It does not change or implement this v1 schema.
-- Persistent transactional replay state and rollback protection
-- Bounded-multi-use invitations and revocation
-- Targeted GitHub and credential invitation schemas
-- Deep-link and URL-fragment representation
+[Protected join](PROTECTED_CAPABILITY_JOIN_V1.md) and ADR 0014 fix HPKE,
+invitation encryption key, request schema and proof in separate local v2,
+preserving v1. [Durable replay](INVITER_JOIN_TRANSACTION_V1.md) belongs to
+the inviter transaction. Rollback protection, bounded multiple uses,
+revocation, targeted GitHub/credential schemas, deep links and URL fragments
+remain outside v1.

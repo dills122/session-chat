@@ -6,28 +6,22 @@ Date: 2026-08-19
 
 ## Context
 
-ADR 0011 selected OpenMLS 0.8.1 for an isolated Phase 1 evaluation. Its exact
-Rust crypto provider graph failed the repository advisory policy, so no MLS
-dependency or runtime was retained. Phase 1 still needs an RFC 9420
-implementation for KeyPackage validation, Add/Commit/Welcome, application
-messages, removal, and epoch advancement. Implementing MLS or a cryptographic
-provider locally remains prohibited.
+ADR 0011 retained no OpenMLS 0.8.1 runtime or dependency after Rust provider
+advisory failures. Phase 1 still needed RFC 9420 KeyPackage validation,
+Add/Commit/Welcome, messaging, removal and epoch advancement without custom MLS
+or crypto providers.
 
-The [MLS implementation comparison](../research/MLS_IMPLEMENTATION_COMPARISON.md)
-evaluated released OpenMLS and `mls-rs` graphs. `mls-rs` 0.56.0 with its AWS-LC
-provider 0.25.0 resolved without a known RustSec advisory in the selected graph,
-compiled on the pinned toolchain, and passed a disposable two-party ownership
-and storage-boundary experiment. Upstream's provider table labels X.509 support,
-not overall provider maturity: it lists AWS-LC and OpenSSL X.509 support as
-stable and RustCrypto X.509 support as experimental. This laboratory disables
-X.509, so those labels are not selection evidence here. Upstream also states
-that `mls-rs` has not received a full independent third-party security audit.
+The [released graph comparison](../research/MLS_IMPLEMENTATION_COMPARISON.md)
+found no known RustSec advisory for selected `mls-rs` 0.56.0 and its AWS-LC
+provider 0.25.0.
+A disposable two-party ownership/storage experiment passed on the pinned
+toolchain. Upstream's stable AWS-LC/OpenSSL and experimental RustCrypto labels
+cover disabled X.509 support only. Upstream reported no full independent
+third-party `mls-rs` audit.
 
-The selected `aws-lc-rs` and `aws-lc-sys` dependencies use ISC, and
-`aws-lc-sys` includes MIT-0, in addition to licenses already allowed by the
-repository. Both identifiers are OSI-approved permissive licenses. The
-repository allowlist now names them explicitly; this is a reviewed
-license-policy expansion, not an advisory or source exception and not legal advice.
+Explicitly allow OSI-approved permissive ISC (`aws-lc-rs`, `aws-lc-sys`) and
+MIT-0 (`aws-lc-sys`). This reviewed license expansion provides neither
+advisory/source exceptions nor legal advice.
 
 ## Decision
 
@@ -45,103 +39,77 @@ mls-rs = { version = "=0.56.0", default-features = false, features = [
 mls-rs-crypto-awslc = { version = "=0.25.0", default-features = false, features = ["non-fips"] }
 ```
 
-Use `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`, represented by
-`CipherSuite::CURVE25519_AES128`. Do not enable the `mls-rs` X.509, PSK, custom
-proposal, SQLite, SQLCipher, post-quantum, FIPS, serde, benchmark, fuzz/test
-utility, or other optional surfaces until a specific retained requirement and
-review justifies them. The AWS-LC provider still resolves its X.509 helper crate
-unconditionally; it is part of the locked review boundary even though Session
-Chat will not expose X.509 credentials. The non-FIPS provider selection makes
-no FIPS claim.
+Use `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`
+(`CipherSuite::CURVE25519_AES128`). Review AWS-LC's unconditional X.509 helper
+despite disabling X.509 credentials. No FIPS claim. Keep X.509, PSK, custom
+proposals, SQLite, SQLCipher, post-quantum, FIPS, serde, benchmarks, fuzz/test
+utilities and other optional features off pending retained need and review.
 
-Dependency addition occurs only in the dedicated laboratory implementation
-slice. That slice must keep the MLS library behind a Session Chat adapter and:
+Add dependencies only inside the dedicated adapter implementation.
+[ADR 0036](0036-update-aws-lc-for-patched-rustls.md) records the later
+provider dependency patch.
 
-- bound serialized KeyPackage, Welcome, Commit, and application objects before parsing;
-- validate the KeyPackage with the configured identity, lifetime, version, and
-  ciphersuite policy before admission;
-- return a private, non-`Clone` linear admission value that owns the exact
-  retained `MlsMessage`, its canonical KeyPackage reference, credential
-  identity, and leaf signature key;
-- consume that owned message directly into `CommitBuilder::add_member` and
-  verify the resulting Welcome targets the same reference;
-- cap Phase 1 groups at exactly two distinct session-scoped credential identities;
-- keep cryptographic/provider errors private and expose only coarse application errors; and
-- retain malformed, substituted, replayed, reordered, expired, removal, and
-  epoch-transition tests without a network or GUI.
+1. Bound serialized KeyPackage, Welcome, Commit and application objects before
+   parsing. Validate package identity, lifetime, version and suite before
+   admission.
+2. Privately own the exact `MlsMessage`, canonical reference, credential
+   identity and leaf signature key in one linear non-`Clone` admission value.
+   Consume directly into `CommitBuilder::add_member`. Verify Welcome targets
+   that reference.
+3. Limit groups to two distinct session credential identities. Keep provider
+   errors private behind coarse failures. Retain offline headless tests for
+   malformed, substituted, replayed, reordered and expired inputs, removal and
+   epoch transitions.
 
-`mls-rs` separates commit construction, pending-commit application, and the
-explicit `Group::write_to_storage` call. This is useful but does not itself
-provide either Session Chat transaction. The inviter must prove one recoverable
-local transaction across its MLS state, invitation consumption, replay state,
-approval/result state, and encrypted Welcome outbox. Separately, after
-processing the Welcome, the joining client must atomically persist its joined
-group state and delete or consume its one-time KeyPackage. A remote
-acknowledgement may trigger retry or status handling, but must not gate or roll
-back the inviter's committed membership. The isolated laboratory may not claim
-durability, rollback resistance, forward-secret deletion, or atomic delivery.
+Separate commit construction, pending application and `Group::write_to_storage`
+still require two transactions. Inviter must atomically recover MLS,
+consumption, replay, approval/result and encrypted Welcome outbox. After
+Welcome, joiner must atomically persist joined state and consume/delete its
+one-time KeyPackage. Remote acknowledgements may trigger status or retries,
+never gate or reverse inviter membership. No durability, rollback resistance,
+forward-secret deletion or atomic delivery guarantee.
 
 ## Consequences and limits
 
-- `session-crypto-mls` now retains the selected exact graph behind a Session
-  Chat adapter. Its in-memory tests cover exact KeyPackage ownership,
-  Add/Welcome targeting, application messages, path updates, removal,
-  replay/reordering/delayed-Commit cases, hostile third-member rejection, and
-  explicit provider storage timing.
-- The isolated MLS lifecycle is unblocked from the known OpenMLS dependency issue.
-- AWS-LC introduces native C and assembly build inputs. CI must build the exact
-  graph on each supported native target before a client-platform claim.
-- The selected graph is advisory-clean only as observed on 2026-08-19; every
-  dependency update must repeat locked advisory, license, source, and API review.
-- The locked graph retains duplicate `syn` versions and build-target
-  `getrandom` versions under the repository's warning policy; review them again
-  on every dependency update and before a production dependency claim rather
-  than treating the current graph as minimal.
-- AWS-LC's broader testing and partial formal-verification evidence does not
-  transfer into a claim that the `mls-rs` protocol or provider adapter is audited.
-- No networked, durable, user-facing, production-security, or interoperability
-  claim follows from this decision or the retained laboratory.
-- The adapter mirrors the pinned 0.56.0 KeyPackage TLS layout after provider
-  validation solely to enforce a closed leaf extension/capability policy,
-  because that release exposes no public leaf accessor. A dependency update
-  must re-review this compatibility seam before it can pass.
-- That closed profile requires the leaf ciphersuite capability list to equal
-  `[CURVE25519_AES128]`. Adapter clients narrow AWS-LC to this singleton list;
-  older outstanding KeyPackages with the provider's broader default list fail
-  closed and require regeneration. Persisted laboratory groups created under
-  that former default also fail closed on reload and require recreation; no
-  production migration claim follows from this increment.
-- A full independent review of the exact protocol/provider boundary remains a
-  release gate. The missing third-party `mls-rs` audit must be stated to external reviewers.
+- The isolated `session-crypto-mls` adapter avoided OpenMLS advisory blockers.
+  Memory tests cover exact package ownership, Add/Welcome targeting, messages,
+  path updates, removal, replay, reordering, delayed Commit, hostile third
+  members and storage timing.
+- Native C/assembly requires exact-graph CI builds per claimed platform.
+  Advisory results date to 2026-08-19. Repeat locked advisory, license, source
+  and API review on updates. Recheck duplicate `syn` and build-target
+  `getrandom` warnings then and before production claims.
+- Version 0.56.0 lacks public leaf access. After provider validation, mirror its
+  KeyPackage TLS layout only to enforce closed leaf extensions/capabilities.
+  Re-review on upgrades. Require exactly `[CURVE25519_AES128]`. Reject broader
+  former AWS-LC defaults, regenerate outstanding packages and recreate persisted
+  groups on reload failure. No production migration evidence.
+- AWS-LC testing and partial formal verification supply no protocol/adapter
+  audit. Require full independent boundary review before release and disclose
+  missing third-party audit to external reviewers. No network, durability,
+  user-facing, production-security or interoperability claims.
 
 ## Alternatives considered
 
 ### Keep OpenMLS 0.8.1
 
-Rejected for this increment. Its selected provider graph still fails the
-repository advisory policy. ADR 0011 and its applicability map retain the exact evidence.
+Rejected for provider advisory failures documented in ADR 0011.
 
 ### Use the mls-rs OpenSSL provider
 
-Retained as a fallback. Its screened graph passed the current advisory, license,
-and source policy and compiled on the review host, but it adds system/native
-OpenSSL discovery and packaging variation. AWS-LC has the better documented
-native client platform matrix for the intended desktop and mobile direction.
+Fallback. The screened graph compiled locally and passed advisory, license and
+source policy. System discovery complicates packaging. AWS-LC documented native
+desktop/mobile targets better.
 
 ### Use the mls-rs RustCrypto provider
 
-Rejected for the first laboratory even though its screened graph passed the
-current dependency policy. The retained screening used a materially broader
-default-feature graph, while AWS-LC had clearer native platform and packaging
-evidence for this increment. This is not a claim that RustCrypto is an
-experimental provider overall; upstream applies that label only to its X.509
-support.
+Rejected despite policy compliance. Screening used broader defaults and offered
+weaker native packaging evidence. Only X.509 carried the experimental label.
 
 ### Implement a custom OpenMLS provider or MLS stack
 
-Rejected. Both would move cryptographic protocol work into Session Chat without
-the expertise, audit base, interoperability evidence, or maintenance capacity
-required by the threat model.
+Rejected for inadequate expertise, audit, interoperability and maintenance
+capacity.
 
 ## Upgrade and removal conditions
 

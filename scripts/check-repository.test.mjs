@@ -147,7 +147,7 @@ const CURRENT_CLAIMS = [
     id: 'hpke_join',
     state: 'implemented_laboratory',
     evidence: ['crates/session-crypto-hpke/tests/capability_join_protection.rs'],
-    limitations: ['no_human_approval_ux', 'no_production_readiness'],
+    limitations: ['no_approval_ui_in_hpke', 'no_production_readiness'],
     surfaces: [
       'docs/INDEPENDENT_AUDIT_BRIEF.md',
       'site/src/pages/security.astro',

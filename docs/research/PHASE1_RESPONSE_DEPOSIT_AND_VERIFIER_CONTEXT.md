@@ -9,151 +9,61 @@ Decision record: ADR 0014 and `docs/specs/PROTECTED_CAPABILITY_JOIN_V1.md`
 
 ## Decision question and scope
 
-What exact verifier context and response-deposit descriptor should the first
-capability-authorized join request carry so that an inviter can return one MLS
-Welcome without receiving broader mailbox authority or solving production realm
-discovery prematurely?
-
-This packet closes two inputs left open by the HPKE join-request research. It
-proposes a local-memory-only Phase 1 profile, assigns the inner request's field
-positions, and defines the authority and retry lifecycle that a later transport
-slice should test. This packet itself is research; ADR 0014 later adopts the
-local wire contract, and `session-transport` now implements its local mailbox
-state machine. The committed approved-join result subsequently connected the
-authenticated deposit endpoint to the exact MLS Welcome in memory. That path
-does not add a network endpoint, define a hosted realm, or make the coordination
-durable or crash-atomic.
-
-The scope is deliberately smaller than a general `DepositEndpoint`. The first
-schema can express only a single-purpose local Welcome mailbox. A network,
-private-realm, mixnet, or public-rendezvous endpoint requires a new
-transport-specific descriptor and its own threat analysis.
+Which verifier and response authority let an inviter return one MLS Welcome?
+This companion to the HPKE research proposes a local-only profile. Network,
+private realm, mixnet and public rendezvous require separate descriptors and
+threat analyses.
 
 ## Executive conclusion
 
-Propose two exact Phase 1 values:
-
-1. The intended verifier is the invitation-scoped 32-byte Ed25519 verifying key
-   already authenticated by the signed invitation. It identifies the exact
-   verifier key for this invitation generation; it is not a user identity,
-   realm identity, DNS identity, or durable trust root.
-2. The response descriptor is a closed deterministic-CBOR
-   `LocalWelcomeDepositEndpointV1` containing a local transport instance ID,
-   mailbox ID, high-entropy deposit capability, and expiration. It contains no
-   receive, acknowledgement, or rotation authority and no URL, hostname,
-   headers, generic route bytes, or extension map.
-
-The joining client creates the local Welcome mailbox before it constructs the
-join request. It sends only the deposit endpoint inside the HPKE-protected
-request and retains separately typed receive and acknowledgement capabilities.
-The mailbox accepts one logical Welcome envelope. An exact retransmission of
-the same envelope ID and bytes is idempotent; a different second envelope is
-rejected. This supports the inviter's accepted atomic outbox contract without
-making remote acknowledgement a membership precondition.
-
-Bearer capability lessons from OAuth are used only as security analogies. The
-proposed endpoint is not an OAuth token, authorization server, or HTTP
-authentication scheme. Session Chat should borrow the least-authority,
-audience, short-lifetime, and no-URL-leakage properties without adopting OAuth
-syntax or semantics.
-
-ADR 0014 accepts this recommendation for the local Phase 1 contract. Adoption
-is not implementation: exact fixtures, a CSPRNG-owned mailbox-creation API, and
-retained negative and state-machine evidence remain required.
+Use the invitation-scoped Ed25519 verifier and
+`LocalWelcomeDepositEndpointV1`. Before building the HPKE request, the
+joiner creates the mailbox and retains separate receive and acknowledgement
+capabilities. Send only deposit authority. One logical envelope and exact
+retry suffice for the inviter's atomic outbox obligation.
 
 ## Method and source index
 
-Primary standards were used for the relevant general security properties, then
-reconciled with the repository's accepted contracts.
-
-- [RFC 6750: OAuth 2.0 Bearer Token Usage](https://www.rfc-editor.org/rfc/rfc6750.html),
-  for the threat model of a secret usable by any possessor, short lifetime,
-  audience restriction, transport protection, and URL/log leakage. This is
-  analogous guidance only.
-- [RFC 8707: Resource Indicators for OAuth 2.0](https://www.rfc-editor.org/rfc/rfc8707.html),
-  for restricting authority to one exact resource or audience. This is
-  analogous guidance only.
-- [RFC 4086: Randomness Requirements for Security](https://www.rfc-editor.org/rfc/rfc4086.html),
-  for adversary-resistant unpredictability and the distinction between apparent
-  randomness and cryptographic entropy.
-- [RFC 8949: Concise Binary Object Representation](https://www.rfc-editor.org/rfc/rfc8949.html),
-  for deterministic encoding requirements.
-- Repository contracts: ADR 0005, ADR 0008, ADR 0009, ADR 0010, ADR 0012,
-  architecture, identity/admission, transports, threat model, and the HPKE
-  join-request research packet.
-
-Standards and repository facts in this packet were checked on 2026-08-20.
+The 2026-08-20 review compared the standards below with ADRs 0005, 0008,
+0009, 0010 and 0012, architecture, identity/admission, transports, threat model
+and HPKE research.
 
 ## Facts, observations, and inferences
 
 ### Standards facts
 
-- A bearer token is usable by any party that possesses it, so disclosure in
-  storage or transit transfers its authority. RFC 6750 therefore requires
-  protection in storage and transport and recommends audience-restricted,
-  short-lived tokens.
-- RFC 6750 warns against putting bearer tokens in page URLs because URLs can
-  enter browser history, logs, and other observable locations.
-- RFC 8707 describes audience restriction as a way to prevent a token issued
-  for one resource from being used at another. Its OAuth syntax is not needed
-  here, but the confused-deputy defense applies to capability design.
-- RFC 4086 requires secret values to be hard for an adversary to guess. A
-  statistically random-looking value can still be predictable; entropy
-  provenance must come from a reviewed cryptographic generator rather than a
-  format or statistical test.
-- RFC 8949 deterministic encoding requires applications to define their map or
-  array constraints and preferred encodings. Deterministic CBOR does not itself
-  define application field meaning or reject application-level unknowns.
+- [RFC 6750: OAuth 2.0 Bearer Token Usage](https://www.rfc-editor.org/rfc/rfc6750.html) requires protecting secrets in storage and transit because possession
+  grants use. Restrict audience and lifetime. Avoid URLs, history and logs.
+- [RFC 8707: Resource Indicators for OAuth 2.0](https://www.rfc-editor.org/rfc/rfc8707.html) restricts authority to exact resources against confused deputies.
+  Both OAuth references are analogies only. Adopt no OAuth token syntax,
+  authorization server or HTTP authentication.
+- [RFC 4086: Randomness Requirements for Security](https://www.rfc-editor.org/rfc/rfc4086.html) requires adversarial unpredictability. Statistical appearance cannot
+  establish generator provenance.
+- [RFC 8949: Concise Binary Object Representation](https://www.rfc-editor.org/rfc/rfc8949.html) leaves field meaning and unknown rejection to applications. Specify
+  array/map constraints and preferred encodings.
 
 ### Repository observations
 
-- ADR 0010 already requires distinct `DepositEndpoint`, `ReceiveCapability`,
-  `AcknowledgementCapability`, and `RotationCapability` types. A transport
-  profile selects behavior; it does not grant ambient mailbox authority.
-- Architecture requires the join request to carry deposit authority only. It
-  explicitly excludes receive, acknowledgement, and rotation authority.
-- `DeliveryId` is untrusted and cannot authorize acknowledgement by itself.
-- The accepted inviter transaction commits the exact encrypted Welcome and a
-  durable idempotent outbox job with membership, invitation consumption, replay,
-  and result state. Delivery happens after commit, resumes after restart, and
-  cannot reopen the invitation.
-- The current protocol laboratory has no transport crate, no admission
-  orchestrator, no durable outbox, and no connected HPKE join path.
-- The current `OpaqueEnvelope` parser pre-bounds a complete object at 64 KiB
-  and its uninterpreted ciphertext at 60 KiB.
-- Phase 1 is scoped to local/in-memory transport. Hosted realm packaging and
-  network rendezvous are later roadmap work.
-- The current MLS adapter enforces a maximum 16 KiB serialized KeyPackage,
-  32-byte session credential identity, 32-byte Ed25519 leaf signature key, and
-  32-byte canonical KeyPackage reference for ciphersuite 1.
-- The invitation-scoped Ed25519 verifying key already authenticates the exact
-  signed capability descriptor. The HPKE packet also proposes binding that key
-  into `info`.
-- The portable realm descriptor is a separate proposal, not an adopted schema
-  or implemented trust root.
+- ADR 0010 separates `DepositEndpoint`, `ReceiveCapability`,
+  `AcknowledgementCapability` and `RotationCapability`. A profile grants no
+  authority. Only deposit travels in the request. Untrusted `DeliveryId`
+  alone cannot authorize acknowledgement.
+- Inviter requirements bind membership, consumption, replay, result, exact
+  encrypted Welcome and durable idempotent outbox in one commit. Delivery
+  follows commit and must resume on restart.
+- At review the lab lacked a transport crate, admission orchestrator,
+  durable outbox and connected HPKE path. Phase 1 was local. Portable realm
+  discovery remained proposed.
+- Existing `OpaqueEnvelope` and MLS adapter bounds appear below. The signed
+  capability descriptor already authenticates the invitation key proposed
+  for HPKE `info`.
 
 ### Design inferences
 
-- Phase 1 does not need a hosted realm identifier to satisfy ADR 0009's
-  intended-verifier binding. Binding the exact invitation-scoped verifier key
-  is narrower and already rooted in the invitation that the inviter issued.
-- A local transport descriptor should not contain a generic URL or route field.
-  Such a field would accidentally create network parsing, SSRF, proxy, redirect,
-  canonical-host, and realm-trust questions in an otherwise local slice.
-- A transport instance ID is needed in addition to a mailbox ID. It prevents a
-  capability serialized for one local transport instance from being accepted
-  by another instance or adapter that happens to reuse a mailbox identifier.
-- The deposit capability must be bound by lookup and policy to the exact
-  transport instance, mailbox, purpose, and expiration. It is not a general
-  local write token.
-- Queue depth one logical envelope is sufficient for the response mailbox. The
-  inviter already has an idempotent outbox obligation, so the mailbox needs
-  exact-retry equivalence rather than an unbounded queue.
-- A proof-of-possession or key-bound deposit token adds a separate signing-key
-  lifecycle without reducing Phase 1's local threat surface enough to justify
-  it. A high-entropy, single-purpose, short-lived bearer capability is the
-  smaller first design. Network profiles can revisit sender-constrained
-  authorization under a new schema.
+The invitation key satisfies ADR 0009 without hosted trust. Instance binding
+prevents mailbox ID reuse across adapters. Bind lookup and policy to instance,
+mailbox, purpose and expiry. Generic routes introduce network parsing, SSRF,
+proxy and realm-trust risks. Sender proofs add little locally.
 
 ## Options considered
 
@@ -169,34 +79,16 @@ Standards and repository facts in this packet were checked on 2026-08-20.
 
 ## Proposed verifier context
 
-`CapabilityInvitationVerifierV1` is exactly the 32-byte Ed25519 verifying key
-from `SignedCapabilityInvitationV2`. No wrapper object is needed in the wire
-request because the capability admission schema and proof version define its
-meaning.
+`CapabilityInvitationVerifierV1` is the raw 32-byte Ed25519 key from
+`SignedCapabilityInvitationV2`. Admission schema and proof version supply
+meaning. Require equality across signed invitation, HPKE `info`, decrypted
+request and exact local generation record.
 
-Validation requires exact equality among:
-
-- the key authenticated by the signed invitation;
-- the verifier key bound into the HPKE `info` value;
-- the verifier key in the decrypted inner request; and
-- the key selected by the local invitation record for that exact invitation
-  generation.
-
-The key must not be interpreted as:
-
-- an inviter's global account or device identity;
-- a realm's offline root or service key;
-- a DNS/TLS identity;
-- proof of durable continuity across invitation reissue; or
-- authorization to admit any KeyPackage other than the exact bound request.
-
-Reissuing the same invitation ID after expiry or revocation requires a fresh
-invitation signature key, HPKE key pair, challenge, and key ID. A stale request
-therefore fails the generation bindings even before reservation.
-
-A future credential, GitHub, or hosted-realm proof may require a structured
-verifier context. That change must use a new admission-proof or request schema
-version rather than overloading these 32 bytes.
+The key implies no global account/device, realm root/service, DNS/TLS
+identity, reissue continuity or authority over other KeyPackages. After
+expiry/revocation, same-ID reissue requires fresh signature key, HPKE pair,
+challenge and key ID. Reject stale bindings before reservation. Structured
+credential, GitHub or hosted contexts require a new proof or request version.
 
 ## Proposed local response descriptor
 
@@ -212,29 +104,18 @@ version rather than overloading these 32 bytes.
 | 5 | Deposit capability | exactly 32 CSPRNG bytes; non-zero; secret-bearing |
 | 6 | Expiration | unsigned 64-bit Unix seconds |
 
-The descriptor is valid only when its expiration is no later than the enclosing
-join request's expiration and within the local application's configured maximum
-lifetime and clock-skew policy.
+Require expiry within request expiry and configured maximum lifetime and
+skew. This closed schema excludes all other rights (including deletion and
+administration), routing data (host, URL, IP, port, proxy, redirect or opaque
+route), realm/user/external/global device IDs, HTTP headers, cookies, provider
+credentials, metadata, extensions and transport or privacy overrides. Enforce
+the parser exclusions below.
 
-The schema is closed. It has no:
-
-- receive, acknowledgement, deletion, rotation, or administrative authority;
-- hostname, URL, IP address, port, proxy, redirect, or arbitrary route bytes;
-- realm ID, user ID, stable external identity, or global device ID;
-- HTTP header, cookie, generic metadata, or provider credential;
-- extension map, unknown field, tag, float, indefinite-length item, or trailing
-  data; or
-- mechanism for selecting another transport or weakening the privacy profile.
-
-The complete endpoint is confidential bearer authority. It exists in plaintext
-only in owned client memory and the zeroizing join-request plaintext builder,
-then appears only inside the HPKE ciphertext and the inviter's future protected
-outbox state. Its bytes must not implement `Debug` or `Display`, enter logs,
-metrics, errors, transport metadata, URLs, clipboard data, or crash reports.
-
-The endpoint's serialized value should be moved into the request builder. A
-retry resends the same bounded protected request bytes; it does not repeatedly
-reconstruct or clone the plaintext capability.
+Keep bearer plaintext only in owned client memory and the zeroizing builder.
+Move serialized bytes into that builder. Allow only HPKE ciphertext and future
+protected inviter outbox storage. Retry identical protected bytes without
+rebuilding or cloning plaintext. Forbid `Debug`, `Display`, transport metadata,
+clipboard and all diagnostic sinks below.
 
 ## Proposed canonical inner join request
 
@@ -265,31 +146,18 @@ fixed 21-item deterministic-CBOR array:
 | 19 | Transport profile | unsigned integer `1` for local memory |
 | 20 | Response deposit endpoint | exact nested `LocalWelcomeDepositEndpointV1` array |
 
-ADR 0014's normative specification assigns the object and enum code points.
-This research packet retains the analysis; the specification, not this packet,
-is the wire contract.
+ADR 0014's specification governs wire codes. Match endpoint profile to
+position 19, invitation/challenge/key ID/verifier/profile to signed or HPKE
+values and request expiry to invitation validity. After canonical parsing,
+compare positions 11–17 against the exact provider-validated KeyPackage.
+Consume private non-`Clone` `VerifiedAdmission` directly in MLS Add. Never
+substitute a reference or reconstructed package.
 
-The local response descriptor's transport profile must equal position 19. The
-request's invitation, challenge, encryption key ID, verifier, and profile must
-equal the corresponding signed or HPKE-bound values. The request expiration
-must be within the invitation validity interval, and the endpoint expiration
-must be no later than the request expiration.
-
-After canonical parsing, admission validates the exact KeyPackage and compares
-positions 11 through 17 with values extracted from that exact provider-validated
-object. It then constructs the private non-`Clone` `VerifiedAdmission` consumed
-directly by MLS Add. No detachable KeyPackage reference or reconstructed
-KeyPackage may cross that seam.
-
-Successful HPKE PSK opening proves possession of the high-entropy invitation
-capability for this exact context. It does not prove human identity, approve the
-request, reserve or consume the invitation, create MLS membership, or grant any
-transport right beyond the nested one-purpose deposit capability.
+PSK opening proves only contextual capability possession. It supplies no
+identity, approval, reservation, consumption, membership or extra transport
+authority.
 
 ## Proposed memory-transport boundary
-
-The first adapter should model the accepted rights even though it has no
-network:
 
 ```text
 create_welcome_mailbox(now, expires_at)
@@ -306,14 +174,11 @@ acknowledge_welcome(ack_capability, delivery_id)
   -> acknowledged
 ```
 
-`RotationCapability` is not issued because the local one-use mailbox is never
-rotated. A future reusable or network mailbox must add rotation explicitly; it
-must not recover it from ambient state.
-
-The adapter stores rights in separate internal records or derives independent
-random values. It must not use one byte string with role flags. Each operation
-validates the exact transport instance, mailbox, right, purpose, and expiration
-before reading, copying, cloning, provider work, or state mutation.
+Omit `RotationCapability` for one-use mailboxes. Add it explicitly for
+future reusable or network mailboxes. Use distinct records or independent
+random rights, never role flags on shared bytes. Check instance, mailbox,
+right, purpose and expiration before reads, copies, clones, provider work or
+mutation.
 
 ### Deposit and idempotency lifecycle
 
@@ -334,30 +199,19 @@ Any nonterminal state
   expiration -> Expired
 ```
 
-The digest is an internal lookup optimization, not equality authority. Exact
-bounded bytes and envelope ID must also compare so a digest collision cannot
-replace the stored Welcome. The adapter must not recursively inspect the opaque
-envelope payload.
+Compare ID and exact bytes even on digest match. Never inspect opaque
+payload recursively. Hold one bounded copy (`OpaqueEnvelope` ≤64 KiB,
+ciphertext ≤60 KiB, expiry ≤endpoint expiry). Reject invalid, expired,
+malformed or misdirected operations coarsely without mutation or revival.
 
-The queue holds at most one logical envelope and one bounded exact copy. A
-wrong, expired, malformed, cross-instance, cross-mailbox, or wrong-right
-request returns a coarse error and leaves state unchanged. An expired endpoint
-cannot be revived by a retry. The first adapter reuses the current 64 KiB
-complete `OpaqueEnvelope` and 60 KiB ciphertext limits, and the envelope expiry
-must be no later than the mailbox endpoint expiry.
+Persist protected envelope, endpoint, ID and idempotency state atomically
+as above. Retry committed bytes without repeating MLS Add/Commit. Delivery
+or acknowledgement failure cannot release consumption.
 
-The inviter's future outbox persists the exact protected Welcome envelope,
-endpoint, envelope ID, and idempotency state in the inviter-local transaction.
-After commit, it retries only those exact bytes. It never repeats MLS Add or
-Commit and never releases the consumed invitation because delivery or
-acknowledgement failed.
-
-The joiner receives with its separate receive capability, validates and applies
-the Welcome under the joining-client transaction described by ADR 0012, and
-uses its acknowledgement capability for deletion/status handling. A malformed
-or unusable Welcome can be acknowledged to stop redelivery only after the
-client has retained enough coarse local result state to avoid ambiguity. Remote
-acknowledgement is not evidence that inviter membership committed correctly.
+The joiner receives separately, validates and applies under ADR 0012, then
+uses acknowledgement authority for deletion/status. Acknowledge unusable
+or malformed Welcomes only after retaining unambiguous coarse local results.
+Remote acknowledgement neither proves nor gates inviter membership.
 
 ## Required retained evidence before adoption
 
@@ -409,46 +263,27 @@ acknowledgement is not evidence that inviter membership committed correctly.
 
 ## Confidence, limitations, and unresolved work
 
-Confidence is high that the proposed local descriptor preserves ADR 0010's
-right separation and is small enough for a bounded Phase 1 transport slice.
-Confidence is high that the invitation-scoped verifier key is the narrowest
-context that satisfies capability admission without inventing hosted trust.
+High confidence in local verifier scope and bounded ADR 0010 separation.
+Medium confidence in lifecycle pending concurrency, crash and outbox tests.
+Repeated-byte fixtures cannot demonstrate entropy for 16-byte IDs and
+32-byte capabilities.
 
-Confidence is medium in the exact lifecycle until concurrency, crash, and
-outbox integration tests exist. The proposed 16-byte identifiers and 32-byte
-capabilities also depend on a real CSPRNG-owned creation API; current repeated-
-byte fixtures are not production evidence.
-
-This packet provides no network confidentiality, source-address privacy,
-host-compromise resistance, realm continuity, DNS trust, endpoint migration,
-durable rollback protection, or production-readiness guarantee. The later local
-implementation establishes only in-memory admission, delivery API, and
-state-machine semantics.
-
-Still unresolved for later profiles:
-
-- the exact hosted realm descriptor, offline-root custody, generation and
-  rollback semantics, and verifier-key rotation;
-- network endpoint discovery, authentication, TLS and proxy policy, SSRF and
-  redirect resistance, and metadata leakage;
-- anonymous deposit abuse control and resource accounting;
-- whether a network deposit right should remain bearer-only or become
-  sender-constrained; and
-- transport-specific replacement, revocation, draining, and migration.
+Later profiles must resolve hosted descriptors, root custody, generation,
+rollback and verifier rotation, network discovery and authentication, TLS,
+proxy/SSRF/redirect policy, metadata leakage, anonymous abuse/accounting,
+sender constraints, replacement, revocation, draining and migration.
+Withhold network confidentiality, source privacy, host-compromise, realm
+continuity, DNS trust, migration, durable rollback and production assurances.
 
 ## Adopted decision and next gate
 
-ADR 0014 accepts the local Phase 1 protected request, assigns code points in the
-normative specification, updates the threat model, and keeps hosted transport
-out of scope. The next implementation slice should contain only:
+ADR 0014 adopted local values, specified codes and updated the threat model.
+The proposed first slice isolated canonical values, one-Welcome mailbox,
+CSPRNG creation with deterministic tests and hostile-input tests from
+admission, MLS, durability and networking. Stop for URLs, ambient credentials,
+extensions, hosted trust or broader rights.
 
-1. protocol value types and canonical parsing for the local endpoint and inner
-   request;
-2. a right-specific in-memory one-Welcome mailbox with exact idempotency;
-3. CSPRNG-owned creation with deterministic test injection; and
-4. hostile-boundary tests without connecting admission, MLS membership,
-   durability, or a network.
-
-That slice should stop if it needs a URL, ambient credential, generic extension
-map, hosted realm interpretation, or authority broader than one Welcome
-deposit.
+Subsequently `session-transport` implemented the local mailbox. The committed
+approved-join result connected authenticated endpoint to exact MLS Welcome in
+memory. This establishes local admission, delivery API and lifecycle behavior
+only. Durability, crash atomicity and hosted transport remain outside scope.

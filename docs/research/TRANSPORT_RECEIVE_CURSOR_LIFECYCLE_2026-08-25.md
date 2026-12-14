@@ -1,26 +1,21 @@
 # Transport receive cursor and mailbox lifecycle research
 
-Status: research recommendation; no persisted cursor or lifecycle implemented
+Status: historical recommendation from 2026-08-25
 
-Date: 2026-08-25
+At `4a1934c`, `session-transport` defines `ReceiveStateOwnerPort` and
+lifecycle contracts. `transport-conformance` exercises in-memory recovery.
+These do not establish durable storage or rollback protection.
 
 ## Recommendation
 
-Use an opaque provider cursor plus owner-store binding metadata and a
-non-reused mailbox generation. Never make the cursor authority, never let the
-protocol core parse it, and never let provider cursor state become the sole
-durable receive checkpoint.
+A provider cursor is an opaque hint. It grants no rights, never enters
+protocol parsing and cannot replace or regress owner checkpoints. Bind to
+exact profile, configuration/binding fingerprint, mailbox continuity ID,
+non-reused generation, receive scope, cursor schema, provider-state epoch
+and expiry. Expect overlap and replay.
 
-The owner store should atomically retain canonical envelopes, durable dedup
-outcomes, exact acknowledgement intents, and the next opaque cursor before any
-remote acknowledgement. The protected provider side retains routes,
-capabilities, provider receipt handles, native offsets/revisions, retention
-state, and provider-state epoch.
-
-Every cursor must be bound to the exact profile, binding/configuration
-fingerprint, mailbox continuity ID, generation, receive scope, cursor schema,
-provider-state epoch, and expiry. It may overlap or replay earlier results but
-cannot move the owner checkpoint backwards or authorize receive/acknowledge.
+Protect routes, capabilities, receipt handles, offsets/revisions, retention
+and epoch inside provider state.
 
 This follows established opaque-continuation behavior: [Google AIP-158](https://google.aip.dev/158)
 requires request-bound opaque tokens and independent authorization;
@@ -58,14 +53,11 @@ compromise rotation immediately retires it and accepts possible loss.
 
 ## Explicit limitations
 
-- The current memory profile correctly rejects every cursor.
-- No durable receive-state store, binder, lifecycle trait, provider epoch, or
-  rollback-resistant generation anchor exists.
-- A restored local database cannot detect its own rollback without provider or
-  external monotonic evidence.
-- No network provider or acknowledgement-handle policy is selected.
+At review, memory rejected every cursor. Durable receive store, binder,
+lifecycle trait, provider epoch, rollback-resistant anchor, network provider
+and acknowledgement-handle policy were absent. Database copies require
+provider or external monotonic evidence for rollback detection.
 
-Task 7 should add manifest declarations for cursor schema, persistence/epoch,
-generation, rotation/drain, and acknowledgement scope. Task 8 should add a
-separate receive-state owner port; sender-side Welcome outbox state does not
-belong in that port.
+Task 7 proposed manifest declarations for cursor schema, persistence/epoch,
+generation, rotation/drain and acknowledgement scope. Task 8 proposed
+separate receive ownership excluding sender-side Welcome outbox state.

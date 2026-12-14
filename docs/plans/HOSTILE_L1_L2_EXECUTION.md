@@ -1,30 +1,25 @@
 # Hostile L1 and L2 execution index
 
-Status: completed historical wave-1 index; active L2 status moved to
-`L2_PROCESS_FAULT_TESTING.md`
+Completed wave 1 on `codex/l1-hostile-l2-wave1` from `master` at
+`21e1d74`, subsequently merged. See the [L2 plan](L2_PROCESS_FAULT_TESTING.md)
+and [Phase 1 closeout](PHASE1_PROTOCOL_CLOSEOUT.md) for subsequent work.
 
 ## Objective
 
-Advance roadmap step 4 after the completed positive independent-process L1
-runner. This wave retains the first hostile process-boundary cases, closes the
-remaining reusable memory-adapter verdict gaps, and freezes the L2 abrupt-fault
-contract before any crash-harness implementation. The canonical scenario and
-layer requirements remain in
-[`REAL_WORLD_E2E_TESTING.md`](REAL_WORLD_E2E_TESTING.md); this file records only
-execution ownership and integration state.
-
-Historical integration destination: `codex/l1-hostile-l2-wave1`, based on
-merged `master` at `21e1d74`. The retained results subsequently landed on
-`master`; this file no longer describes an active branch or review gate.
+Roadmap step 4 followed positive `L1-PROCESS` with hostile process cases,
+memory verdicts and the pre-runtime L2 contract. The
+[testing strategy](REAL_WORLD_E2E_TESTING.md) owns scenarios and layers.
 
 ## Work items
 
-| ID | Delivery unit | Dependencies | Owned paths | Status | Completion boundary |
-| --- | --- | --- | --- | --- | --- |
-| `W1-L1-HOSTILE` | Internal subagent | Positive `L1-PROCESS` | `apps/sessionctl/src/l1_process.rs`, `apps/sessionctl/tests/l1_process.rs`, new L1-only fixtures | Complete | Exact replay now crosses Bob, the untrusted service, and Alice as separate processes; Alice rejects the second protected request before approval, MLS Add, or transaction staging, and a fresh inspector proves no durable group exists. The rest of the hostile first-contact matrix remains open. |
-| `W1-T6-COMPLETE` | Internal subagent | Retained adverse trace and memory runner | `crates/transport-conformance/**`, `crates/transport-memory/**` | Complete | A bounded queue-saturation fixture rejects the ninth envelope after eight accepted deposits, reaches quiescence, double-replays identically, and catches a deliberately over-accepting bridge. Arbitrary delay and the exhaustive authority/resource matrix remain open. |
-| `W1-L2-CONTRACT` | Internal subagent | ADR 0021 and retained SQLCipher recovery evidence | `docs/plans/L2_PROCESS_FAULT_TESTING.md` only | Complete | The implementation-ready contract enumerates process-kill/write-boundary cases, complete-state oracles, evidence/redaction rules, supported-platform constraints, ownership-consumable `sessionctl` crash suites, and an explicitly owned cfg-only named-VFS open seam without claiming power-loss or rollback resistance. |
-| `W1-INTEGRATE` | Lead task | All completed work items | This index plus canonical status documents after reconciliation | Complete | All child handoffs are reconciled, targeted and workspace gates pass, documentation matches retained behavior, and atomic commits are ready for review. |
+Three internal subagents completed independent increments before lead integration.
+
+| ID and prerequisite | Owned paths | Wave 1 result |
+| --- | --- | --- |
+| `W1-L1-HOSTILE` after `L1-PROCESS` | `apps/sessionctl/src/l1_process.rs`, `apps/sessionctl/tests/l1_process.rs`, L1 fixtures | Bob, untrusted forwarder and Alice in separate processes. Reject second protected request before approval, MLS Add or staging. Fresh inspector confirms no durable group. Other hostile classes deferred. |
+| `W1-T6-COMPLETE` after adverse trace and memory runner | `crates/transport-conformance/**`, `crates/transport-memory/**` | Reject ninth deposit after eight, reach quiescence, double-replay identically and detect over-acceptance. Defer arbitrary delay and exhaustive authority/resource coverage. |
+| `W1-L2-CONTRACT` after ADR 0021 and SQLCipher recovery | `docs/plans/L2_PROCESS_FAULT_TESTING.md` | Freeze kill/write boundaries, complete-state oracles, evidence, redaction, platforms, suite ownership and checked VFS seam. Exclude power loss and rollback resistance. |
+| `W1-INTEGRATE` after all three | Lead, index and canonical status | Reconcile handoffs and behavior, pass focused and workspace gates, prepare atomic review commits. |
 
 ## Retained increments
 
@@ -34,19 +29,12 @@ merged `master` at `21e1d74`. The retained results subsequently landed on
 
 ## Independent-review disposition
 
-Review instance 1 of 1 returned `Not ready` with two P1 plan findings and no
-executable finding. Both findings were accepted. The remediated contract:
-
-- colocates the reusable controller/oracle and every process-fault integration
-  suite under `sessionctl`, preserving the existing dependency direction; and
-- assigns L2-0 the private, cfg-only default-or-named storage open seam and its
-  ordinary-build exclusion tests, while L2-4 remains the isolated unsafe VFS
-  owner.
-
-The user authorized one additional fresh-context pass, making the revised
-review limit instance 2 of 2. L2 runtime work did not begin until those
-ownership seams were reconciled. The resulting retained implementation and
-remaining gates are tracked in `L2_PROCESS_FAULT_TESTING.md`.
+Review 1 of 1 returned `Not ready`. Accept both P1 plan findings
+(no executable findings). Before runtime work, keep reusable controller,
+oracle and all process suites in `sessionctl` to preserve dependency
+direction. Assign private cfg-only default/named open and ordinary exclusion
+tests to L2-0, isolated unsafe VFS to L2-4. The user authorized one
+additional fresh-context pass, revising the limit to 2 of 2.
 
 ## Verification
 
@@ -67,11 +55,6 @@ requirement rather than local passing evidence.
 
 ## Coordination rules
 
-- Each writer owns only the paths listed above and must preserve concurrent
-  edits elsewhere in the shared worktree.
-- Writers may commit only their owned atomic increment. The lead independently
-  reconciles every commit before integration.
-- Shared canonical plans, ADRs, coverage records, and repository indexes remain
-  lead-owned until the implementation evidence is integrated.
-- L2 runtime implementation does not begin in this wave; the contract is the
-  dependency that enables safe parallel implementation in wave 2.
+Each writer could commit only its atomic increment, preserving concurrent
+edits. The lead reconciled commits and owned shared plans, ADRs, coverage
+and indexes until integration. Runtime work waited for wave 2.

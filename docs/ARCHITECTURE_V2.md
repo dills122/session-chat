@@ -174,144 +174,29 @@ the chosen transport, but should not possess message keys or plaintext.
 
 ### Current Phase 1 evidence
 
-The active Rust laboratory now contains sixteen narrow pieces of this
-architecture:
+The [audit ledger](INDEPENDENT_AUDIT_BRIEF.md#claims-and-evidence-ledger)
+records evidence and limits. The laboratory assigns authority as follows.
 
-- `session-protocol` encodes and strictly verifies deterministic signed
-  secret-capability invitation v1/v2 layouts and owns ADR 0014's bounded
-  canonical protected outer/inner, exact AAD, and local deposit-endpoint value
-  types, in addition to the opaque envelope from ADR 0005.
-- `session-core` creates bounded inviter-owned invitation-v1/v2 state, accepts
-  v2 local issuance only from the provider-generated wrapper, validates remote
-  descriptors without mutation, and models explicit reservation, release, and
-  post-membership consumption in memory.
-- `session-admission` defines the object-safe, provider-neutral approval
-  observation and decision contract. Its context is display-only and carries no
-  proof, bearer capability, parsed KeyPackage, reservation, or membership authority.
-- `session-crypto` defines the provider-neutral, object-safe message-session
-  contract for bounded protected bytes, redacted events, and coarse errors.
-- `session-crypto-hpke` defines the separate provider-neutral one-shot join
-  protection boundary. Its AWS-LC implementation owns fresh invitation X25519
-  key generation and exact typed PSK-mode seal/open contexts.
-- `admission-capability` accepts only HPKE-opened requests, independently
-  validates and owns the exact provider KeyPackage, compares the ADR 0009 tuple,
-  retains bounded in-memory request-ID/nonce replay reservations, binds the
-  exact HPKE-opened invitation signature to local v2 state, consumes an explicit
-  simulated approval decision through the shared seam, and permits only that
-  provider-owned approved one-shot value to enter MLS prepare/apply.
-- `session-crypto-mls` isolates the pinned `mls-rs`/AWS-LC provider behind
-  bounded KeyPackage, Welcome, and message inputs and models an in-memory
-  two-member Add, path-update, message, and removal lifecycle. Transient clients
-  permit one inviter group or one KeyPackage followed by one fail-closed Welcome
-  attempt; durable clients retain exact-group identity continuity. It is the
-  only current implementation of the provider-neutral message contract.
-- `session-transport` creates bounded local one-Welcome mailboxes with distinct
-  deposit, receive, and acknowledgement authorities, exact-retry idempotency,
-  expiry, and no ambient credentials. Its additive generalized values provide
-  closed profile IDs, bounded local adapter IDs, exact canonical-envelope
-  ownership, finite operation budgets, bounded retry advice, and context-free
-  failures. It also defines the narrow compatibility trait and generalized
-  runtime-neutral `EnvelopeDelivery` trait with right-specific authority and
-  explicit clock/cancellation checkpoints. Its first profile-binding slice
-  accepts only an exact no-network LocalV1 manifest and emits a non-secret local
-  binding record. A deposit-only LocalV1 coordinator contract now consumes one
-  authoritative owner lease, reconstructs the canonical endpoint/envelope, and
-  makes one bounded adapter call through a sender-only interface. The in-memory
-  inviter transaction model implements the sole-owner port, with retained
-  evidence for acceptance, failure, and exact ambiguous-result retry without
-  repeating membership. A cross-platform standard-library blocking supervisor
-  retains wake, cancellation, deadline, and pending-drop evidence for headless
-  or worker-thread composition; a future UI may replace it behind the same
-  runtime-neutral future contract. The SQLCipher laboratory now implements the
-  same sole-owner port with schema-v2 lease/restart evidence. The first bounded
-  connected FastV1 adapter contract exists for explicit headless evidence;
-  Private adapters, durable network authority, and product network profiles
-  remain unavailable.
-- `transport-memory` implements both traits with bounded deterministic drop,
-  hold/release, duplication, reordering, retry, outage, one-shot corruption,
-  exact-byte stale replay, acknowledgement-result loss, poll-page, exact-set
-  acknowledgement, cursor-rejection, and secret-free probe controls for
-  headless tests.
-  It rejects checkpoint-bound polls because its receive authority has no
-  reusable-mailbox lifecycle binding.
-  It is not a network transport.
-- `transport-iroh` is a bounded authenticated ordered-frame link and connected
-  `EnvelopeDelivery` provider for explicit FastV1 online experiments. Its
-  volatile mailbox service and headless host/join harness reuse the common
-  nine-operation contract over direct-only loopback; public N0 constructors
-  and reachability checks are separately invoked operator tests. It issues no
-  authority for durable cursor checkpoints and rejects checkpoint-bound polls
-  before network work. It is not an
-  offline mailbox, durable provider, product network profile, or production
-  client transport.
-- `transport-conformance` is a publish-disabled offline test-support crate. Its
-  first increment owns the strict, bounded, canonical, secret-free adverse
-  trace v1 schema and hostile parser fixtures. Its next retained slice adds a
-  normalized virtual-control runner, fresh-adapter double replay, exact-byte
-  alias normalization, and adapter-reported quiescence evidence for LocalV1
-  memory traces. A composed verdict and paired defective bridges cover the
-  retained adverse slice; the bounded Phase 1 common verdict suite is retained. Conformance for
-  production network providers remains a later gate.
-- `session-inviter-transaction` is a bounded, fault-injectable conformance model
-  for all-or-nothing invitation/replay/approval/MLS-snapshot/Welcome-outbox
-  visibility, exact retry recovery, and delivery leasing. It is not storage.
-- `session-storage` is a deterministic in-memory conformance model for the
-  session-scoped sealed-vault lifecycle and bounded canonical opaque receipt.
-  It issues vault-instance/session/generation-bound unlock work, bounds
-  concurrent preparation without an internal queue, consumes exact-session
-  one-shot credentials, and independently accepts or discards the result.
-  Cancellation prevents provider work that has not started and rejects an
-  already-running provider's eventual result, but cannot preempt that work. It
-  is not encrypted or durable storage and has no production scheduler.
-- `key-protector-passphrase` is the bounded ADR 0019 conformance adapter. It
-  derives a KEK with exact RustCrypto Argon2id and wraps one random 32-byte key
-  with exact AWS-LC AES-256-GCM in a closed 102-byte record authenticated to an
-  out-of-band expected `SessionId`. Its exact-session protector implements the
-  shared one-shot credential boundary and drives the deterministic vault model,
-  but it does not supply SQLCipher or a production credential-acquisition UI.
-- `storage-sqlcipher` is a file-backed encrypted durability-laboratory adapter
-  for the real inviter and joiner MLS persistence calls. Its version-2 schema
-  also owns exact Welcome work, bounded attempt/lease state, and terminal
-  delivery state through the coordinator's sole-owner port across close/reopen.
-  Version 3 adds an insert-only, versioned MLS client identity; version 4 binds
-  it to one exact group identifier. The secret-bearing storage value is opaque and
-  non-cloneable/non-debuggable; durable clients reject group creation, join, or
-  reload outside that binding and verify the same local member when loading
-  group state.
-  Retained integration tests drive the real capability-admission/MLS path
-  through ambiguous commit recovery and post-restart Welcome delivery, both
-  in-process and across graceful Alice process exit. It is not connected to a
-  platform key protector. A separate checked L2 laboratory now injects
-  baseline-derived `SQLITE_FULL`/extended-`SQLITE_IOERR` results and kills a
-  direct writer at observed SQLite commit-window pauses and every
-  baseline-observed inviter/joiner application checkpoint before fresh reopen.
-  Raw case observations remain non-public. The retained L2-8 matrix lets
-  complete recovery aggregates emit explicitly self-reported candidate v4
-  bundles with in-process Git status, build-bound compiler identity/digest,
-  execution-time binary identities, and bounded case-surface secret/canary
-  scans. ADR 0030 marks capture completeness unproved and
-  redaction unverified. ADR 0028 requires external attestation verification before hosted provenance; portable passage remains conditional on the
-  exact revision's required three-OS result. None of this is a power-loss,
-  filesystem, rollback, or production claim.
-- `storage-sqlcipher-fault-vfs` is a publish-disabled, explicitly selected
-  named SQLite VFS delegator for the checked L2 suite. It records bounded,
-  path-free operation evidence and injects only the retained SQLite result
-  codes; ordinary connections never select it.
-- `session-native-fs` isolates the audited Windows filesystem calls used by
-  `sessionctl`. It creates and verifies owner/System-only Fast handoff files
-  before bearer bytes are written, and opens join handoffs once with
-  handle-derived regular-file, reparse, identity, and DACL checks. It is not a
-  general storage provider or platform vault.
-- `sessionctl` composes the current local pieces into one headless Alice/Bob
-  flow: capability join, simulated approval, atomic SQLCipher inviter commit,
-  ambiguous-result recovery, exact Alice identity/group reload, reconstructed coordinator Welcome delivery,
-  bidirectional application messages, path update, removal, and post-removal
-  rejection. Its ADR 0021 conformance binary repeats that lifecycle across
-  independent Alice, Bob, and untrusted-service processes using bounded local
-  IPC and emits a redacted manifest. A separate scripted `sessionctl-net`
-  experiment carries the same bounded canonical objects over `transport-iroh`;
-  it does not turn the local transport contract into a reusable network
-  provider. `sessionctl` is not hosted, platform-vault-backed, or deployable.
+| Crate | Responsibility |
+| --- | --- |
+| `session-protocol` | Bound and verify canonical envelopes, signed capability invitations v1/v2, protected join frames, exact AAD and local deposit endpoints. |
+| `session-core` | Own bounded local issue, reservation, release and consumption. Require provider-generated v2 issuance. Validate remote descriptors read-only. |
+| `session-admission` | Object-safe display context and decision only. No proof, bearer, KeyPackage, reservation or membership authority. |
+| `session-crypto-hpke` | One-shot typed AWS-LC PSK seal/open and fresh invitation X25519 key generation. |
+| `admission-capability` | Accept only HPKE opens. Bind exact signature to local v2 state, independently validate and own the ADR 0009 KeyPackage tuple, reserve request ID/nonce, require approval and move that one value into MLS. |
+| `session-crypto` | Object-safe message contract for bounded protected bytes, redacted events and coarse errors. |
+| `session-crypto-mls` | Sole message implementation. Isolate pinned mls-rs/AWS-LC, bounded inputs, two-party Add/Welcome, messaging, path update and removal. |
+| `session-transport` | Separate local one-Welcome rights, expiry and exact retry. Bind profiles, bound dispatch and lifecycle operations, supervise cancellation and deadlines. Deposit coordinator takes one owner lease and makes one sender-only attempt. |
+| `transport-memory` | Cursorless deterministic faults on both delivery traits. No network. |
+| `transport-iroh` | Authenticated ordered frames and volatile connected FastV1 delivery. Test the shared nine-operation case on direct loopback. Public N0 requires explicit invocation. Both adapters reject checkpoint-bound polls before I/O. |
+| `transport-conformance` | Publish-disabled offline trace parser, virtual controls, double replay, byte and quiescence verdicts, defective bridges and lifecycle models. Production provider conformance remains open. |
+| `session-inviter-transaction` | Fault-injectable atomic inviter, exact retry and outbox lease model without persistence. |
+| `session-storage` | In-memory sealed lifecycle and bounded opaque inbox. Limit concurrent unlock preparation without queuing. Bind one-shot work to vault/session/generation. Cancel before provider entry or discard late results. |
+| `key-protector-passphrase` | Argon2id KEK and AWS-LC AES-256-GCM wrap one random 32-byte key in a 102-byte record authenticated to the expected external `SessionId`. Drives the model only. |
+| `storage-sqlcipher` | Encrypted owner-local MLS transactions. Schema v2 adds restartable Welcome leases, bounded attempts and terminal states, v3 insert-only opaque identity, v4 exact group binding, v5 authorization shadows and v6 separate attempt limits. Require matching local member on reload. No platform protector. |
+| `storage-sqlcipher-fault-vfs` | Publish-disabled named SQLite delegator for checked L2 faults and path-free evidence. Ordinary connections never select it. |
+| `session-native-fs` | Verify Windows owner/System-only creation before writing bearer bytes. Open join handoffs once and check regular file, reparse, identity and DACL by handle. |
+| `sessionctl` | Compose headless local, process and fault tests. Separate online tools run scripted MLS, interactive terminal chat and Fast adapter checks. |
 
 The invitation registry, replay verifier, and MLS adapter remain separate
 in-process state machines. The capability adapter coordinates them through an
@@ -335,19 +220,12 @@ ADR 0033 makes each transient MLS credential and signer one-shot across group
 creation and join. A transient client either creates one inviter group or
 generates one KeyPackage and consumes its pending identity on the first Welcome
 attempt. Durable clients remain reusable only inside their bound group.
-Human approval UX does not exist. The separate memory conformance model and
-SQLCipher laboratory exercise atomic visibility, durable Welcome-owner
-recovery, and ambiguous-result retry. The in-memory committed join result now carries the
-exact authenticated deposit-only endpoint beside its MLS Welcome, and retained
-integration evidence delivers that Welcome through the local mailbox. A
-bounded connected Iroh `EnvelopeDelivery` provider now exists for explicit
-FastV1 evidence, but no product network transport exists and the Iroh path
-remains an online-only, volatile experiment.
-The headless composition retains an executable
-happy-path acceptance test across these boundaries, but does not make their
-sequential in-memory mutations atomic or persistent.
+Headless approval is simulated. The experimental terminal host decides
+after comparing codes (ADR 0038). Neither turns sequential in-memory changes
+into a durable transaction. The in-memory result returns only authenticated
+deposit authority alongside MLS outputs for local Welcome delivery.
 
-ADR 0023 now specifies the restartable pre-membership boundary. SQLCipher
+ADR 0023 specifies the restartable pre-membership boundary. SQLCipher
 commits the exact signed invitation and matching HPKE private key before
 publication, validates that context on reload, and owns bounded,
 non-authorizing authorization/replay shadows. Restart abandons a lost live
@@ -355,7 +233,7 @@ KeyPackage instead of reconstructing it, retains replay state through the
 generation expiry, and returns the generation to `Available` only when its
 exact opening context reloads successfully. The authorized membership write
 consumes a provider-created binding for the exact applied KeyPackage, member
-identity/key, group, epoch transition, and Welcome, revalidates it with the
+identity/key, group, epoch transition, and Welcome. It revalidates that binding with the
 one-shot authorization under the database write lock. An MLS-owned
 provider-facing wrapper fingerprints the exact serialized group state and
 ordered epoch records before delegating, so the durable owner rejects state
@@ -531,17 +409,21 @@ session-chat/
 |-- apps/
 |   |-- desktop/                 # selected desktop shell around Rust core
 |   |-- landing/                 # public invite landing page
-|   `-- sessionctl/              # headless protocol/debug client
+|   `-- sessionctl/              # terminal, headless and test clients
 |-- crates/
 |   |-- session-core/            # state machines and invariants
 |   |-- session-protocol/        # canonical wire formats
 |   |-- session-crypto/          # provider-neutral message-session contract
+|   |-- session-crypto-hpke/
 |   |-- session-crypto-mls/      # MLS integration
 |   |-- session-admission/       # admission traits and policies
 |   |-- session-native-fs/       # narrow native local-file security controls
 |   |-- admission-github/
 |   |-- admission-credential/
 |   |-- admission-capability/
+|   |-- session-inviter-transaction/
+|   |-- storage-sqlcipher/
+|   |-- storage-sqlcipher-fault-vfs/
 |   |-- session-storage/
 |   |-- key-protector-passphrase/
 |   |-- session-transport/

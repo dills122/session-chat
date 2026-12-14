@@ -8,7 +8,7 @@
         "crates/session-crypto-hpke/tests/capability_join_protection.rs"
       ],
       "limitations": [
-        "no_human_approval_ux",
+        "no_approval_ui_in_hpke",
         "no_production_readiness"
       ],
       "surfaces": [

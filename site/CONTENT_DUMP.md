@@ -54,7 +54,7 @@ Page title: Session Chat · Private conversations without permanent accounts
 Meta description: Session Chat is an experimental system for temporary, end-to-end encrypted conversations between two people without permanent chat accounts.
 
 Phase 1 laboratory complete
-The encrypted join and messaging flow runs in tests and a command-line demo. There is no installable app or online service yet. Do not use it for real conversations.
+Two people can try live terminal chat. Online tests use public Iroh services that may observe addresses and timing. Use test messages only.
 # Private conversations without permanent accounts.
 Session Chat is being built as a temporary, encrypted room for two people. One person creates the room, shares a private invitation, approves the other device, and ends the session when the conversation is over.
 See the session flow
@@ -65,7 +65,7 @@ Access — private invitation + approval
 Encryption — MLS 1.0
 Join proof — one-shot HPKE
 Delivery — local test + experimental Iroh
-Interface — command-line demo
+Interface — interactive terminal
 ## How one conversation moves through the system.
 Creating an invitation, approving a device, adding it to the encrypted group, delivering messages, and ending the session are separate actions. A copied link or compromised service should not gain all of those powers at once.
 - 1.0 · invite
@@ -78,7 +78,7 @@ His request is tied to the invitation and to one exact MLS KeyPackage: the publi
 Current evidence `RFC 9180 PSK open`
 - 3.0 · approve
 ### Alice reviews the request and chooses.
-A valid proof shows that the request matches the invitation and device key. It does not prove Bob is trustworthy or add him to the group. The prototype simulates Alice’s decision because the approval screen is not built yet.
+A valid proof shows that the request matches the invitation and device key. It does not prove Bob is trustworthy or add him to the group. In terminal chat, Alice compares codes with Bob over a trusted channel, then approves or rejects the request. The headless demo simulates this step.
 Authority `ApprovalContext ≠ membership`
 - 4.0 · join
 ### The encrypted group adds only the approved device.
@@ -203,7 +203,7 @@ The repository is ready for architecture and protocol review. It is not ready to
 “Implemented and tested” describes a bounded laboratory result. It does not mean the complete product or deployment is secure.
 Invitation and join formats — Versioned, size-bounded formats reject malformed, expired, unknown, and context-mismatched input before state changes.
 Implemented + tested
-Private invitation proof bound to one device — A one-shot HPKE check ties the exact signed invitation to one exact MLS KeyPackage, reserves replay values, and records a simulated approval decision.
+Private invitation proof bound to one device — HPKE protects the join request. The capability provider binds it to one signed invitation and MLS KeyPackage and reserves replay values. Terminal hosts decide after comparing codes. Headless tests simulate approval.
 Implemented + tested
 Two-device MLS lifecycle — The in-memory adapter adds a device, exchanges protected messages in both directions, updates the group, removes the device, and tests replay and reordering.
 Implemented + tested
@@ -251,10 +251,16 @@ Page title: Project status · Session Chat
 Meta description: What can be run in Session Chat today, what is still missing, and the evidence gates before a usable desktop product.
 
 Current project status
-# Today: a command-line protocol demo, not a chat app.
-Phase 1 laboratory work is complete: the headless two-person flow, hostile inputs, deterministic delivery faults, and encrypted SQLCipher authorization recovery passed the Linux, macOS, and Windows gate. Connected Iroh FastV1 delivery is experimental. Product key custody, a human approval screen, desktop packaging, offline delivery, and production network transports remain later work.
+# Two-person chat runs in the terminal.
+Try a live conversation or test connected Iroh FastV1 delivery separately. Both experiments use public network services and disposable test data. Product key custody, desktop packaging, offline delivery and production transports remain open.
 ## What you can run today.
-The `sessionctl` command runs an Alice-and-Bob flow through the composed laboratory components and deterministic local transport.
+The
+RC5 test builds
+include separate downloads for interactive chat and Fast delivery. Use the same tool on both computers. The invitation and mailbox files are secret and serve different purposes.
+Terminal chat
+lets the host compare codes and approve a guest. The
+Fast adapter test
+checks delivery and path selection. The local demo below uses deterministic transport.
 Create → protect → approve → join → message → update → remove.
 `sessionctl` creates a private capability invitation, protects Bob’s join request, records a simulated approval, delivers the MLS Welcome, exchanges protected messages in both directions, updates the group, removes Bob, and confirms that Bob’s post-removal access is rejected.
 The independent-process runner and checked fault suites also retain restart and Welcome-delivery recovery evidence. The
@@ -272,13 +278,13 @@ Storage evidence — Composed SQLCipher transaction and process-recovery evidenc
 laboratory only
 Platform baseline — Workspace build, lint, and test matrix on Linux, macOS, and Windows CI.
 CI gate active
-## What must happen before people can use it.
+## From terminal testing to a desktop release.
 This roadmap shows the proposed order of evidence, not delivery dates. Completing one laboratory phase does not prove the whole product is ready.
 Phase 1
 Protocol prototype — Capability invitation access, two-party MLS, hostile input handling, deterministic delivery faults, and process recovery passed the three-platform laboratory gate.
 complete
 Validation track
-Product understanding — Test whether people understand the difference between account proof and trust, verification and approval, device changes, and Fast versus Private network metadata.
+Product understanding — Check chat and delivery on two computers. Test whether people understand the difference between account proof and trust, verification and approval, device changes, and Fast versus Private network metadata.
 before UI selection
 Phase 2
 Identity independence — Add GitHub control evidence through a minimal bridge while the capability path continues to work unchanged.
