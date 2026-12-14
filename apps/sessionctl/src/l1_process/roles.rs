@@ -97,7 +97,10 @@ pub(super) fn run_alice_init_with_receiver(
     let state = init_host(
         root,
         &mut (),
-        |_, validate| receive(validate),
+        |_, invitation, validate| {
+            crate::handoff::publish_invitation(&direct_invitation_path(root), invitation)?;
+            receive(validate)
+        },
         |_, _| ManualApprovalDecision::Approve,
     )?;
     print!("role=alice-init\nresult=pass\n");
@@ -107,7 +110,7 @@ pub(super) fn run_alice_init_with_receiver(
 pub(super) fn init_host<T>(
     root: &Path,
     context: &mut T,
-    receive: impl FnOnce(&mut T, &dyn Fn(&[u8]) -> bool) -> Result<Vec<u8>, SessionCtlError>,
+    receive: impl FnOnce(&mut T, &[u8], &dyn Fn(&[u8]) -> bool) -> Result<Vec<u8>, SessionCtlError>,
     decide: impl FnOnce(&mut T, &[u8; 32]) -> ManualApprovalDecision,
 ) -> Result<PrivateState, SessionCtlError> {
     let database_key = Zeroizing::new(random_nonzero::<32>()?);
@@ -132,9 +135,7 @@ pub(super) fn init_host<T>(
     let validated_invitation = registry
         .validate_descriptor_v2(&encoded_invitation, NOW)
         .at_stage("process invitation validation")?;
-    crate::handoff::publish_invitation(&direct_invitation_path(root), &encoded_invitation)?;
-
-    let encoded_join = receive(context, &|bytes| {
+    let encoded_join = receive(context, &encoded_invitation, &|bytes| {
         let Ok(frame) = IpcFrame::decode(bytes) else {
             return false;
         };

@@ -563,6 +563,13 @@ scrollback, recordings or copies made by the recipient. Abnormal exits can
 skip cleanup. Closing ends this connection without revoking a member or
 guaranteeing erasure.
 
+On Windows, the interactive host uses a reusable invitation folder under
+the trusted local temporary directory. Other local processes may observe
+filenames and timing. Each invitation gets a fresh name and a protected
+owner/System-only DACL before writing. Cleanup checks the file identity
+before unlinking and never sweeps the folder. A same-account pathname race,
+an external copy, a moved file or an interrupted run can leave a copy behind.
+
 Attacker story: an attacker copies a public targeted invitation and submits a
 validly encoded join request for their own key. Correct behavior is a policy
 mismatch or explicit rejection, not membership.

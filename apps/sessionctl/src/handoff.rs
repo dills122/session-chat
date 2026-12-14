@@ -135,6 +135,65 @@ pub(crate) fn publish_invitation(path: &Path, bytes: &[u8]) -> Result<(), Sessio
     Ok(())
 }
 
+// Explorer can stay open here after the private session tree disappears.
+// A shared folder is never owned by ProcessRoot or swept on shutdown.
+#[cfg(any(windows, test))]
+pub(crate) fn with_chat_invitation<T>(
+    temp: &Path,
+    bytes: &[u8],
+    receive: impl FnOnce(&Path) -> Result<T, SessionCtlError>,
+) -> Result<T, SessionCtlError> {
+    let folder = temp.join("Session Chat Invitations");
+    validate_path(&folder)?;
+    match fs::create_dir(&folder) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(_) => return Err(stage("invitation folder")),
+    }
+    // As with the session root, cap-std holds this Windows directory
+    // without delete sharing during publication and cleanup.
+    #[cfg(windows)]
+    let _directory = cap_std::fs::Dir::open_ambient_dir(&folder, cap_std::ambient_authority())
+        .at_stage("invitation folder")?;
+    let metadata = fs::symlink_metadata(&folder).at_stage("invitation folder")?;
+    if !metadata.is_dir() {
+        return Err(stage("invitation folder"));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return Err(stage("invitation folder"));
+        }
+    }
+    let id = u128::from_be_bytes(crate::random_nonzero()?);
+    let path = folder.join(format!("invitation-{id:032x}.v2"));
+    let mut guard = FastAdapterAuthorityFileGuard::create_bounded(
+        path.clone(),
+        bytes,
+        session_protocol::MAX_WIRE_OBJECT_BYTES,
+    )?;
+    // Retaining a writer can block Explorer's copy operation. Keep a
+    // read-only handle to the same verified file for cleanup instead.
+    #[cfg(windows)]
+    {
+        let owned = guard
+            .published
+            .as_mut()
+            .ok_or_else(|| stage("invitation identity"))?;
+        let reader = session_native_fs::open_owner_only_regular_file(&path)
+            .and_then(Handle::from_file)
+            .at_stage("invitation identity")?;
+        if reader != owned.identity {
+            return Err(stage("invitation identity"));
+        }
+        owned.identity = reader;
+    }
+    let result = receive(&path);
+    guard.remove()?;
+    result
+}
+
 pub(crate) fn validate_new_handoff_path(path: &Path) -> Result<(), SessionCtlError> {
     validate_path(path)?;
     match fs::symlink_metadata(path) {
@@ -288,6 +347,55 @@ pub(crate) fn open_regular_file(path: &Path, maximum: usize) -> Result<fs::File,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invitation_folder_survives_independent_hosts_and_cancel() {
+        let temp = test_private_dir::PrivateDir::new().unwrap();
+        let folder = temp.path().join("Session Chat Invitations");
+        let copy = temp.path().join("download.v2");
+        let first = with_chat_invitation(temp.path(), b"first", |a| {
+            assert_eq!(a.parent(), Some(folder.as_path()));
+            fs::copy(a, &copy).unwrap();
+            let result: Result<(), _> = with_chat_invitation(temp.path(), b"second", |b| {
+                assert_ne!(a, b);
+                assert_eq!(fs::read(a).unwrap(), b"first");
+                assert_eq!(fs::read(b).unwrap(), b"second");
+                Err(stage("cancelled"))
+            });
+            assert_eq!(result, Err(stage("cancelled")));
+            assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+            assert!(a.is_file());
+            Ok(a.to_owned())
+        })
+        .unwrap();
+        assert!(!first.exists());
+        assert_eq!(fs::read(copy).unwrap(), b"first");
+        assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn invitation_cleanup_preserves_a_replacement_and_other_files() {
+        let temp = test_private_dir::PrivateDir::new().unwrap();
+        let other = temp.path().join("other");
+        let path = with_chat_invitation(temp.path(), b"first", |path| {
+            fs::rename(path, &other).unwrap();
+            fs::write(path, b"replacement").unwrap();
+            Ok(path.to_owned())
+        })
+        .unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"replacement");
+        assert_eq!(fs::read(other).unwrap(), b"first");
+    }
+
+    #[test]
+    fn invitation_folder_must_be_a_directory() {
+        let temp = test_private_dir::PrivateDir::new().unwrap();
+        let path = temp.path().join("Session Chat Invitations");
+        fs::write(&path, b"keep").unwrap();
+        assert!(with_chat_invitation(temp.path(), b"bytes", |_| Ok(())).is_err());
+        assert_eq!(fs::read(path).unwrap(), b"keep");
+    }
+
     #[test]
     fn authority_identity_failure_happens_before_publication() {
         let directory = test_private_dir::PrivateDir::new().unwrap();

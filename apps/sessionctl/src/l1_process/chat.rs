@@ -234,6 +234,24 @@ async fn accept(
     Err(stage("no valid join request"))
 }
 
+fn with_host_invitation<T>(
+    root: &Path,
+    bytes: &[u8],
+    receive: impl FnOnce(&Path) -> Result<T>,
+) -> Result<T> {
+    #[cfg(windows)]
+    {
+        let temp = root.parent().ok_or_else(|| stage("invitation folder"))?;
+        crate::handoff::with_chat_invitation(temp, bytes, receive)
+    }
+    #[cfg(not(windows))]
+    {
+        let path = direct_invitation_path(root);
+        crate::handoff::publish_invitation(&path, bytes)?;
+        receive(&path)
+    }
+}
+
 fn host_session(
     rt: &Handle,
     root: &Path,
@@ -244,11 +262,11 @@ fn host_session(
     let state = init_host(
         root,
         ui,
-        |ui, validate| {
+        |ui, invitation, validate| with_host_invitation(root, invitation, |path| {
             (ui.show)(&format!(
                 "Host ID: {}\nInvitation: {}\nShare both over an authenticated confidential channel. Waiting up to 5 minutes. /quit to cancel.",
                 endpoint.id().as_text(),
-                direct_invitation_path(root).display()
+                path.display()
             ));
             let (link, bytes) = rt.block_on(async {
                 tokio::select! {
@@ -258,7 +276,7 @@ fn host_session(
             })?;
             accepted = Some(link);
             Ok(bytes)
-        },
+        }),
         |ui, reference| approve(rt, ui, reference, APPROVAL_WAIT),
     ).inspect_err(|_| {
         if let Some(link) = accepted.take() {

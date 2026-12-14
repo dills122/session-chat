@@ -39,6 +39,17 @@ restarting the frame read or extending its deadline. Guest `/quit` or loss of
 input cancels the wait. The host explains local approval failures without
 echoing input. No refusal reason is sent to the guest.
 
+## Windows invitation folder
+
+The Windows host in RC3 displayed a file inside the disposable session tree.
+Explorer could report a missing location after the guest quit and the host
+removed that tree. The Windows terminal host now publishes a uniquely named
+invitation in a reusable `Session Chat Invitations` folder under the local
+temporary directory. The host keeps the [owner-only file checks](0035-bind-local-artifacts-to-created-filesystem-objects.md)
+and removes its invitation by retained identity when the handoff ends.
+It never recursively clears the reusable folder. Session state stays in
+the disposable tree. Other platforms and the scripted tools keep their paths.
+
 ## Interactive wire contract
 
 1. Prefix the existing canonical protected-join IPC frame (sequence 1) and

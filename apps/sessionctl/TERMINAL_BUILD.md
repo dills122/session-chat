@@ -38,8 +38,12 @@ Use an interactive terminal. Choose one host and one guest.
 | Guest joins | `./sessionctl-chat join HOST_ID "$HOME/guest.v2"` | `.\sessionctl-chat.exe join HOST_ID "$env:LOCALAPPDATA\guest.v2"` |
 
 The host shares the displayed ID and invitation file through an authenticated,
-confidential channel within five minutes. The guest adjusts the downloaded
-filename, selects a new destination and replaces `HOST_ID` with that ID.
+confidential channel within five minutes. Windows hosts can open
+`%TEMP%\Session Chat Invitations` in Explorer and copy the exact
+`invitation-<id>.v2` file shown by the terminal. The host removes that file
+and leaves the folder in place. On the guest, replace `invitation.v2` in
+the example with the actual downloaded filename, choose a new destination
+and replace `HOST_ID` with that ID.
 Compare the displayed codes through the trusted channel. A match alone cannot verify
 the guest’s identity. If they match and you trust the guest, type **`/approve`**
 on the **host only** within 60 seconds. You can leave off the code. Otherwise use

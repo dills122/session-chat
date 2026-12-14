@@ -114,6 +114,8 @@ checkpoint is distinct from that immutable tested code revision.
   the dependency-policy re-review, and every remaining Task 10 evidence gate.
 - [Interactive terminal chat](../apps/sessionctl/README.md#interactive-terminal-chat)
   supports one manually approved Fast conversation on a single live link.
+  The [RC3 check](evidence/sessionctl-chat-rc3.md) covered Windows hosting,
+  macOS joining, messaging and guest-initiated close.
 - [Terminal handoff and Fast adapter checks](../apps/sessionctl/FAST_HANDOFF.md)
   covers local testing and the two-computer procedure for macOS, Windows and Linux.
 - The [two-computer internet check](evidence/sessionctl-net-2026-12-12.md)

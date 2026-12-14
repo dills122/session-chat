@@ -95,6 +95,8 @@ fn after_import(
         assert!(!prompt.contains(&format!("/approve {code}")));
         exercise(alice, bob, code);
         assert!(!invitation.exists());
+        #[cfg(windows)]
+        assert!(invitation.parent().unwrap().is_dir());
         assert!(copy.exists());
     });
 }
@@ -208,6 +210,8 @@ fn cancelling_before_a_guest_arrives_removes_the_invitation() {
             Err(SessionCtlError::Stage("hosting cancelled"))
         ));
         assert!(!invitation.exists());
+        #[cfg(windows)]
+        assert!(invitation.parent().unwrap().is_dir());
     });
 }
 

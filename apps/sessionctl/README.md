@@ -31,7 +31,10 @@ You can also skip the menu with the direct commands.
 
 1. The host sends the displayed ID and invitation file over an authenticated,
    confidential channel within five minutes. Use the actual downloaded
-   filename and a new local destination. See [handoff help](FAST_HANDOFF.md).
+   filename and a new local destination. Windows hosts can leave
+   `%TEMP%\Session Chat Invitations` open in Explorer. The client removes
+   the uniquely named invitation when the handoff ends and keeps that
+   folder separate from session data. See [handoff help](FAST_HANDOFF.md).
 2. Compare the twelve hexadecimal digits on both screens through that trusted channel.
    The code identifies the request. It cannot verify a person's identity.
    If the codes match and you trust the guest, type **`/approve`** on the
@@ -50,8 +53,8 @@ You can also skip the menu with the direct commands.
    separately. Forced termination may leave files behind.
 
 This [experiment](../../docs/adr/0038-interactive-fast-terminal.md) has no
-history, reconnect or offline inbox. The earlier Mac and Windows internet
-check used the scripted client below.
+history, reconnect or offline inbox. The [RC3 two-computer check](../../docs/evidence/sessionctl-chat-rc3.md)
+covered a Windows host and a Mac guest.
 
 ## Scripted client
 
