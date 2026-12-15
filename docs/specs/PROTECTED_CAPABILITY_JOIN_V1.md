@@ -1,40 +1,30 @@
 # Spec: Protected capability join v1
 
-Status: accepted contract under ADR 0014; canonical protocol values, one-shot
-HPKE, bounded automated admission, local Welcome delivery, and SQLCipher
-laboratory composition implemented; ADR 0023 opening-context persistence
-and restartable authorization-shadow transitions implemented and composed by
-the headless clients
+Accepted and implemented in the Phase 1 laboratory under ADRs 0014 and
+0023. See [Phase 1 evidence](../evidence/phase1-closeout.md).
 
 ## Objective
 
-Define the first encrypted capability-authorized join request and its local
-one-Welcome response mailbox. The contract lets the headless Phase 1 client
-prove possession of one high-entropy invitation capability, bind that
-proof to the exact ADR 0009 KeyPackage tuple, and give the inviter only the
-authority required to deposit the resulting Welcome.
+An encrypted request proves possession of one high-entropy invitation
+capability bound to the exact ADR 0009 KeyPackage tuple. Grant the inviter
+only deposit authority for the resulting local Welcome.
 
-The retained protocol crate implements the four canonical value types, strict
-decoders, exact fixtures, and outer AAD derivation. `session-crypto-hpke`
-implements provider-owned invitation X25519 key generation and the exact
-one-shot seal/open operation. `admission-capability` implements current-time and
-request-lifetime checks, exact provider KeyPackage ownership, tuple comparison,
-bounded in-memory request-ID/nonce reservation, exact signed-invitation
-provenance, provider-generated local v2 reservation, explicit simulated
-approval, and ownership-preserving MLS prepare/apply. Rejected, expired, failed,
-or abandoned work releases invitation and replay state in the current in-memory
-adapter without changing membership; successful in-memory Add consumes invitation state. The committed
-result carries the authenticated deposit endpoint beside the MLS outputs, and a
-retained local integration test delivers the encrypted Welcome. The SQLCipher
-laboratory retains the approved inviter MLS/outbox transaction and recovery.
-ADR 0023 now specifies durable invitation opening state and non-authorizing
-authorization/replay shadows. SQLCipher implements bounded issue-before-return
-opening-context persistence, key-bound reload, typed shadow transitions,
-restart abandonment, replay retention, and exact membership-outcome recovery.
-The single-process and independent-process headless paths now compose through
-that owner while retaining the provider's exact live KeyPackage value through
-MLS Add. Human approval UX, rollback resistance, hosted realm trust, a network
-transport, and a deployable client remain unimplemented.
+- `session-protocol` fixes four canonical types, strict decoding, exact
+  fixtures and outer AAD. `session-crypto-hpke` owns invitation X25519 key
+  generation and one-shot seal/open.
+- `admission-capability` checks time, lifetime, tuple and signed provenance,
+  bounds request-ID/nonce reservations and owns the exact provider KeyPackage
+  through local v2 reservation, simulated approval and MLS prepare/apply.
+  In memory, rejection, expiry, failure or abandonment releases invitation
+  and replay without membership change. Successful Add consumes the invitation.
+- Both headless paths compose SQLCipher issue-before-return, key-bound reload,
+  typed authorization shadows, restart abandonment, replay retention and
+  exact [membership/outbox recovery](INVITER_JOIN_TRANSACTION_V1.md).
+  The committed result carries the authenticated endpoint beside MLS output.
+  Integration tests deliver the encrypted Welcome.
+
+This local contract excludes human approval UX, rollback resistance, hosted
+trust, network transport and deployable-client assurances.
 
 ## Assumptions
 
@@ -385,10 +375,10 @@ docs/specs/                    # this normative contract
 docs/adr/                      # ADR 0014 decision rationale
 ```
 
-The right-specific memory transport exists under `crates/session-transport`,
-and the committed approved-join result carries its exact deposit endpoint.
-Human approval UX, durable transaction/outbox work, and `sessionctl` remain
-later slices.
+`crates/session-transport` implements the split-right memory mailbox.
+`sessionctl` now exercises the durable transaction and outbox.
+[ADR 0038](../adr/0038-interactive-fast-terminal.md) adds experimental
+terminal approval outside the headless contract.
 
 ## Code style
 
@@ -517,7 +507,7 @@ git diff --check
 4. Wrong or stale context fails before any lifecycle or provider-owned state
    mutation.
 5. The exact validated KeyPackage remains linearly owned through admission and
-   MLS Add in the later integration.
+   MLS Add.
 6. Deposit, receive, and acknowledgement authority cannot substitute for one
    another.
 7. One exact Welcome may be retried idempotently; another cannot replace it.
@@ -532,5 +522,5 @@ git diff --check
 - Anonymous deposit abuse control and resource accounting
 - Sender-constrained network deposit authorization
 - Product invitation/admission storage, rollback resistance, and platform key custody
-- Approval UX and headless orchestration
+- Production approval UX and orchestration beyond the terminal experiment
 - Credential, GitHub, manual, and targeted public invitation schemas

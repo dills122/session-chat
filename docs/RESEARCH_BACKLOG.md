@@ -1,11 +1,9 @@
 # Research backlog
 
-Status: open
-
-This file records questions that should be answered before implementation or a
-corresponding product claim. Completing research does not automatically adopt a
-technology; conclusions should update the relevant design document and, for
-foundational changes, an ADR.
+Use the [roadmap](ROADMAP_V2.md#current-target) for build order. Priorities
+below apply within each phase. Test the current terminal and Fast adapter
+first. Keep account proof fixtures offline until bridge trust is specified.
+Update design docs and record foundational decisions in ADRs before adoption.
 
 ## Prioritization
 
@@ -17,101 +15,40 @@ foundational changes, an ADR.
 
 ### Decision recorded: MLS implementation selection
 
-- ADR 0012 selects exact `mls-rs` 0.56.0 and `mls-rs-crypto-awslc` 0.25.0
-  versions, the RFC 9420 mandatory-to-implement ciphersuite, and a reduced
-  non-FIPS feature set for a bounded Phase 1 integration spike. ADR 0011
-  retains the rejected OpenMLS 0.8.1 evaluation.
-- ADR 0009 defines the BasicCredential, leaf signature key, and KeyPackage
-  binding that admission must authenticate.
-- The `mls-rs` selection does not resolve durable cross-layer atomicity. It
-  exposes an explicit group-state write, but joining-client KeyPackage deletion
-  uses a subsequent repository call on the other client. Session Chat needs an
-  inviter-local transaction for MLS, invitation, replay, approval/result, and
-  Welcome-outbox state, plus a separate joiner-local transaction for joined
-  group state and one-time KeyPackage deletion. Remote acknowledgement must not
-  gate or roll back committed membership.
-- The May 2026 SRLabs audit left one Low-severity issue unresolved at
-  publication. The
-  [applicability map](research/OPENMLS_0_8_1_APPLICABILITY.md) records all eight
-  findings against the exact 0.8.1 tag. It also records a newer locked HPKE and
-  libcrux advisory set that blocks adding the selected provider to the
-  workspace under the current dependency policy.
-- The OpenMLS audit excluded cryptographic and storage providers and does not
-  transfer to `mls-rs`. Upstream states that `mls-rs` has not received a full
-  independent third-party audit. Review the selected AWS-LC provider boundary,
-  the protocol adapter, and the Session Chat storage adapter as separate scopes.
-- Confirm how KeyPackages, Welcome messages, epoch state, and pending Commits
-  are stored and recovered.
-- **Isolated evidence retained:** `session-crypto-mls` now covers removal, a
-  path update, out-of-order application delivery, a temporarily lost epoch
-  Commit, abandoned pending Commits, and explicit-only group-state writes. The
-  SQLCipher laboratory adds close/reopen recovery, joining-KeyPackage deletion,
-  owner-local transaction evidence, durable Welcome-outbox delivery, and an
-  exact versioned client-identity/group reload boundary. Graceful
-  independent-process recovery plus bounded inviter/joiner application-kill
-  and SQLite-visible fault evidence now exist; Welcome-delivery process-kill,
-  real disk/power fault, and rollback protection remain open.
+ADR 0012 selects reduced non-FIPS `mls-rs` 0.56.0 and
+`mls-rs-crypto-awslc` 0.25.0 (ADR 0036 patch), RFC 9420 mandatory suite.
+ADR 0011's OpenMLS 0.8.1 [applicability map](research/OPENMLS_0_8_1_APPLICABILITY.md)
+tracks eight May 2026 SRLabs findings, one unresolved Low at publication,
+and blocking HPKE/libcrux advisories. That audit excluded crypto and storage
+providers and gives no mls-rs assurance.
 
-Immediate gate: retain the isolated ADR 0012 laboratory with exact KeyPackage
-ownership, two-party lifecycle, removal, and reordered/lost-message evidence.
-That lifecycle and the bounded durable storage/crash laboratory are
-implemented; independent cross-implementation fixtures, complete restartable
-authorization composition in the headless path, physical power-loss, and
-rollback evidence remain open. Phase 1 retains no interoperability or
-production-durability claim.
+- Independently review mls-rs, AWS-LC and storage boundaries. Produce
+  cross-implementation fixtures for KeyPackages, Welcome, pending Commits,
+  epoch recovery, updates, loss/reordering and removal.
+- Preserve owner-local atomicity. Inviter commits authorization, replay,
+  consumption, MLS and Welcome outbox. Joiner commits MLS with KeyPackage
+  deletion. Remote acknowledgement cannot gate or reverse membership.
+  [Phase 1](evidence/phase1-closeout.md) covers headless authorization,
+  graceful reload and bounded join and Welcome kills. Power loss, broader
+  recovery and rollback remain open.
 
 ### P0: invitation protocol
 
-- **Encoding decision:** ADR 0005 selects a restricted RFC 8949 deterministic
-  CBOR profile and exact wire fixtures.
-- **Signature decision:** ADR 0007 selects `ed25519-dalek` 3.0.0 strict Ed25519
-  verification and the `session-chat/signed-invitation/v1` application domain
-  for the original descriptor. ADR 0014's separate v2 signature domain,
-  protected outer/inner layouts, exact AAD, typed `psk_id`/`info`, and one-shot
-  HPKE operation are now implemented.
-- **Implemented boundary:** versions 1 and 2 are single-use signed descriptors;
-  v2 adds only the fixed protected-join context. Version 1 lifecycle state uses
-  explicit issue and expiration times, accepts realm-configured maximum
-  lifetime and future skew, and follows ADR 0008. Descriptor parsing is
-  read-only. The retained SQLCipher laboratory now implements bounded
-  inviter-local and joiner-local cross-layer transactions, including the
-  restartable replay/result state required by the completed Phase 1 laboratory.
-  Rollback resistance, revocation, and multi-use state remain separately scoped
-  later work.
-- **Protected-join decision recorded:** the
-  [HPKE join-request packet](research/HPKE_JOIN_REQUEST_PROFILE.md) recommends
-  RFC 9180 PSK mode with X25519/HKDF-SHA256/AES-128-GCM through the already
-  pinned AWS-LC provider boundary. The companion
-  [response-deposit and verifier-context packet](research/PHASE1_RESPONSE_DEPOSIT_AND_VERIFIER_CONTEXT.md)
-  supplies the authority analysis. ADR 0014 and the
-  [protected capability join specification](specs/PROTECTED_CAPABILITY_JOIN_V1.md)
-  accept the exact local contract. Canonical value types, RFC/cross-provider
-  HPKE evidence, wrong-context rejection, and the one-shot operation are
-  retained. The capability adapter now retains exact HPKE-opened invitation
-  provenance, provider KeyPackage ownership, bounded request-ID/nonce replay,
-  local v2 reservation, explicit simulated approval, and in-memory MLS/Add
-  coordination. A right-specific one-Welcome memory mailbox now has bounded
-  local evidence, and the committed approved-join result carries only its exact
-  deposit endpoint beside the MLS outputs. Graceful process recovery and
-  bounded inviter/joiner and Welcome application/engine-kill evidence now exist.
-  Durable replay/approval resolution and the complete Phase 1 gate are retained;
-  human approval UX and rollback resistance remain later gates. The
-  current SQLCipher laboratory owns atomic MLS/invitation/outbox state. The
-  provider owns one complete CSPRNG-backed invitation-v2 creation API.
-- For Phase 1, implement durable single-use replay and reservation recovery with
-  safe pre-commit abandonment and replay retention through expiry. Keep
-  rollback resistance, explicit revocation, and bounded multi-use invitations
-  outside the laboratory closeout.
-- Connect the retained linear approval/MLS authority to the durable ADR 0008
-  owner without serializing, reconstructing, or substituting its ADR 0009
-  KeyPackage. Successful HPKE PSK opening proves capability possession without
-  a second raw capability or custom HMAC; the explicit simulated approval input
-  is not human UI evidence or a durable membership authority.
-- Decide public, encrypted, and local-only fields for targeted GitHub and
-  credential invitations. The current capability descriptor is a secret bearer
-  object and is not publicly postable.
+ADRs 0005/0007/0008 fix deterministic CBOR, strict Ed25519, read-only
+validation and single-use lifecycle with bounded lifetime/skew. Preserve
+v1 fixtures and `session-chat/signed-invitation/v1`. ADR 0014 separates v2
+signing and [protected join](specs/PROTECTED_CAPABILITY_JOIN_V1.md).
+The [HPKE analysis](research/HPKE_JOIN_REQUEST_PROFILE.md) and
+[verifier and response analysis](research/PHASE1_RESPONSE_DEPOSIT_AND_VERIFIER_CONTEXT.md)
+explain typed PSK opening, exact AAD and deposit-only response authority.
+Keep RFC, independent-provider and hostile-context vectors.
 
-Expected output: wire-format draft plus test vectors.
+- Preserve provider-generated randomness and linear ADR 0009 binding through
+  approval and Add. Never serialize or reconstruct a lost KeyPackage.
+  Abandon safely and retain replay through expiry (ADR 0023).
+- Specify rollback resistance, revocation and bounded multi-use separately.
+  Draft wire formats and vectors separating public, encrypted and local fields
+  for GitHub and credential invitations. Existing bearer invitations stay secret.
 
 ### P1: cryptographic agility
 
@@ -188,47 +125,24 @@ Expected output: wire-format draft plus test vectors.
 
 ### P0: profile-bound transport abstraction
 
-- **Decision and first increments retained:**
-  [ADR 0015](adr/0015-bind-transport-adapters-to-versioned-profiles.md) is
-  accepted. Closed profile and adapter identifiers, bounded contract values, a
-  narrow right-specific `EnvelopeTransport` trait, generalized runtime-neutral
-  `EnvelopeDelivery` trait, local capability-boundary evidence, and a separate
-  deterministic `transport-memory` implementation now exist. The owner-local
-  transaction store remains authoritative for Welcome-outbox truth and leases.
-- The first dispatch decision is resolved as static standard-library futures
-  with explicit monotonic deadline, fallible wall time, and cancellation
-  observations. Exact-set acknowledgement remains separately authorized;
-  cursors and delivery identifiers remain non-authority. Provider-specific
-  receipt handles stay protected inside acknowledgement state.
-- Finish valid persisted cursor state, mailbox lifecycle/rotation,
-  provider-wide capability issuance, and the reusable conformance boundary
-  before adding a real network adapter.
-- The strict secret-free adverse-trace v1 parser and bounded memory outage,
-  corruption, stale-replay, acknowledgement-loss, and probe controls now exist.
-  A first normalized virtual-control runner now provides exact-byte alias
-  normalization, fresh-adapter double replay, and quiescence evidence for one
-  memory trace. Finish the common verdict cases and deliberately defective
-  adapters before calling the shared harness complete.
-- Apply the 2026-08-25
-  [receive lifecycle recommendation](research/TRANSPORT_RECEIVE_CURSOR_LIFECYCLE_2026-08-25.md):
-  owner-transaction persist-before-acknowledge, exact generation/epoch binding,
-  explicit resync, and compare-and-swap rotation. The current memory profile
-  continues to reject every cursor.
-- Apply the 2026-08-25
-  [Welcome coordinator map](research/WELCOME_DELIVERY_COORDINATOR_2026-08-25.md)
-  only after fixing lease-token ABA, exhausted-work enumeration, canonical
-  committed payload validation, endpoint reconstruction, and composition-root
-  wake/drop responsibility.
-- Decide which adapters can use a scoped in-process network broker and which
-  require process/OS-level egress isolation.
-- Retain the exact adverse-network trace and redacted evidence format used by
-  every later adapter.
+[ADR 0015](adr/0015-bind-transport-adapters-to-versioned-profiles.md)
+and the [Phase 1 plan](plans/PHASE1_PROTOCOL_CLOSEOUT.md) cover static
+futures, bounded dispatch, lifecycle/issuance models, adverse double replay,
+deliberately faulty bridges and common authority/resource verdicts.
+Keep cancellation and monotonic budgets separate from fallible wall time.
+Only scoped rights authorize exact-set acknowledgement. Protect provider
+receipt handles separately from non-authorizing cursors and delivery IDs.
 
-The Phase 1 provider lifecycle/issuance semantics, bounded delay and
-authority/resource verdicts, and common-boundary headless flow are retained.
-The exact completed sequence and evidence are in the historical
-[Phase 1 closeout plan](plans/PHASE1_PROTOCOL_CLOSEOUT.md). Real network adapters,
-production-provider conformance and packet-captured evidence remain later work.
+- Extend the [receive lifecycle](research/TRANSPORT_RECEIVE_CURSOR_LIFECYCLE_2026-08-25.md)
+  to durable providers. Persist before acknowledgement, bind generation and
+  epoch, resynchronize explicitly and rotate by compare-and-swap. LocalV1
+  remains cursorless.
+- Preserve the [coordinator](research/WELCOME_DELIVERY_COORDINATOR_2026-08-25.md)
+  owner's lease ABA defenses, exhaustion handling, canonical payload checks,
+  endpoint reconstruction and wake/drop obligations.
+- Decide broker versus process/OS isolation per adapter. Require common
+  adverse traces, redacted verdicts, provider-wide conformance and packet
+  evidence beyond [connected FastV1](evidence/transport-iroh-fast.md).
 
 ### Spike completed: sealed invitation post office
 
@@ -367,41 +281,18 @@ production-provider conformance and packet-captured evidence remain later work.
 
 ### P0: device and session key storage
 
-- **Design contract and conformance model implemented:** ADR 0016 and
-  `session-storage` now retain the recommended session-scoped lifecycle,
-  locked-mode capability matrix, stale-generation rejection, and bounded
-  canonical opaque inbox. The deterministic clock and key protector are test
-  providers, not encrypted-storage or user-presence evidence.
-- **Design spike completed:** the
-  [client-state vault proposal](spikes/client-vault-portable-hosting/proposals/client-state-vault.md)
-  recommends OS user-presence adapters and a whole-store fallback. It is not a
-  storage dependency or platform-protector selection.
-- **Local compatibility spike completed:** the isolated
-  [SQLCipher inviter-store spike](../spikes/sqlcipher-inviter-store/README.md)
-  proves raw-key, wrong-key, copied-file, tamper, process-crash, and atomic MLS
-  plus inviter-join behavior on macOS Apple silicon. The integrated laboratory
-  below now supplies the required three-OS CI result; production selection is
-  still blocked on broader faults, a portable key-protection baseline,
-  lifecycle and rollback policy, and durable-client integration.
-- **Durability laboratory selected and implemented:** ADR 0017 and
-  `storage-sqlcipher` exercise the real inviter and joiner MLS storage calls in
-  encrypted owner-local transactions. The required Linux, macOS, and Windows CI
-  matrix now retains build and execution evidence, but this is not a production
-  dependency, packaging, key-protector, or broader platform-compatibility claim.
-- **Platform capability decision recorded:** the
-  [platform key-protector packet](research/PLATFORM_KEY_PROTECTOR.md) records why
-  native stores cannot provide one uniform claim. ADR 0018 withdraws the
-  macOS-first order and requires a portable baseline plus Linux/macOS/Windows
-  CI before native enhanced modes.
-- **Bounded construction selected for conformance only:** ADR 0019 and
-  `key-protector-passphrase` fix exact RustCrypto `argon2` 0.5.3 with only its
-  `zeroize` feature, AWS-LC 1.18.1 AES-256-GCM, one fixed RFC 9106-derived
-  measurement profile, and a closed expected-`SessionId`-bound 102-byte record.
-  ADR 0020 now wires its exact-session protector only to the deterministic
-  vault lifecycle through a bounded one-shot credential/result contract. This
-  is not the selected production baseline and is not wired to SQLCipher.
-  ADR 0036 records the AWS-LC dependency update while retaining the same
-  laboratory record contract and fixture checks.
+The [vault proposal](spikes/client-vault-portable-hosting/proposals/client-state-vault.md)
+explores OS user presence and whole-store fallback. The [SQLCipher spike](../spikes/sqlcipher-inviter-store/README.md)
+tested raw/wrong keys, copies, tampering, crashes and inviter atomicity on
+Apple silicon. ADR 0017 adds three-OS encrypted transactions. The
+[protector review](research/PLATFORM_KEY_PROTECTOR.md) and ADR 0018 require
+a common baseline before native enhancements.
+
+ADRs 0016/0019/0020 model sealed operations, bounded inbox, generation checks
+and one-shot unlock. RC5 pins `argon2` 0.6.0 with zeroize and AWS-LC 1.18.1
+for the 102-byte SessionId-bound wrapper. The original 0.5.3 review cannot
+establish current assurance. No SQLCipher wiring or production selection.
+
 - Measure the fixed Argon2id `m=65,536 KiB`, `t=3`, `p=4` profile's wall-clock
   latency and peak memory on minimum supported Linux, macOS, and Windows
   hardware, including low-memory and concurrent-load behavior. CI conformance
@@ -414,8 +305,8 @@ production-provider conformance and packet-captured evidence remain later work.
   rekey, recovery, and rollback behavior before selecting a production
   portable baseline. The synchronous KDF cannot be preemptively cancelled once
   started.
-- Independently review RustCrypto `argon2` 0.5.3 or retain the explicit unknown;
-  no primary-source independent audit was found. Decide whether the incomplete
+- Independently review the pinned RustCrypto `argon2` or retain the explicit unknown.
+  The original review found no primary-source independent audit. Decide whether the incomplete
   evidence for native AWS-LC AEAD key-schedule cleanup is acceptable.
 - Evaluate Tauri and Rust integration with platform keychains and secure
   hardware.

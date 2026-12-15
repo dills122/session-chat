@@ -12,89 +12,48 @@ Windows, and Linux without letting one native API shape the core vault?
 
 ## Executive conclusion
 
-No uniform operating-system keychain claim is supported. ADR 0018 therefore
-withdraws the macOS-first implementation order. Keep one provider-neutral
-capability contract, select and prove one portable baseline on macOS, Windows,
-and Linux first, and only then add native enhancements behind that boundary.
+No OS keychain guarantee is universal. ADR 0018 withdrew macOS-first
+ordering. Prove one portable baseline behind a common contract before
+adding native enhancements.
 
-Windows DPAPI is a candidate for a weaker user/profile protection mode, not
-fresh user presence. Linux Secret Service behavior is implementation-defined
-at the item, collection, and cross-application unlock boundaries, so it must
-report measured semantics and cannot claim device binding or a fresh prompt by
-default. A generic Rust keyring facade is useful integration prior art but is
-not the security-policy boundary.
+ADR 0019's laboratory used RustCrypto `argon2` 0.5.3 for a 32-byte KEK
+(Argon2id v1.3, `m=65,536 KiB`, `t=3`, `p=4`). AWS-LC 1.16.3 AES-256-GCM
+wrapped one random 32-byte vault/database key with 16-byte random salt
+and 12-byte random nonce. These are review versions. At `4a1934c`,
+`Cargo.lock` pins `argon2` 0.6.0 and `aws-lc-rs` 1.18.1 (see ADR 0036
+for AWS-LC).
 
-ADR 0019 selects the passphrase candidate only for a bounded conformance
-laboratory. Exact RustCrypto `argon2` 0.5.3 derives a 32-byte KEK with Argon2id
-v1.3 and one fixed measurement profile (`m=65,536 KiB`, `t=3`, `p=4`). Exact
-AWS-LC 1.16.3 AES-256-GCM then wraps one random 32-byte vault/database key with
-a 16-byte random salt and 12-byte random nonce. The fixed authenticated record
-is bound to a caller-supplied expected `SessionId`.
-
-This does not select the production portable baseline. ADR 0020 now supplies a
-bounded process-local lifecycle contract for one-shot credential handoff,
-pre-provider cancellation checks, concurrent-work rejection, and stale-result
-discard. Parameter measurement, offline-guessing exposure, desktop credential
-capture, production scheduling/isolation, recovery, rekey and rollback
-behavior, secret-memory limits, atomic database-key handoff, and cross-platform
-UX still need retained evidence. No SQLCipher or product path uses the adapter.
+ADR 0020 added process-local one-shot handoff, pre-provider cancellation
+checks, concurrent-work rejection and stale-result discard. SQLCipher and
+product integration remain outside this evidence.
 
 ## Evidence
 
-- **Documented fact:** Apple says the device-only passcode accessibility class
-  is unavailable without a passcode, is not synchronized through iCloud
-  Keychain, and is not restored to another device. Its `userPresence` access
-  control requires biometry or device passcode.
-  [Apple keychain accessibility](https://developer.apple.com/documentation/security/restricting-keychain-item-accessibility)
-  and [user presence](https://developer.apple.com/documentation/security/secaccesscontrolcreateflags/userpresence).
-- **Documented fact:** Windows `CryptProtectData` normally binds decryption to
-  the same user credentials and computer. Machine scope permits any user on
-  that computer. The API does not itself establish a fresh Windows Hello or
-  biometric prompt.
-  [Microsoft DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata).
-- **Documented fact:** Secret Service may unlock a collection rather than one
-  item, may share another application's unlocked state, and may relock at any
-  time. Clients must handle those races.
-  [Secret Service locking](https://specifications.freedesktop.org/secret-service/latest/unlocking.html).
-- **Documented fact:** the Rust `keyring` project recommends that applications
-  requiring control over concrete stores use `keyring-core` plus explicitly
-  selected store modules instead of the all-in-one facade.
-  [keyring API guidance](https://docs.rs/keyring/latest/keyring/).
-- **Documented fact:** RFC 9106 specifies Argon2id, test vectors, parameter
-  selection, memory wiping guidance, and a 64 MiB memory-constrained profile.
-  These are inputs to measurement, not automatically suitable application
-  parameters.
-  [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106.html).
-- **Documented fact:** RustCrypto `argon2` 0.5.3 implements Argon2id and exposes
-  caller-provided memory through `hash_password_into_with_memory`.
-  [`argon2` 0.5.3](https://docs.rs/crate/argon2/0.5.3) and
-  [upstream source](https://github.com/RustCrypto/password-hashes/tree/master/argon2).
-- **Source observation:** the exact dependency disables default features and
-  enables only `zeroize`. The Session Chat adapter must explicitly own the
-  Argon2 blocks as `Zeroizing<Vec<Block>>`; the convenience allocation path
-  does not establish wiping of the whole allocation.
-- **Unknown:** no primary-source independent audit specifically covering
-  RustCrypto `argon2` 0.5.3 was found. RFC vectors and repository review do not
-  fill that evidence gap.
-- **Documented fact:** AWS-LC 1.16.3 exposes AES-256-GCM and randomized nonce
-  handling. Its published verification inventory covers only named AES-GCM
-  paths and configurations, not the complete Rust wrapper or AAD composition.
-  [AWS-LC AEAD API](https://docs.rs/aws-lc-rs/1.16.3/aws_lc_rs/aead/) and
-  [verification inventory](https://github.com/awslabs/aws-lc-verification).
-- **Source observation:** pinned native AEAD context cleanup does not establish
-  cleansing of every native key-schedule allocation.
-- **Documented fact:** Rust lists hosted-tool Tier 1 targets for 64-bit macOS,
-  Windows MSVC, and GNU Linux. This supports a common Rust-core build gate but
-  does not prove native UI, credential-store, or packaging behavior.
-  [Rust platform support](https://doc.rust-lang.org/rustc/platform-support.html).
-- **Documented fact:** GitHub provides hosted `ubuntu-24.04`, `macos-15`, and
-  `windows-2025` runner labels. These are the pinned first matrix representatives
-  and remain mutable hosted images rather than reproducible-build evidence.
-  [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
-- **Observation:** `session-storage` now reports key-storage, device-binding,
-  user-presence, and backup dimensions independently. A policy requiring
-  `DeviceBound` or `FreshUserPresence` rejects the deterministic protector
-  before unsealing.
+- [Apple keychain accessibility](https://developer.apple.com/documentation/security/restricting-keychain-item-accessibility) and [user presence](https://developer.apple.com/documentation/security/secaccesscontrolcreateflags/userpresence) — Device-only passcode class requires a passcode, excludes
+  iCloud sync and cross-device restore. `userPresence` requires biometrics
+  or device passcode.
+- [Microsoft DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) — `CryptProtectData` normally binds credentials and computer.
+  Machine scope allows any local user. Neither proves fresh presence.
+- [Secret Service locking](https://specifications.freedesktop.org/secret-service/latest/unlocking.html) — Unlock can span collections and apps. Handle arbitrary relock races.
+- [keyring API guidance](https://docs.rs/keyring/latest/keyring/) — For concrete control replace the
+  `keyring` facade with `keyring-core` with explicit stores.
+- [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106.html) — Argon2id vectors, parameter selection, wiping guidance and
+  64 MiB constrained profile inform measurements.
+- [`argon2` 0.5.3](https://docs.rs/crate/argon2/0.5.3) and [upstream source](https://github.com/RustCrypto/password-hashes/tree/master/argon2) — `hash_password_into_with_memory`
+  accepts caller memory. Review observed defaults disabled and only `zeroize`
+  enabled. Own `Zeroizing<Vec<Block>>` explicitly because convenience
+  allocation lacks full wiping evidence. No independent version-specific
+  audit found. Vectors and source review cannot substitute.
+- [AWS-LC AEAD API](https://docs.rs/aws-lc-rs/1.16.3/aws_lc_rs/aead/) and [verification inventory](https://github.com/awslabs/aws-lc-verification) — AES-256-GCM and randomized nonces available. Verification
+  covers named paths/configurations only. Rust wrapper, AAD composition
+  and complete native key-schedule cleansing remain unproved.
+- [Rust platform support](https://doc.rust-lang.org/rustc/platform-support.html) — Hosted-tool Tier 1 includes 64-bit macOS, Windows MSVC and
+  GNU Linux. Core builds cannot prove UI, storage or packaging.
+- [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) — `ubuntu-24.04`, `macos-15` and `windows-2025` represent mutable
+  images without reproducible-build guarantees.
+- Observed `session-storage` dimensions include storage, device binding,
+  presence and backup independently. `DeviceBound` or `FreshUserPresence`
+  rejects the deterministic protector before unsealing.
 
 ## Option comparison
 
@@ -107,31 +66,24 @@ UX still need retained evidence. No SQLCipher or product path uses the adapter.
 
 ## Decision consequences
 
-1. The core admits only reviewed, compiled adapters and validates their factual
-   capabilities before key retrieval.
-2. ADR 0019 fixes one closed 102-byte version-1 record for conformance: an
-   authenticated 54-byte public prefix and 48-byte ciphertext/tag, bound to an
-   out-of-band expected `SessionId`. Unknown versions, suites, profiles,
-   parameters, lengths, and trailing bytes fail before KDF work.
-3. The fixed profile is an RFC 9106 measurement starting point, not a final
-   performance parameter. The same conformance fixtures and measurements must
-   pass on Linux, macOS, and Windows before any baseline implementation claim.
-4. Passphrases, KEKs, caller-owned Argon2 memory, and temporary plaintext use
-   best-effort zeroizing Rust owners, but native key-schedule cleanup, registers,
-   swap, dumps, UI copies, and OS snapshots remain unproved.
-5. The synchronous Argon2 operation has no preemptive cancellation. A lifecycle
-   may reject a late result by generation, but work already started continues
-   until completion and cleanup. The current deterministic `session-storage`
-   test rechecks the deadline after provider return; that is result-discard
-   evidence only, not KDF cancellation or production scheduling evidence.
-6. macOS Keychain remains a later enhanced-mode candidate because official APIs
-   express device-only and fresh-prompt properties.
-7. Windows needs a separate Windows Hello/CNG investigation before offering a
-   fresh-presence mode; DPAPI alone may support only a weaker named mode.
-8. Linux must identify and test the concrete Secret Service implementation and
-   unlock-sharing behavior. Unsupported semantics fail closed.
-9. No platform or portable adapter is selected for production until credential
-   acquisition, atomic SQLCipher key handoff, lifecycle cancellation/result
-   discard, rekey, rollback, recovery, offline-guessing UX, three-OS measurement,
-   screen-lock, biometric-change, backup, entitlement, signing, and headless-CI
-   behavior has retained evidence.
+1. Validate factual capabilities of reviewed compiled adapters before retrieval.
+2. ADR 0019 fixes a closed 102-byte v1 record with 54-byte authenticated
+   public prefix and 48-byte ciphertext/tag bound to out-of-band expected
+   `SessionId`. Reject unknown versions, suites, profiles, parameters,
+   lengths and trailing bytes before KDF work.
+3. Require identical fixtures and measurements on all three OS families
+   before baseline claims. Tune from RFC 9106.
+4. Best-effort zeroizing Rust owners cover phrases, KEKs, Argon2 memory
+   and temporary plaintext. Registers, swap, dumps, UI copies, OS snapshots
+   and native cleanup remain uncertain.
+5. Synchronous Argon2 runs to completion and cleanup. Deterministic
+   `session-storage` deadline recheck after return proves result discard only.
+   Generations cannot preempt KDF work.
+6. Evaluate enhanced macOS device-only prompts later. Investigate Windows
+   Hello/CNG separately and label DPAPI weaker. Test specific Linux unlock
+   sharing without assuming device binding or prompting. Fail closed on
+   unsupported semantics.
+7. Before production require evidence on credential capture, atomic SQLCipher
+   handoff, cancellation/discard, scheduling and isolation, rekey, rollback,
+   recovery, offline guessing, three-OS UX and resources, secret memory,
+   screen lock, biometric changes, backup, entitlements, signing and headless CI.

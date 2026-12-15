@@ -155,28 +155,26 @@ build context, rather than a second executable digest or build attestation.
 
 ## Independent review and historical limitation
 
-The initial fresh-context Checkpoint A/B review found no actionable durable
-access-control defect in A, and four P2 defects in B: poll provenance, opaque
-owner/lease identity, acknowledgement ID scope and cumulative receive retention.
-This closeout corrects those defects and retains the executable negative cases.
-Review instance 2 assessed commit `3b80d5d2b9e89b4cb1659d58ae4cb6479bebf208`
-and supported all four Checkpoint B corrections. It found one P2 in the Welcome
-expiry oracle: recovery could use an old lease expiry before the workload's
-observed clock. The correction keeps recovery time at or after that clock,
-avoids an expired live-lease probe, and asserts the complete final mutable tuple.
-The retained `expired_recovery_rejects_delivery_attempts_and_clock_rewind` test
-rejects delivery, attempt/generation changes and retained lease fields for expired
-work. Review instance 3 returned Ready with no actionable findings at
-`9c9e24d785015147849fecddca5e6fa96e6becb2`; the
-[retained review record](phase1-closeout-review.md) records all dispositions and
-remaining execution limits. The user explicitly authorized review instance 4
-after the original three-instance limit. It assessed the later completion state
-at `9e959033f236b0e8d19e01911d70188d278b376b` and found the wrong-verifier
-process-boundary gap and stale portable-evidence wording. Both findings are
-accepted and corrected in PR #306; the exact merged correction revision passed
-the full portable gate and CodeQL. The authorized four-review limit is exhausted,
-so the corrections were not submitted to a fifth independent review. Checkpoints
-A and B remain reconciled.
+The [retained review record](phase1-closeout-review.md) covers the four
+authorized reviews and every disposition. Checkpoint A had no actionable
+durable access-control finding. Review 2 confirmed the four Checkpoint B
+corrections and caught Welcome expiry rewind. Recovery must stay at or after
+the observed clock without probing an expired live lease.
+`expired_recovery_rejects_delivery_attempts_and_clock_rewind` rejects
+delivery, attempt/generation changes and retained lease fields on expired
+work. Review 3 returned Ready. The user authorized review 4 beyond the
+initial three. It found wrong-verifier coverage and stale wording. PR #306
+resolved both and passed portable CI and CodeQL without a fifth review.
+Checkpoints A and B remain reconciled.
+
+Historical promotion and redaction fields describe the 2026-09-05 run.
+[ADR 0028](../adr/0028-authenticate-l2-evidence-and-own-test-artifacts.md)
+retired unsigned promotion.
+[ADR 0030](../adr/0030-demote-l2-redaction-until-capture-is-owned.md)
+limits scans to known surfaces.
+[ADR 0034](../adr/0034-bind-evidence-to-in-process-git-and-build-compiler.md)
+requires candidate v4. Historical results establish neither complete capture
+nor hosted attestation.
 
 P1-1 has a closed transition/fixture matrix and current negative tests. The
 original combined implementation did not retain independently replayable
@@ -189,6 +187,6 @@ the closeout review establish the retained laboratory verification.
 
 `E2E-RESTORE-001`, product Fast/offline delivery, Private egress/packet captures,
 external identity, desktop/platform-vault integration, operated abuse controls,
-physical durability, secure deletion and release/update provenance remain later
-roadmap gates. PR #302's Iroh frame link and public N0 smoke do not fill them.
-The reusable Iroh Fast adapter remains after P1-10.
+physical durability, secure deletion and release/update provenance remained deferred
+at closeout. PR #302's Iroh frame link and public N0 smoke do not fill them.
+[Reusable Fast work](transport-iroh-fast.md) followed P1-10.

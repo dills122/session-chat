@@ -1,247 +1,146 @@
 # SQLCipher durable Welcome-outbox fault decision packet
 
-Status: bounded implementation input; no durable-outbox or power-loss claim
+Status: historical implementation input. The proposed v2 schema and commands
+below describe the review snapshot. See `crates/storage-sqlcipher/README.md`
+for later schema revisions. This packet establishes no durability claim.
 
 Date: 2026-08-25
 
 ## Decision summary
 
-Evolve `storage-sqlcipher` from schema version 1 to version 2 before implementing
-`WelcomeOutboxPort`. Version 2 should give the Welcome a single authoritative
-outbox row, retain the exact encrypted envelope and deposit endpoint, and add a
-durable store identifier, per-row delivery-attempt count, per-row monotonic
-lease generation, lease expiry, configured attempt ceiling, and explicit
-pending, leased, delivered, and attempts-exhausted states.
+Migrate `storage-sqlcipher` before implementing `WelcomeOutboxPort`. Schema v1
+cannot preserve lease semantics across reopen. Give each Welcome one
+authoritative v2 outbox row. Use `BEGIN EXCLUSIVE` for migration and
+`BEGIN IMMEDIATE` per lease or result. Retain ADR 0017's `journal_mode=DELETE` and
+`synchronous=FULL` until sidecar, backup, performance and fault evidence
+supports another decision.
 
-Use one `BEGIN IMMEDIATE` transaction for each lease acquisition or result
-transition. Use one `BEGIN EXCLUSIVE` transaction for the v1-to-v2 schema
-migration. Preserve the current rollback-journal `DELETE` mode and
-`synchronous=FULL` baseline for this increment. A move to WAL or
-`synchronous=EXTRA` changes the retained storage contract and should be a later
-explicit decision supported by its own sidecar, backup, performance, and fault
-evidence.
-
-The implementation gate should contain three complementary kinds of evidence:
-
-1. deterministic state-transition faults in ordinary Rust tests;
-2. a cross-platform child-process harness that kills a disposable writer only
-   after an explicit boundary handshake; and
-3. a test-only SQLite VFS shim that injects `SQLITE_FULL` and extended
-   `SQLITE_IOERR_*` results at named file operations.
-
-A privileged device-mapper lab is useful additional Linux evidence. It is not
-a substitute for the portable suite and must never target a user database or a
-developer's normal filesystem.
-
-The strongest honest result from this spine is: after an application-process
-kill or injected SQLite-visible storage error, reopen exposes either the old
-complete owner state or the new complete owner state, and coordinator recovery
-does not repeat MLS membership mutation. It cannot establish resistance to a
-lying drive, real power loss, filesystem firmware defects, stale but valid
-database restoration, secure deletion, production packaging, or broad
-hardware compatibility.
+Test deterministic Rust transitions, child kills at explicit boundaries and
+SQLite-visible failures (`SQLITE_FULL`, `SQLITE_IOERR_*`). The target after reopen is complete old or new owner
+state without repeating MLS membership mutation. Privileged Linux tests
+supplement the portable suite. Never target user data or normal filesystems.
 
 ## Scope and evidence labels
 
-This packet owns research and repository inspection only. It does not change a
-schema, production code, tests, manifests, plans, ADRs, or CI.
-
-The following labels are used deliberately:
-
-- **Sourced fact** is supported by an upstream primary source.
-- **Repository observation** describes `origin/master` at
-  `ca330027703c175775d1300e8758a84db4adff47`.
-- **Recommendation** is a concrete implementation input derived from those
-  facts and observations.
-- **Unresolved risk** is not converted into a security or durability claim.
+Research only. Observations describe `origin/master` at
+`ca330027703c175775d1300e8758a84db4adff47`. Primary-source findings support
+the recommendations below. Unresolved risks limit any durability claim.
 
 ## Repository observations
 
-- `storage-sqlcipher` pins `rusqlite` 0.40.1 and bundled SQLCipher 4.14.0 with
-  vendored OpenSSL. The bundled source identifies SQLite 3.51.3.
-- `SqlCipherStorage` owns one `Connection` behind a mutex, opens it with
-  `SQLITE_OPEN_READ_WRITE | SQLITE_OPEN_NO_MUTEX`, and adds `CREATE` only for a
-  new database.
-- Every open sets rollback-journal `DELETE`, `synchronous=FULL`,
-  `temp_store=MEMORY`, `secure_delete=ON`, `trusted_schema=OFF`, and
-  `foreign_keys=ON`, but does not read back every requested value.
-- Schema v1 stores exactly one integer in `storage_metadata`, but the table has
-  no singleton key and can physically contain multiple rows. Open reads one
-  unspecified row and requires value 1.
-- Schema v1 keeps Welcome bytes, endpoint bytes, expiry, and
-  `outbox_state` in `inviter_joins`; the only permitted outbox state is 1.
-- The real MLS inviter write, invitation consumption, approval/replay values,
-  and pending Welcome are already committed in one `BEGIN IMMEDIATE`
-  transaction. Deterministic tests cover a known pre-commit rollback and an
-  artificial result lost after a successful commit.
-- The current adapter has no migration path, no durable lease/result methods,
-  no process-kill harness, no storage-I/O fault harness, and no stale-snapshot
-  detection.
-- The in-memory owner model now has pending, leased, delivered, and
-  attempts-exhausted states. Leasing increments attempts, issues a scoped
-  monotonic identity, permits an expired lease to be replaced, and rejects
-  stale or foreign results. `WelcomeOutboxPort` consumes an opaque lease and
-  keeps the coordinator free of a second ledger.
-- Current CI already runs the complete Rust workspace on `ubuntu-24.04` x64,
-  `macos-15` arm64, and `windows-2025` x64 with Rust 1.97.1.
-
-These observations mean a thin trait implementation over schema v1 would be
-misleading. It could not preserve the already accepted owner semantics across
-reopen.
+- `storage-sqlcipher` pins `rusqlite` 0.40.1, bundled SQLCipher 4.14.0
+  (SQLite 3.51.3) and vendored OpenSSL. `SqlCipherStorage` wraps one
+  `Connection` in a mutex. It uses `SQLITE_OPEN_READ_WRITE | SQLITE_OPEN_NO_MUTEX`,
+  adding `CREATE` only for new databases.
+- Opens request `DELETE`, `synchronous=FULL`, `temp_store=MEMORY`,
+  `secure_delete=ON`, `trusted_schema=OFF` and `foreign_keys=ON` without
+  complete readback.
+- v1 expects one integer (1) in `storage_metadata` but lacks a singleton
+  key and reads an unspecified row. `inviter_joins` holds Welcome and
+  endpoint bytes, expiry and `outbox_state` (only 1).
+- One immediate transaction commits real inviter MLS, invitation consumption,
+  approval/replay values and pending Welcome. Tests simulate pre-commit
+  rollback and lost successful commit results. Migration, durable leasing
+  and reporting, kill/I/O harnesses and stale-snapshot detection are absent.
+- The in-memory owner implements all four states below. Leasing increments
+  attempts, issues scoped monotonic identities and allows expired replacement.
+  `WelcomeOutboxPort` consumes opaque leases, rejecting stale or foreign
+  results without a coordinator ledger.
+- CI tests the Rust workspace on `ubuntu-24.04` x64, `macos-15` arm64 and
+  `windows-2025` x64 with Rust 1.97.1.
 
 ## Primary-source findings
 
 ### Transactions and ambiguous outcomes
 
-**Sourced fact.** SQLite permits one writer at a time. `BEGIN IMMEDIATE` starts
-the write transaction immediately and may return `SQLITE_BUSY`; in rollback
-journal mode, `BEGIN EXCLUSIVE` additionally blocks other readers. A reader
-that keeps a read transaction open continues to see its historical snapshot
-until that transaction ends. [SQLite transaction documentation](https://www.sqlite.org/lang_transaction.html)
+SQLite permits one writer. Immediate acquisition may return `SQLITE_BUSY`.
+Exclusive acquisition also blocks readers in rollback mode. Read transactions
+retain historical snapshots until completion. [SQLite transaction documentation](https://www.sqlite.org/lang_transaction.html)
 
-**Sourced fact.** `SQLITE_FULL`, `SQLITE_IOERR`, interruption, and out-of-memory
-errors may roll back the current statement or the complete transaction,
-depending on where they occur. SQLite tells C callers to inspect autocommit or
-transaction state and says an explicit rollback is a safe way to normalize the
-post-error state. [SQLite transaction error behavior](https://www.sqlite.org/lang_transaction.html#response_to_errors_within_a_transaction),
-[autocommit state](https://www.sqlite.org/c3ref/get_autocommit.html), and
-[transaction state](https://www.sqlite.org/c3ref/txn_state.html)
+`SQLITE_FULL`, `SQLITE_IOERR`, interruption or allocation failure may undo
+a statement or transaction. Inspect connection state for diagnostics and
+explicitly roll back to normalize errors. See [SQLite transaction error behavior](https://www.sqlite.org/lang_transaction.html#response_to_errors_within_a_transaction),
+[autocommit state](https://www.sqlite.org/c3ref/get_autocommit.html) and [transaction state](https://www.sqlite.org/c3ref/txn_state.html).
+`TransactionBehavior::Immediate` and `Exclusive` select corresponding `BEGIN`
+forms. Rust transactions default to rollback on drop, `commit()` consumes
+ownership and extended SQLite codes are available. [`rusqlite` 0.40.1 transaction source](https://github.com/rusqlite/rusqlite/blob/v0.40.1/src/transaction.rs)
 
-**Sourced fact.** `rusqlite` 0.40.1 maps `TransactionBehavior::Immediate` and
-`Exclusive` to the corresponding `BEGIN` forms. Its transaction owner rolls
-back on drop by default, while `commit()` is an explicit consuming operation.
-It also exposes the underlying SQLite extended error code.
-[`rusqlite` 0.40.1 transaction source](https://github.com/rusqlite/rusqlite/blob/v0.40.1/src/transaction.rs)
-
-**Recommendation.** Treat every failure after COMMIT has been invoked as an
-ambiguous result at the Session Chat boundary, even if the immediate SQLite
-connection can report its current transaction state. Close the connection
-without making a different state transition, reopen with the same key, run the
-integrity gates, and recover by the exact transaction or lease identity. An
-in-process status check is useful diagnostic evidence, not a substitute for
-reopen recovery after a process could have died.
+**Recommendation.** Treat every failure after invoking COMMIT as ambiguous.
+Make no alternative transition. Close, reopen with the same key, run integrity
+gates and recover by exact transaction or lease identity.
 
 ### Rollback journal, WAL, and filesystem assumptions
 
-**Sourced fact.** In rollback-journal mode with full synchronization, SQLite
-flushes the rollback journal, writes and flushes database pages, and uses the
-journal's existence as the apparent commit boundary. On reopen, a hot journal
-is played back before normal access. The guarantee depends on correct VFS,
-filesystem, and device behavior; SQLite explicitly documents incomplete flush,
-partial delete, and garbage-write failure modes.
+FULL flushes the rollback journal before writing and flushing database pages.
+Journal presence determines apparent commit. Reopen replays hot journals.
+Incomplete flush, partial delete or garbage writes can violate assumptions.
 [SQLite atomic commit](https://www.sqlite.org/atomiccommit.html)
 
-**Sourced fact.** `synchronous=EXTRA` adds a directory sync after unlinking the
-rollback journal in `DELETE` mode. SQLite says this can prevent a just-committed
-transaction from being rolled back after closely following power loss on some
-filesystems; without it, SQLite says the database should not become corrupt.
-[SQLite synchronous pragma](https://www.sqlite.org/pragma.html#pragma_synchronous)
+In DELETE mode, `synchronous=EXTRA` syncs the directory after journal unlink.
+Some filesystems otherwise risk losing a recent commit after power loss,
+though SQLite expects no corruption. [SQLite synchronous pragma](https://www.sqlite.org/pragma.html#pragma_synchronous)
 
-**Recommendation.** Retain ADR 0017's `FULL` setting for this bounded process-
-restart spine and state that it does not prove real power-loss durability. Do
-not silently switch to `EXTRA`; measure it and revise the storage decision if a
-future claim requires the stronger directory-sync behavior.
+WAL appends commit records before checkpointing to the main file. Long
+reads can prevent checkpoint completion. Omitting the persistent WAL during
+copy or move risks lost commits or corruption. [SQLite WAL documentation](https://www.sqlite.org/wal.html)
 
-**Sourced fact.** In WAL mode, a commit record is appended to the WAL and later
-checkpointed to the main database. The WAL is persistent database state; moving
-or copying the main file without its WAL can lose committed transactions or
-corrupt the database. Long-lived readers can also prevent a checkpoint from
-finishing. [SQLite WAL documentation](https://www.sqlite.org/wal.html)
+With required temporary-store settings, SQLCipher encrypts database, journal
+and WAL pages with the database key. `cipher_integrity_check` reports one row
+per invalid page HMAC or size error. [SQLCipher design](https://www.zetetic.net/sqlcipher/design/) and [SQLCipher API](https://www.zetetic.net/sqlcipher/sqlcipher-api/#pragma-cipher-integrity-check)
 
-**Sourced fact.** SQLCipher documents that database, rollback-journal, and WAL
-page data are encrypted with the database key when its documented temporary-
-store requirements are satisfied. `cipher_integrity_check` verifies page HMACs
-and reports one row per invalid page or size error.
-[SQLCipher design](https://www.zetetic.net/sqlcipher/design/) and
-[SQLCipher API](https://www.zetetic.net/sqlcipher/sqlcipher-api/#pragma-cipher-integrity-check)
-
-**Recommendation.** Keep `DELETE` as the only accepted runtime mode in this
-increment and verify that the returned mode is exactly `delete`. Add a separate
-WAL laboratory fixture solely to prove that the harness preserves `-wal` and
-`-shm` as a unit and detects a missing sidecar. Do not use WAL results to claim
-the product path is WAL-safe.
+**Recommendation.** Require exact `delete` and `FULL` readback. Measure `EXTRA`
+before revising ADR 0017. Test `-wal` and `-shm` preservation and missing
+sidecar detection only in a separate WAL fixture.
 
 ### Application-schema migration
 
-**Sourced fact.** SQLite reserves `PRAGMA user_version` for application use but
-does not interpret it. SQLite's safe general table-rebuild procedure creates a
-new table, copies data, drops the old table, renames the new table, performs a
-foreign-key check, and commits the surrounding transaction. It warns against
-editing `sqlite_schema` directly unless the exact specialized procedure is
-followed. [SQLite pragma documentation](https://www.sqlite.org/pragma.html#pragma_user_version)
-and [ALTER TABLE procedure](https://www.sqlite.org/lang_altertable.html#making_other_kinds_of_table_schema_changes)
+SQLite leaves `PRAGMA user_version` to applications. Rebuild tables inside
+a transaction by creating, copying, dropping, renaming and checking foreign
+keys. Direct `sqlite_schema` edits require specialized procedures.
+[SQLite pragma documentation](https://www.sqlite.org/pragma.html#pragma_user_version) and [ALTER TABLE procedure](https://www.sqlite.org/lang_altertable.html#making_other_kinds_of_table_schema_changes)
 
-**Sourced fact.** `PRAGMA integrity_check` does not report foreign-key errors;
-`PRAGMA foreign_key_check` is separate. Unknown pragmas are silently ignored,
-so setting a pragma without reading back its result is not enough evidence.
-[SQLite pragma documentation](https://www.sqlite.org/pragma.html)
+Read back settings because SQLite silently ignores unknown pragmas.
+`PRAGMA integrity_check` excludes `PRAGMA foreign_key_check`. [SQLite pragma documentation](https://www.sqlite.org/pragma.html)
 
-**Sourced fact.** SQLCipher's `cipher_migrate` migrates databases created with
-older SQLCipher major-version defaults. It is not an application table-schema
-migrator, and custom cipher settings require a different export procedure.
-[SQLCipher migration API](https://www.zetetic.net/sqlcipher/sqlcipher-api/#pragma-cipher-migrate)
-
-**Recommendation.** Do not call `cipher_migrate` for schema v1 to v2. The
-pinned SQLCipher format is unchanged; this is a Session Chat schema migration.
+**Recommendation.** Keep the pinned cipher format. Skip `cipher_migrate`,
+which upgrades old SQLCipher major defaults. Custom settings require separate
+export. [SQLCipher migration API](https://www.zetetic.net/sqlcipher/sqlcipher-api/#pragma-cipher-migrate)
 
 ### Fault injection and process termination
 
-**Sourced fact.** SQLite's VFS interface owns file operations including read,
-write, truncate, sync, locking, shared-memory, and device-characteristic
-reporting. SQLite documents test VFS shims that impose quotas and return
-`SQLITE_FULL`, check journal/sync ordering, and simulate filesystem faults.
-SQLite's own I/O tests advance a deterministic fail point, run both one-shot
-and persistent failures, disable the fault, then run integrity checks. Its
-crash tests use another VFS and a separate process.
-[SQLite VFS](https://www.sqlite.org/vfs.html),
-[VFS I/O methods](https://www.sqlite.org/c3ref/io_methods.html), and
-[SQLite testing](https://www.sqlite.org/testing.html#io_error_testing)
+SQLite tests use VFS shims for quotas, journal/sync ordering and faults.
+They sweep deterministic one-shot and persistent failures before disabling
+faults and checking integrity. Crash tests use another VFS and process.
+The VFS also controls locking, shared memory and device characteristics.
+[SQLite VFS](https://www.sqlite.org/vfs.html), [VFS I/O methods](https://www.sqlite.org/c3ref/io_methods.html) and [SQLite testing](https://www.sqlite.org/testing.html#io_error_testing)
 
-**Sourced fact.** SQLite distinguishes `SQLITE_FULL` from `SQLITE_IOERR` and
-publishes extended I/O codes for read, write, sync, truncate, delete, directory
-sync, locking, and other operations. A full disk normally returns
-`SQLITE_FULL`; it may refer to a temporary filesystem rather than the main
-database filesystem. [SQLite result codes](https://www.sqlite.org/rescode.html)
+Disk full (`SQLITE_FULL`) can involve temporary storage. `SQLITE_IOERR`
+has extended codes covering reads, writes, syncs (including directory),
+truncations, deletions and locks. [SQLite result codes](https://www.sqlite.org/rescode.html)
 
-**Sourced fact.** Rust's `Child::kill()` forces a child to exit and is
-equivalent to `SIGKILL` on Unix. On Windows, `TerminateProcess` stops all
-threads, requests cancellation of pending I/O, and is asynchronous until the
-caller waits for termination.
-[Rust `Child::kill`](https://doc.rust-lang.org/std/process/struct.Child.html#method.kill)
-and [Windows `TerminateProcess`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess)
+[Rust `Child::kill`](https://doc.rust-lang.org/std/process/struct.Child.html#method.kill) forces exit (Unix `SIGKILL`).
+[Windows `TerminateProcess`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess) stops threads and requests I/O cancellation asynchronously.
 
-**Recommendation.** Use a parent/child handshake rather than sleeps: the child
-reports a named boundary over inherited IPC, the parent acknowledges it, kills
-the child, waits for termination, then opens the same disposable database in a
-fresh verifier process. This is deterministic at Session Chat boundaries. A
-VFS fault at `xWrite`, `xSync`, `xTruncate`, or `xDelete` covers engine-internal
-write boundaries that an application hook cannot name.
+**Recommendation.** The child reports a named boundary via inherited IPC.
+The parent acknowledges, calls `Child::kill()`, waits for termination and starts a fresh
+verifier on the same disposable database. Inject VFS faults at internal
+`xWrite`, `xSync`, `xTruncate` and `xDelete` boundaries too.
 
-**Sourced fact.** Linux `dm-flakey` is specifically intended to simulate an
-unreliable block device and can fail reads, fail writes, silently drop writes,
-or corrupt selected I/O during configured intervals.
-[Linux kernel `dm-flakey` documentation](https://docs.kernel.org/admin-guide/device-mapper/dm-flakey.html)
-
-**Recommendation.** Use only `error_reads` and `error_writes` in the first
-privileged lab. Defer `drop_writes` and corruption until the harness has a
-reviewed expected-state oracle; silent loss deliberately violates the VFS
-assumptions and must not be mislabeled as ordinary SQLite-visible I/O failure.
+Linux can fail reads/writes, silently drop writes or corrupt selected I/O
+during configured intervals. [Linux kernel `dm-flakey` documentation](https://docs.kernel.org/admin-guide/device-mapper/dm-flakey.html)
+Defer `drop_writes` and corruption pending reviewed expected outcomes.
+Silent loss violates ordinary SQLite-visible failure assumptions.
 
 ### Three-OS evidence and reproducibility
 
-**Sourced fact.** GitHub publishes Ubuntu, macOS, and Windows hosted runner
-images, but updates GA images weekly and tells users to recover the exact image
-version and software versions from the job setup log. Fixed OS labels avoid a
-`-latest` major-OS migration but do not freeze the hosted image contents.
-[GitHub runner-images](https://github.com/actions/runner-images)
+Fixed OS labels avoid `-latest` major migrations but hosted GA images
+change weekly. [GitHub runner-images](https://github.com/actions/runner-images)
 
-**Recommendation.** Continue the repository's explicit
-`ubuntu-24.04`/`macos-15`/`windows-2025` matrix, and put the runner image
-version, OS/kernel version, architecture, Rust verbose version, Cargo.lock
-digest, SQLCipher/SQLite/provider versions, journal/synchronous readback, test
-binary hash, scenario ID, fault point, seed, and database-artifact hashes in
-the bounded evidence manifest. This establishes repeatable inputs and traceable
-hosted runs, not bit-for-bit runner or binary reproducibility.
+**Recommendation.** Keep the matrix above. Record setup-log image and
+software versions, OS/kernel, architecture, verbose Rust version, Cargo.lock
+digest, SQLCipher/SQLite/provider versions, journal/synchronous readback,
+binary hash, scenario ID, fault point, seed and database-artifact hashes
+in a bounded manifest.
 
 ## Exact schema-v2 recommendation
 
@@ -300,47 +199,33 @@ CREATE TABLE welcome_outbox_v2 (
 ) STRICT;
 ```
 
-The implementation may choose different temporary table names, but should not
-weaken these relationships. `maximum_delivery_attempts` belongs in the row so a
-configuration change after restart cannot reinterpret already committed work.
-The initial inviter transaction must insert state 1, attempts 0, generation 0,
-NULL lease expiry, and the bounded attempt ceiling in the same transaction as
-MLS state and invitation consumption.
+Temporary names may vary. Preserve relationships. Commit state 1,
+attempts/generation 0, NULL lease expiry and bounded `maximum_delivery_attempts`
+atomically with MLS and invitation consumption. Storing the ceiling prevents
+configuration changes from reinterpreting committed work.
 
-The opaque lease should contain, without diagnostics or serialization:
-
-- a process-local `Arc` scope shared only by clones of one open store;
-- the 16-byte durable store instance identifier;
-- the 16-byte inviter transaction identifier; and
-- the exact nonzero lease generation returned by the acquisition transaction.
-
-The process scope rejects a token retained across close/reopen in the same
-process. The durable store identifier rejects a token from a different
-database. The transaction ID and generation reject ABA after re-lease. A copied
-stale database also copies its store identifier, so this construction does not
-provide rollback detection.
+Keep leases opaque, unserialized and absent from diagnostics. Bind each to
+a process-local `Arc` shared only among clones of this open store (rejects
+reopen), 16-byte store ID (rejects foreign stores), 16-byte transaction ID
+and exact nonzero acquisition generation (reject ABA after re-lease).
+A stale copy retains the store ID.
 
 ## Exact v1-to-v2 migration transaction
 
 ### Entry classification
 
-After keying and proving a nonempty `cipher_version`, classify before mutation:
+Key the database and require nonempty `cipher_version`. Before mutation,
+require exactly one metadata row, complete matching schema and one of these
+`(user_version, metadata_version)` pairs.
 
-- accept v1 only when `PRAGMA user_version` is 0, exactly one metadata row says
-  1, and the complete structural v1 fingerprint matches;
-- accept v2 only when `PRAGMA user_version` is 2, exactly one singleton row says
-  2 with a valid nonzero 16-byte store identifier, and the complete structural
-  v2 fingerprint matches;
-- reject all future versions, duplicate/missing metadata rows, version pairs
-  other than `(0, 1)` and `(2, 2)`, and any schema/version mismatch;
-- never infer a version from “most of the expected columns” and never repair a
-  partial migration in place.
+- `(0,1)` permits v1 migration.
+- `(2,2)` permits v2 with a valid nonzero 16-byte singleton store ID.
 
-The structural fingerprint should enumerate `sqlite_schema`, `table_xinfo`,
-`foreign_key_list`, and `index_list` for every owned table. It should validate
-closed table/index names and exact column order, affinity, nullability, primary
-keys, foreign keys, and critical CHECK constraints. A hash of raw SQL text may
-be retained as fixture evidence, but should not be the only runtime check.
+Reject all other cases including future versions. Never repair partial
+migrations. Check `sqlite_schema`, `table_xinfo`, `foreign_key_list` and
+`index_list` for every owned table. Verify closed table/index names, exact
+column order, affinity, nullability, primary and foreign keys and critical
+CHECK constraints. Raw SQL hashes alone suffice only as fixture evidence.
 
 ### Transaction body
 
@@ -365,7 +250,7 @@ hides which assertion failed:
    `inviter_joins_v2`, `welcome_outbox_v2`, and `storage_metadata_v2` to their
    final names. Recreate only the reviewed v2 indices.
 9. Run `PRAGMA foreign_key_check` and reject any returned row.
-10. Set `PRAGMA user_version = 2`, read it back as 2, and re-run the complete
+10. Set `PRAGMA user_version=2`, read it back as 2, and re-run the complete
     v2 structural and relational assertions inside the transaction.
 11. Commit exactly once.
 
@@ -382,90 +267,60 @@ write a marker outside the database and do not “finish” a mixed schema.
 
 ## Compatibility-fixture strategy
 
-Retain all fixtures under an obviously non-production test key and generated
-identity set. No fixture may contain a real invitation, MLS state, capability,
-or user database.
+Use obvious test keys and generated identities. Exclude real invitations,
+MLS state, capabilities and user data.
 
-1. **Immutable encrypted v1 binary.** Retain one closed SQLCipher v1 database,
-   its public test key in test code, SHA-256 digest, creator command, SQLCipher
-   4.14.0/SQLite 3.51.3 settings, and a secret-free manifest of expected rows.
-   This detects accidental loss of actual on-disk compatibility.
-2. **Fresh v1 builder.** Build the exact v1 DDL at test time and populate empty,
-   one-row, maximum-size, and multi-row bounded cases. This makes boundary
-   failures understandable without hand-editing ciphertext.
-3. **Canonical v2 builder.** Create a fresh v2 database and compare its
-   structural manifest and behavior to migrated v1 fixtures.
-4. **Negative version fixtures.** Construct disposable keyed databases for
-   missing/duplicate metadata, future version, v1 schema with version 2, v2
-   schema with version 1, incomplete v2 tables, illegal state tuples, orphaned
-   outbox rows, and out-of-range lengths. Each must fail before application
-   mutation.
-5. **Migration fault fixtures.** Kill or fault a child at every numbered
-   migration boundary. Reopen must classify as exact v1 or exact v2 only. Keep
-   no pre-mutated fixture between test cases; copy the immutable fixture into a
-   unique disposable directory first.
-6. **Forward-open fixture.** Version 3 must fail with an explicit unsupported-
-   version category, never a wrong-key or generic “new database” path.
-
-Do not generate the only v1 fixture using the new migration code. Do not mutate
-checked-in encrypted bytes to simulate partial schemas; construct malformed
-databases with known test DDL so failures are intentional and reviewable.
+1. Preserve an immutable closed encrypted v1 database independent of migration
+   code. Include public test key in code, SHA-256, creator command, SQLCipher
+   4.14.0/SQLite 3.51.3 settings and secret-free expected rows.
+2. Build exact v1 DDL for empty, single-row, maximum-size and bounded
+   multi-row cases.
+3. Compare fresh canonical v2 structure and behavior against migrated fixtures.
+4. Use known keyed DDL instead of editing ciphertext. Reject missing/duplicate
+   metadata, future versions, swapped v1/v2 labels, incomplete v2 tables,
+   illegal state tuples, orphans and invalid lengths before application mutation.
+5. Copy the immutable fixture to a unique disposable directory per case.
+   Kill or fault at each numbered step. Require exact v1 or v2 on reopen.
+6. Version 3 must report unsupported version, never wrong key or new database.
 
 ## Durable lease and result semantics
 
+Each operation uses one `BEGIN IMMEDIATE` transaction. Reports check process
+scope then durable store ID. Mutate only the exact leased transaction and
+generation with unexpired lease and outbox. Require one changed row per
+transition. Preserve membership, reservation, replay, approval, payload,
+endpoint and outbox expiry. Reports preserve attempts and generation too.
+
 ### Lease acquisition
 
-In one `BEGIN IMMEDIATE` transaction:
-
-1. terminalize an expired last-attempt lease as attempts exhausted;
-2. select at most one eligible row in deterministic transaction-ID order;
-3. require `outbox_expires_at > now + lease_seconds`, attempts below the stored
-   ceiling, and either pending state or a lease whose expiry is at or before
-   `now`;
-4. compare-and-set that exact row to leased, increment attempts and generation
-   exactly once, set the exact lease expiry, and return the exact stored bytes;
-5. require exactly one changed row, commit, and only then construct
-   `LeasedWelcome`.
-
-No row is eligible when its outbox has expired, its live lease has not expired,
-it is delivered, or it is exhausted. A storage error must not cause the caller
-to receive bytes without a committed lease.
+Terminalize expired final-attempt leases as exhausted. Select at most one
+pending or expired (`expiry <= now`) lease candidate in transaction-ID order.
+Require attempts below stored ceiling and `outbox_expires_at > now + lease_seconds`.
+Compare-and-set the exact row to leased, increment attempts and generation once,
+set exact lease expiry and retrieve stored bytes. Commit before constructing
+`LeasedWelcome`. Never release work on storage error.
 
 ### Accepted result
 
-In one `BEGIN IMMEDIATE` transaction, first compare the process scope and then
-the durable store identifier. Update only the exact transaction in leased state
-with the exact generation while both the lease and outbox remain unexpired.
-Set delivered and clear lease expiry. An already-delivered row with the same
-generation is idempotent success; every other state/generation is a conflict.
-Membership, reservation, replay, approval, envelope, endpoint, expiry, attempts,
-and generation remain unchanged.
-
-If COMMIT is ambiguous, the store should immediately recover internally when
-possible. Delivered with the same generation is success; the exact lease still
-present is an unknown result that may later expire; any other generation is a
-conflict. The public owner-port error can remain coarse. Safety does not require
-the coordinator to own a recovery ledger.
+Mark delivered and clear lease expiry. Same-generation delivered is idempotent
+success. Other mismatches conflict. Recover ambiguous COMMIT internally by
+reopening immediately when possible. Matching delivery succeeds, unchanged
+lease remains unknown until resolution or expiry, other generations conflict.
+Coarse errors suffice without coordinator recovery state.
 
 ### Failed result
 
-In one `BEGIN IMMEDIATE` transaction, change only the exact live generation.
-Return it to pending with NULL lease expiry when attempts remain; otherwise set
-attempts exhausted with NULL lease expiry. A result from an older generation,
-another store, a delivered row, or a row already re-leased is rejected.
-
-If this COMMIT is ambiguous, reopen may show pending/exhausted or the old lease.
-Both are safe: only the owner store decides later eligibility, and membership
-never changes. Exact state is recovered rather than guessed.
+Clear lease expiry to NULL and set pending if attempts remain, otherwise
+exhausted. Reject stale, foreign, delivered and re-leased results. After
+ambiguous COMMIT, recover pending/exhausted or the old lease by reopening.
+Only the store determines later eligibility.
 
 ### Adapter acceptance ambiguity
 
-Adapter acceptance and local delivered-state commit cannot be one atomic
-transaction. If the process dies after remote acceptance but before the local
-result commits, the row remains leased. After expiry it is retried with the
-byte-identical envelope and endpoint. The LocalV1 adapter's exact-envelope
-idempotency must collapse that retry. This is duplicate-tolerant acceptance,
-not exactly-once network delivery, recipient receipt, or recipient processing.
+Remote acceptance and local commit cannot be atomic. A crash between them
+leaves a lease. After expiry retry byte-identical envelope and endpoint.
+LocalV1 must deduplicate exact envelopes. Acceptance implies neither
+exactly-once delivery nor recipient receipt or processing.
 
 ## Write-boundary fault matrix
 
@@ -511,48 +366,32 @@ expiry. “Integrity check passed” alone does not prove Session Chat atomicity
 
 ### Portable required suite
 
-- Put faulting native/VFS support in a test-only support crate or reviewed C
-  shim. `storage-sqlcipher` forbids unsafe Rust; do not weaken that production
-  boundary to register a VFS.
-- Select the named VFS through `rusqlite`'s existing
-  `open_with_flags_and_vfs` path. Never register it as the process default for
-  unrelated tests.
-- Tag each SQLite file role (main database, rollback journal, WAL, shared
-  memory, and temporary) and operation index. Sweep one-shot failure at every
-  observed operation, then persistent failure from every observed operation,
-  matching SQLite's upstream test method.
-- Return actual SQLite primary/extended codes. Do not emulate disk full by
-  throwing a Rust error before SQLite writes; that does not exercise rollback
-  or reopen behavior.
-- Bound maximum fail points, file bytes, child lifetime, output, and artifact
-  retention. Record the last fully explored fail point; never hide a partial
-  sweep as a pass.
-- Use explicit IPC barriers for child kill and concurrent reader/writer tests.
-  Time is a supplied value for lease logic; sleeps are only outer watchdogs.
-- Copy a checked-in fixture into a newly created test directory. Refuse a path
-  outside that directory, refuse symlinks/reparse-point escapes, and print only
-  a redacted test case ID plus hashes.
-- After a kill, wait for confirmed child termination before reopening. Ensure
-  teardown proves no child process, mounted image, open handle, or lease remains.
+- Isolate native faults in a test-only support crate or reviewed C shim.
+  Preserve `storage-sqlcipher`'s unsafe Rust ban. Select a named non-default
+  VFS through `rusqlite` `open_with_flags_and_vfs`.
+- Tag main, journal, WAL, shared-memory and temporary roles by operation
+  index. Sweep one-shot then persistent failures from every observed operation.
+  Return actual SQLite codes so rollback and reopen run.
+- Bound fail points, bytes, child lifetime, output and retention. Record the
+  last explored point. Partial sweeps cannot pass.
+- Use the kill handshake above, IPC barriers for concurrent connections,
+  supplied lease time and sleeps only as watchdogs.
+- Use fresh fixture directories. Refuse outside paths and symlink/reparse
+  escapes. Print only redacted case IDs and hashes. Confirm teardown leaves
+  no children, mounted images, handles or leases.
 
 ### Linux-only supplemental lab
 
-Use a newly created sparse backing file, loop device, disposable filesystem,
-and device-mapper target under a dedicated self-hosted/lab runner. Resolve and
-validate every device and mount path before formatting. Unmount and remove only
-the exact resources created by that run. Start with finite-filesystem
-`ENOSPC`, then `dm-flakey error_writes` and `error_reads`.
+On a dedicated self-hosted runner validate every device and mount path
+before formatting. Use a fresh sparse backing file, loop device, disposable
+filesystem and device-mapper target. Unmount and remove only this run's
+resources. Never use ordinary PR runners or fill the root volume.
 
-Do not run destructive device setup on ordinary PR runners, do not fill the
-runner root volume, and do not depend on time-periodic flakiness for the
-assertion. The lab controller must arm the device only after a boundary
-handshake and retain the exact device-mapper table and kernel/filesystem
-versions.
-
-macOS sparse images and Windows VHDX can provide additional platform labs later,
-but their privilege, caching, and teardown behavior is different. Until those
-are independently specified and retained, call only the VFS and process harness
-portable—not the block-device lab.
+Start with finite-filesystem `ENOSPC`, then `dm-flakey` with `error_writes` and
+`error_reads`. Arm only on boundary handshake. Avoid timing-dependent
+assertions. Preserve device-mapper table and kernel/filesystem versions.
+Future macOS sparse image and Windows VHDX labs need independent privilege,
+cache and teardown evidence.
 
 ## Candidate commands and scenario mapping
 
@@ -601,78 +440,41 @@ endpoint capabilities.
 | WAL sidecar laboratory | Harness/compatibility evidence only; not authorization to change the product journal mode |
 | Valid stale snapshot restore | Evidence that rollback detection is absent until an external monotonic anchor exists |
 
-Do not claim exactly-once delivery, recipient receipt, power-loss safety,
-rollback resistance, secure deletion, production durability, filesystem-
-independent behavior, bit-reproducible builds, or complete supported-platform
-coverage from this work.
+Withhold claims about production durability or packaging, secure deletion,
+filesystem independence, complete platform coverage, truthful firmware,
+drives or hardware flushes.
 
 ## Decisions, confidence, and unresolved risks
 
 ### Decisions with high confidence
 
-- Schema migration must precede the durable owner-port implementation.
-- One authoritative outbox table and one transaction per lease/result transition
-  preserve the existing authority split.
-- Version and schema mismatches must fail closed; partial migration must never
-  be silently accepted or repaired.
-- Deterministic VFS fault injection plus explicit child-process kills is the
-  safest portable evidence strategy.
-- Stale valid copies cannot be rejected using the encrypted database alone.
+Migrate first and reject mismatches. Preserve single outbox authority,
+transactional lease/report boundaries and portable VFS plus kill testing.
+Encrypted storage alone cannot detect stale valid copies.
 
 ### Decisions with medium confidence
 
-- The proposed v2 column set and constraints are the smallest complete match
-  for the current in-memory semantics. The implementation review may find a
-  reason to retain payload columns in `inviter_joins`, but it must still avoid
-  two authoritative copies.
-- Keeping `FULL` and `DELETE` is the lowest-risk bounded increment because it
-  preserves ADR 0017. A later measured decision may select `EXTRA` or WAL.
-- A 16-byte random durable store identifier plus process-local scope and
-  per-row generation is sufficient for foreign/stale lease rejection except
-  database-copy rollback.
+The proposed minimum schema may retain payloads in `inviter_joins` only
+with one authoritative copy. DELETE/FULL minimizes contract changes.
+Process scope, random store ID and generation should reject foreign/stale
+leases except database rollback.
 
 ### Unresolved risks
 
-- No trusted monotonic rollback anchor is selected. A restored valid older
-  database can resurrect prior pending or leased work and its store identifier.
-- SQLite/SQLCipher's documented algorithm still depends on truthful VFS,
-  filesystem, firmware, and hardware flush behavior. Hosted VMs do not prove
-  consumer-device power-loss behavior.
-- The exact test-only VFS implementation language, audit boundary, and build
-  packaging are not selected. It must not weaken `#![forbid(unsafe_code)]` in
-  the production crate.
-- `WelcomeOutboxPort` has only coarse errors and consumes the lease on a report.
-  Internal reopen recovery is enough for safety, but implementation tests must
-  confirm that persistent owner-store failure cannot create an unbounded hot
-  loop.
-- Wall time is not rollback-safe. Lease expiry depends on supplied time; a
-  durable monotonic-time policy across process restart remains a separate
-  decision.
-- No three-OS VFS or child-kill implementation exists yet, so portability is a
-  recommended gate, not observed evidence.
-- No macOS or Windows block-device failure lab is specified. The Linux lab must
-  not be generalized to those platforms.
+- Restores can resurrect work and store IDs. Supplied wall time can roll
+  back too. Restart-safe time policy remains undecided.
+- Select and audit VFS language and packaging without weakening production
+  `#![forbid(unsafe_code)]`. Neither three-OS kill nor VFS portability is
+  demonstrated here.
+- `WelcomeOutboxPort` consumes leases on report. Test persistent failures
+  for unbounded retry loops despite coarse errors.
 
 ## Smallest concrete inputs for the implementation spine
 
-1. Adopt schema version 2, the four closed state codes, the singleton metadata
-   row, random 16-byte store identifier, per-row stored attempt ceiling,
-   attempts, lease generation, and nullable lease expiry.
-2. Add `maximum_delivery_attempts` to the atomic inviter commit input; keep
-   lease duration and caller-supplied `now` as bounded acquisition inputs.
-3. Rebuild v1 tables inside one exclusive transaction and set both metadata
-   version 2 and `PRAGMA user_version=2` before the single commit.
-4. Accept only exact `(user_version, metadata_version)` pairs `(0,1)` and
-   `(2,2)` plus their complete structural fingerprints.
-5. Implement acquisition, accepted result, and failed result as separate
-   immediate transactions with exact changed-row and generation checks.
-6. Preserve process-local lease scope in addition to durable store ID,
-   transaction ID, and generation.
-7. Retain `journal_mode=DELETE` and `synchronous=FULL`, read both back, and
-   withhold power-loss/WAL claims.
-8. Land the immutable v1 fixture and failing migration/durable-outbox tests
-   before the adapter implementation.
-9. Make the portable child/VFS suite green on Linux, macOS, and Windows before
-   marking Task 9's durable checkpoint complete.
-10. Record stale-snapshot restoration as an expected failed security gate until
-    a rollback anchor or explicit trust-reset protocol is selected.
+1. Land immutable v1 and failing migration/outbox tests before adapter code.
+2. Implement the exact migration, four-state schema and scoped transactions
+   above. Add `maximum_delivery_attempts` to atomic inviter input. Bound lease
+   duration and supplied `now` at acquisition.
+3. Require green portable child/VFS tests on Linux, macOS and Windows for
+   Task 9. Record stale restoration as an expected failed security gate
+   pending a rollback anchor or explicit trust-reset protocol.

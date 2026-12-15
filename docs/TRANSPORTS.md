@@ -69,7 +69,7 @@ omission, arbitrary delay, expiry, and unavailability mean there is no eventual
 delivery guarantee. A stronger adapter guarantee is an optimization and must
 not become a hidden session-core dependency.
 
-See the proposed
+See the accepted
 [transport abstraction version 1](specs/TRANSPORT_ABSTRACTION_V1.md),
 [ADR 0015](adr/0015-bind-transport-adapters-to-versioned-profiles.md), and the
 [retained technology landscape](research/TRANSPORT_SECURITY_LANDSCAPE_2026-08-20.md).
@@ -88,12 +88,11 @@ attachment or an in-person handoff. A signature authenticates the object; it
 does not hide the capability. Never publish these invitations on GitHub, a
 website, a public QR code, or an unauthenticated download endpoint.
 
-The L1 and network demonstrations use **simulated automatic approval** after
-capability verification. Anyone who copies the complete invitation can submit
-their own KeyPackage and win the single-use admission race. There is no human
-confirmation or intended-person identity check in those scripted runs. The
-public Iroh endpoint ID is a locator and may be shared publicly; the invitation
-file is separate admission authority.
+L1 and scripted `sessionctl-net` automatically approve valid capability
+requests. A copier can win the single-use race with their own KeyPackage.
+[Terminal chat](adr/0038-interactive-fast-terminal.md) requires explicit
+host approval after comparison. An Iroh endpoint ID is a public locator.
+Neither ID nor code verifies personal identity.
 
 The transport begins when a client sends an encrypted join request to an opaque
 rendezvous location. This keeps "GitHub-based product workflow" from becoming
@@ -115,11 +114,11 @@ Expected privacy properties:
 The UI must disclose these properties. "End-to-end encrypted" must not be
 presented as "anonymous."
 
-The retained FastV1 UI fixture says that content is end-to-end encrypted, both
-participants must be online, direct peers can learn network addresses, relays
-can observe endpoint identifiers, network addresses, timing, and volume, and
-address lookup, DNS, and NAT traversal add observers. It explicitly marks Fast
-as neither anonymous nor offline-capable.
+The FastV1 disclosure requires both participants online. It identifies
+direct peer address exposure, relay-visible endpoint IDs, addresses, timing
+and volume, plus lookup, DNS and NAT observers. The adapter harness reports
+unverified opaque content. Only typed producer evidence enables the
+end-to-end encrypted label. Fast offers neither anonymity nor offline delivery.
 
 The workspace pins Iroh 1.3.0 for the FastV1 experiment described in ADR 0024.
 The headless cross-computer path uses authenticated Iroh endpoint
@@ -319,8 +318,9 @@ accepts one exact versioned memory-adapter manifest with full mailbox
 operations, coordinator-owned retries, no cursor support, no background work,
 no egress, and in-process no-network enforcement. It produces a non-secret
 binding record containing only profile, adapter/version, configuration
-fingerprint, enforcement mode, and selection time. Reserved Fast and Private
-IDs are rejected by the binder and no API accepts a fallback list.
+fingerprint, enforcement mode, and selection time. That binder rejects Fast and Private IDs. A separate
+`bind_fast_transport_v1` accepts the exact experimental Iroh declaration.
+Neither accepts a fallback list.
 
 The first coordinator increment is also LocalV1-only and deposit-only. It
 leases at most one exact owner-store job, validates canonical envelope and
@@ -335,31 +335,14 @@ unrecorded remote acceptance without repeating membership. The retained
 standard-library blocking supervisor wakes on legal future notifications and
 external cancellation, enforces a monotonic deadline, and drops unfinished
 adapter work; it is a cross-platform headless/worker-thread baseline, not a UI
-runtime choice. The SQLCipher laboratory now implements the same sole-owner
-port and retains close/reopen delivery, stale/foreign lease, exhaustion,
-expiry, persisted-attempt-ceiling, old-open-scope rejection, and ambiguous
-exact-retry evidence. A retained real
-capability-admission/MLS integration recovers an ambiguous SQL commit, reopens
-that owner store, and delivers the exact Welcome once. `sessionctl` now uses the
-same transaction, reloads Alice's exact MLS identity/group, and reconstructs a
-coordinator owner from SQLCipher. The ADR 0021 independent-process runner uses
-the same path after graceful Alice process exit, with Bob and the untrusted
-forwarder in separate processes. This adds no network transport or abrupt-kill
-result to the product path. A separate checked L2 storage laboratory now covers
-baseline-derived SQLite-visible FULL/extended-IOERR failures and direct writer
-kills at observed engine commit-window pauses and every baseline-observed
-inviter/joiner application checkpoint before fresh reopen. That narrow local
-storage evidence is supplemented by ADR 0025 Welcome-delivery recovery.
-Neither establishes power-loss safety,
-rollback resistance, platform key custody, or production transport behavior.
-Its raw observations remain non-public; the retained L2-8 gate lets complete
-  recovery matrices emit self-reported candidate v4 bundles with in-process Git
-  status, build-bound compiler identity/digest, execution-time binary/artifact
-  binding, and bounded case-surface secret/canary scans. ADR 0030
-marks capture completeness unproved and redaction unverified. ADR 0028 requires external
-attestation verification before hosted provenance is accepted,
-and portable passage remains conditional on the exact revision's required
-three-OS CI result.
+runtime choice. SQLCipher implements this port. Tests cover persisted attempt ceilings,
+expiry, exhaustion, stale/foreign and prior-open leases, ambiguous commits
+and exact retry. Both headless paths reload Alice's identity/group and
+deliver the exact Welcome after reopening. See the
+[recovery ledger](INDEPENDENT_AUDIT_BRIEF.md#process-recovery-and-evidence-provenance)
+for checked kill windows, private observations, external attestation and
+per-revision CI. Power loss, rollback, key custody and production transport
+remain open.
 
 `RetryAdvice::Never` ends attempts under the current budget. It does not assert
 that a deposit did not commit; the coordinator may reconcile an ambiguous
