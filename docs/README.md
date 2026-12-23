@@ -8,6 +8,9 @@ and delivery privacy are independent. The design extends beyond today's code.
 
 ## Current implementation
 
+Start with the [RC5 test checklist](releases/v0.1.0-rc.5.md) for Windows
+and Mac, or the [build queue](ROADMAP_V2.md#current-target) for engineering.
+
 [Download RC5](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.5)
 for Windows x64, Apple silicon or Linux x64. Choose the same tool and revision
 on both computers. Use disposable test data with these unsigned builds.
@@ -22,8 +25,8 @@ Keep each fresh handoff confidential and authenticate the sender. The two
 
 Online runs use public Iroh N0 services and can expose addresses and timing.
 None establishes offline delivery, anonymity, durable client storage or
-production readiness. Start with the [roadmap](ROADMAP_V2.md) for test order
-and the [audit brief](INDEPENDENT_AUDIT_BRIEF.md) for claim limits.
+production readiness. See the [audit brief](INDEPENDENT_AUDIT_BRIEF.md)
+for claim limits.
 
 ## Document map
 

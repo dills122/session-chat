@@ -1,10 +1,9 @@
 # Implementation plan: profile-bound transport abstraction
 
 Plan dated 2026-08-20. ADR 0015 accepted. [Phase 1 closed](../evidence/phase1-closeout.md).
-**Task 10 remains in progress.** RC5 (`4a1934c`) packages the two-person
-`sessionctl-chat` terminal and Fast adapter separately. RC5 operator direct and
-relay runs and Windows Explorer verification remain open. See the [roadmap](../ROADMAP_V2.md)
-for release work distinct from adapter conformance.
+**Task 10 remains in progress.** Record chat and connected delivery separately
+in the [RC5 checklist](../releases/v0.1.0-rc.5.md). Use the
+[roadmap](../ROADMAP_V2.md#build-queue) for release work.
 
 ## Overview
 
