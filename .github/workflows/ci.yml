@@ -288,7 +288,7 @@ jobs:
 
       - name: Test and run repository policy checks
         run: |
-          node --test scripts/check-repository.test.mjs scripts/l2-candidate.test.mjs
+          node --test scripts/check-repository.test.mjs scripts/l2-candidate.test.mjs scripts/fast-droplet.test.mjs
           node scripts/check-repository.mjs
 
   dependency-policy:

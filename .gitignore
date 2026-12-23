@@ -12,6 +12,9 @@ node_modules/
 /.codex/skills/
 
 /target/
+/infra/do-smoke/.terraform/
+/infra/do-smoke/*.tfstate*
+/infra/do-smoke/*.tfvars*
 /spikes/sqlcipher-inviter-store/target/
 
 # CCE (code-context-engine)

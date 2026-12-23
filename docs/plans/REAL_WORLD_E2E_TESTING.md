@@ -4,6 +4,10 @@ Accepted strategy dated 2026-08-20. The [Phase 1 matrix](../evidence/phase1-clos
 records bounded offline coverage on one exact revision. [Fast adapter evidence](../evidence/transport-iroh-fast.md)
 covers later online experiments. Layer targets below extend beyond both.
 
+The [disposable Droplet prototype](../../infra/do-smoke/README.md) exercises
+the L4 Fast adapter workflow in both directions. CI uses local substitutes.
+Record live results separately from the Windows/Mac release checklist.
+
 ## Purpose
 
 Prove each security invariant at its smallest boundary, then repeat
