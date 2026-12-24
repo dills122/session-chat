@@ -70,9 +70,11 @@ still close the session. A new run uses a fresh invitation. The comparison
 helps people match a request over a separate trusted channel. It provides no
 independent proof of identity.
 
-Before a guest arrives, the host discards ordinary input without restarting
-acceptance or resetting the candidate budget. While waiting for the Welcome,
-the guest discards ordinary input without restarting the frame read.
+Before a guest arrives, `/invite` shows the host the original file path and
+time left. It never reads or recreates the file. The host discards ordinary
+input. The same pending accept keeps its deadline and candidate budget.
+Once approval begins, `/invite` is an unknown command. While waiting for
+the Welcome, the guest discards ordinary input without restarting the frame read.
 Neither wait extends its deadline. In either role, `/quit` or loss of input
 cancels the wait. The host explains local approval failures without
 echoing input. No refusal reason is sent to the guest.
