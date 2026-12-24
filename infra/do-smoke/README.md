@@ -1,4 +1,4 @@
-# Fast adapter on a disposable Droplet
+# Chat and Fast adapter on a disposable Droplet
 
 **[RC5 passed all four live runs](../../docs/evidence/transport-iroh-fast.md#rc5-mac-and-droplet).**
 The unattended Mac/Linux matrix exercises the
@@ -8,7 +8,7 @@ human approval, Explorer cleanup and cross-platform delivery.
 
 ## Offline
 
-Run from the repository root with the pinned Node version. The first command
+Run from the repository root with the pinned Node version and Python 3.10+. The first command
 substitutes local processes for OpenTofu, SSH and both public peers. The
 second runs the real adapter on loopback with a local build.
 
@@ -56,12 +56,37 @@ handoffs, console output and private state out of shared logs.
    leaves direct connectivity unproven. The firewall limits inbound traffic.
    Treat this as a smoke test, with NAT, outage and capture work still open.
 
+### Interactive chat instead of the Fast adapter
+
+Use two verified RC6 or later **sessionctl-chat** packages from the same
+build, one for the workstation and one for Linux x64. Run the following
+command with the same token and IP setup above. Each invocation provisions
+its own billable Droplet and uses public N0. Only the workstation needs Python.
+
+```sh
+node scripts/fast-droplet.mjs --live-chat "$OPERATOR_IPV4" "$LOCAL_CHAT_PACKAGE" "$LINUX_CHAT_PACKAGE"
+```
+
+Before provisioning, the [terminal driver](../../scripts/CHAT_DRIVER.md)
+opens the local menu, checks an invalid ID and cancels. After the automated
+host check it drives both terminals, first hosting locally and then on the
+Droplet. Each round copies a fresh invitation over pinned SSH, selects
+**Import and join**, compares the two codes before typing `/approve`, checks
+`/status`, sends fixture text both ways, then checks guest quit, both exits
+and removal of private session directories. Expect `chat host=local status=pass`
+and `chat host=droplet status=pass`.
+
+Use only disposable fixtures. The driver controls both terminals and the
+Droplet operator can access invitations and test messages. This exercises
+the approval prompt without validating human trust decisions or Explorer.
+CI uses synthetic chat terminals and local substitutes for SSH and OpenTofu.
+
 ## Automated host check
 
 The runner waits up to 150 seconds for SSH and cloud-init. Only a read-only
 probe can accept a new Ed25519 host key in the run's own known-hosts file.
 The host must return the random marker provisioned through DigitalOcean
-before the runner sends a binary or mailbox file. All later connections
+before the runner sends a binary, invitation or mailbox file. All later connections
 require the pinned key. This trusts the cloud account, user data, metadata
 service and private OpenTofu state. The marker is disposable. Keep the API
 token, private login key and mailbox files out of cloud-init.

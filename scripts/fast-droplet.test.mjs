@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -73,6 +73,9 @@ echo status=complete
 `;
 
 function trial(t, fault = 'ok') {
+  const isChat = fault.startsWith('chat-');
+  const program = isChat ? 'sessionctl-chat' : 'sessionctl-fast-adapter';
+  let contents = adapter;
   const root = mkdtempSync(join(tmpdir(), 'smoke-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bin = join(root, 'bin');
@@ -80,9 +83,23 @@ function trial(t, fault = 'ok') {
   for (const dir of [bin, temp, join(root, 'remote')]) mkdirSync(dir);
   writeFileSync(join(root, fault), '');
   // No system SSH, OpenTofu or adapter on the test PATH.
-  for (const name of ['cat', 'head', 'sleep', 'touch', 'rm', 'chmod', 'sed', 'ln', 'mv']) {
+  for (const name of ['cat', 'head', 'sleep', 'touch', 'rm', 'chmod', 'sed', 'ln', 'mv', 'mkdir', 'rmdir']) {
     const source = ['/bin/', '/usr/bin/'].map(prefix => prefix + name).find(existsSync);
     symlinkSync(source, join(bin, name));
+  }
+  if (isChat) {
+    const python = command => execFileSync('python3', ['-B', '-c', command], { cwd: 'scripts', encoding: 'utf8' });
+    symlinkSync(python('import sys; print(sys.executable)').trim(), join(bin, 'python3'));
+    contents = '#!/usr/bin/env python3\n' + python('from test_chat_driver import FAKE; print(FAKE)');
+    if (fault === 'chat-leak') contents = contents.replace('source.parent.parent.rmdir()', 'pass');
+    if (fault === 'chat-path') {
+      contents = contents.replace('print("Invitation:", source)', 'print("Invitation: /tmp/secret-chat.v2")');
+    }
+    if (fault === 'chat-preflight') contents = contents.replace('sys.exit(0)', 'sys.exit(1)');
+    if (fault === 'chat-remote-oversize') {
+      contents = contents.replace('source.write_bytes(b"temporary fixture")',
+        'source.write_bytes(b"x"*65537 if Path.cwd().name == "chat-run" else b"temporary fixture")');
+    }
   }
   function stub(name, body) {
     writeFileSync(join(bin, name), '#!/bin/sh\nset -eu\n' + body, { mode: 0o700 });
@@ -128,29 +145,31 @@ function trial(t, fault = 'ok') {
       *StrictHostKeyChecking=yes*smoke@192.0.2.2*) test -s "$pins" ;;
       *) exit 1 ;;
     esac
+    case "$command" in *'exec timeout 350 ../adapter'*) test "$1" = -tt ;; *) test "$1" = -T ;; esac
     cd "$HOME/remote"
     exec /bin/sh -c "$command"
   `);
   stub('timeout', 'shift; exec "$@"');
-  const hash = createHash('sha256').update(adapter).digest('hex');
+  const hash = createHash('sha256').update(contents).digest('hex');
   stub('sha256sum', 'echo "' + hash + '  ./adapter"');
   function pkg(side, platform, revision) {
     const dir = join(root, side);
     mkdirSync(dir);
-    const binary = join(dir, 'sessionctl-fast-adapter');
+    const binary = join(dir, program);
     if (side === 'linux' && fault === 'linked-binary') symlinkSync(join(root, 'local/sessionctl-fast-adapter'), binary);
-    else writeFileSync(binary, adapter, { mode: 0o700 });
+    else writeFileSync(binary, contents, { mode: 0o700 });
     const build = join(dir, 'BUILD.txt');
     if (side === 'local' && fault === 'linked-metadata') symlinkSync(join(root, 'linked-metadata'), build);
     else writeFileSync(build, platform + '\n' + revision.repeat(40) + '\n');
-    writeFileSync(join(dir, 'SHA256SUMS'), hash + '  sessionctl-fast-adapter\n');
+    writeFileSync(join(dir, 'SHA256SUMS'), hash + '  ' + program + '\n');
     return dir;
   }
   const local = pkg('local', (process.platform === 'darwin' ? 'macos-' : 'linux-') + process.arch, 'a');
   const remote = pkg('linux', 'linux-x64', fault === 'revision' ? 'b' : 'a');
   const alias = join(root, 'checkout-alias');
   if (fault === 'checkout') symlinkSync(process.cwd(), alias);
-  const result = spawnSync(process.execPath, [resolve('scripts/fast-droplet.mjs'), '--live', '192.0.2.1', local, remote], {
+  const command = [resolve('scripts/fast-droplet.mjs'), isChat ? '--live-chat' : '--live', '192.0.2.1', local, remote];
+  const result = spawnSync(process.execPath, command, {
     env: { PATH: bin, HOME: root, TMPDIR: fault === 'checkout' ? alias : temp, DIGITALOCEAN_TOKEN: 'fake-token' },
     timeout: 25000, encoding: 'utf8', input: '',
   });
@@ -158,7 +177,8 @@ function trial(t, fault = 'ok') {
   const output = result.stdout + result.stderr;
   assert.doesNotMatch(output, /secret-|fake-token|192\.0\.2\./);
   assert.ok(!output.includes(root));
-  assert.equal(result.status, ['ok', 'booting'].includes(fault) ? 0 : 1, output);
+  assert.equal(result.status, ['ok', 'booting', 'chat-ok'].includes(fault) ? 0 : 1, output);
+  if (isChat) assert.doesNotMatch(output, /temporary fixture|23456789abcd|first fixture|reply fixture|f{64}/);
   if (fault === 'booting') assert.ok(existsSync(join(root, 'replaced')));
   if (existsSync(join(root, 'marker'))) {
     const marker = readFileSync(join(root, 'marker'), 'utf8').trim();
@@ -168,7 +188,7 @@ function trial(t, fault = 'ok') {
   if (['key', 'no-pin'].includes(fault)) assert.ok(!existsSync(join(root, 'remote/adapter')));
   const actions = join(root, 'actions');
   assert.equal(existsSync(actions) ? readFileSync(actions, 'utf8') : '', {
-    revision: '', checkout: '', 'linked-binary': '', 'linked-metadata': '', 'apply-fail': 'init\napply\ndestroy\n',
+    revision: '', checkout: '', 'chat-preflight': '', 'linked-binary': '', 'linked-metadata': '', 'apply-fail': 'init\napply\ndestroy\n',
   }[fault] ?? 'init\napply\noutput\ndestroy\n', output);
   assert.equal(readdirSync(temp).length, fault === 'destroy-fail' ? 1 : 0);
   if (fault === 'destroy-fail') {
@@ -176,11 +196,31 @@ function trial(t, fault = 'ok') {
     assert.doesNotMatch(readFileSync(join(state, 'run.auto.tfvars.json'), 'utf8'), /fake-token|secret-login-fixture/);
     assert.ok(!existsSync(join(state, 'key')));
   }
-  assert.deepEqual(readdirSync(join(root, 'remote')).filter(file => file !== 'adapter'), []);
+  if (fault === 'chat-remote-oversize') {
+    // Simulated host is interrupted before cleanup. Destroy must still run.
+    assert.ok(!existsSync(join(root, 'remote/chat-run/guest.v2')));
+  } else {
+    assert.deepEqual(readdirSync(join(root, 'remote')).filter(file => file !== 'adapter'), []);
+  }
   return output;
 }
 
 const options = { skip: !['linux', 'darwin'].includes(process.platform) };
+test('chat uses pinned PTYs and fresh transfers in both directions', options, t => {
+  const output = trial(t, 'chat-ok');
+  assert.match(output, /chat host=local status=pass/);
+  assert.match(output, /chat host=droplet status=pass/);
+});
+test('incompatible chat menu stops before provisioning', options, t => {
+  assert.match(trial(t, 'chat-preflight'), /Smoke failed at chat preflight/);
+});
+for (const fault of ['chat-path', 'chat-leak', 'chat-remote-oversize']) {
+  test('destroy on ' + fault, options, t => {
+    const output = trial(t, fault);
+    const side = fault === 'chat-remote-oversize' ? 'droplet' : 'local';
+    assert.ok(output.includes('Smoke failed at chat host=' + side), output);
+  });
+}
 test('both roles and policies use the verified copy even after the download is replaced', options, t => {
   const report = trial(t, 'booting');
   for (const host of ['local', 'droplet']) {
