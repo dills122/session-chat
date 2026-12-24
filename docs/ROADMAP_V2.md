@@ -8,7 +8,7 @@ own claims. A release candidate is a test build.
 ## Current target
 
 **Run the [RC5 Windows/Mac checklist](releases/v0.1.0-rc.5.md) while
-restoring CI on master.** RC5 is the published test build. The four RC6
+checking Windows recovery.** RC5 is the published test build. The four RC6
 changes are drafts. Keep RC5 results separate from any later build.
 
 ### Build queue
@@ -18,25 +18,26 @@ merged with passing PR checks. The [master push](https://github.com/dills122/ses
 passed CI. The separate [macOS packaging job](https://github.com/dills122/session-chat/actions/runs/49436054070/job/152173192980)
 could not obtain a runner. That leaves the existing RC5 downloads unchanged.
 
-1. **Restore dependency checks.** [Scheduled CI](https://github.com/dills122/session-chat/actions/runs/51360993051/job/158680919280)
-   and [#449](https://github.com/dills122/session-chat/pull/449) flagged the
-   workspace pin `git2` 0.21.0. Review a patched version
-   [0.22.0 or later](https://rustsec.org/advisories/RUSTSEC-2026-0706.html),
-   retain [local-only Git provenance](adr/0034-bind-evidence-to-in-process-git-and-build-compiler.md)
-   and verify dependency policy and L1/L2 tests on a clean checkout.
-2. **Investigate Windows recovery.** On [#448](https://github.com/dills122/session-chat/pull/448)
+[Scheduled CI](https://github.com/dills122/session-chat/actions/runs/51360993051/job/158680919280)
+and [#449](https://github.com/dills122/session-chat/pull/449) flagged `git2`
+0.21.0. [#450](https://github.com/dills122/session-chat/pull/450) pins
+[0.22.0](https://rustsec.org/advisories/RUSTSEC-2026-0706.html) and preserves
+[local-only Git provenance](adr/0034-bind-evidence-to-in-process-git-and-build-compiler.md).
+Rebase affected branches after it lands.
+
+1. **Investigate Windows recovery.** On [#448](https://github.com/dills122/session-chat/pull/448)
    the [joiner retry probe](https://github.com/dills122/session-chat/actions/runs/50177449724/job/154741205265)
    reached `L2 child timeout`. Reproduce on Windows and locate the stalled
    stage. Require all eight probes to confirm the conflict without mutation.
    Review the install-action and parse5 updates independently of RC6.
-3. **Integrate RC6.** The four draft heads passed their own CI. Review
+2. **Integrate RC6.** The four draft heads passed their own CI. Review
    [#443](https://github.com/dills122/session-chat/pull/443) for test
    diagnostics and [#444](https://github.com/dills122/session-chat/pull/444)
    for menu import independently. The original intermittent disconnect
    remains unexplained. Merge [#445](https://github.com/dills122/session-chat/pull/445)
    first in the Fast pair, then rebase and retarget
    [#446](https://github.com/dills122/session-chat/pull/446) to master.
-4. **Validate the combined revision.** Triage RC5 failures before release.
+3. **Validate the combined revision.** Triage RC5 failures before release.
    Require portable CI and both packages on all three platforms. Repeat
    affected live checks on the candidate, especially menu import, approval
    and connected delivery. Closing chat does not exercise MLS removal.
