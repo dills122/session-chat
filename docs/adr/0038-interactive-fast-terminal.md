@@ -87,8 +87,14 @@ private root. Nothing resumes. Direct commands remain single-use.
 
 One bounded reader stays with the terminal so a blocked session reader
 cannot consume the next menu command. Discard lines completed before each
-new menu prompt. Stop the reader on queue overflow. File paths may use
-4,096 bytes in the menu. The 1,024-byte session limit still applies.
+new menu prompt. Menu paths and the reader in both modes are bounded at
+4,096 bytes per line. A longer line stops input without interpreting its
+tail as a command. Stop the menu reader on queue overflow.
+
+Once connected, discard complete lines over 1,024 UTF-8 bytes locally
+and show the limit without echoing the text. Keep the pending frame wait,
+idle warning and deadline intact. The 1,024-byte limit on approval input
+and wire text is unchanged.
 
 ## Windows invitation folder
 

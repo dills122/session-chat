@@ -32,6 +32,7 @@ const APPROVAL_WAIT: Duration = Duration::from_secs(60);
 const SESSION_LIMIT: Duration = Duration::from_secs(30 * 60);
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
 const MAX_TEXT: usize = 1024;
+const MAX_INPUT_LINE: usize = 4096;
 const READY: &[u8] = b"ready";
 const CLOSE: &[u8] = b"close";
 const TEXT: &[u8] = b"text:";
@@ -226,13 +227,12 @@ fn input_reader(
 }
 
 fn read_lines(mut reader: impl BufRead, tx: mpsc::Sender<InputLine>, repeat: bool) {
-    let limit = if repeat { 4096 } else { MAX_TEXT };
     loop {
-        let mut line = Zeroizing::new(String::with_capacity(MAX_TEXT + 2));
+        let mut line = Zeroizing::new(String::with_capacity(MAX_INPUT_LINE + 2));
         // Include room for CRLF. Never reinterpret a long line's tail as a command.
         if reader
             .by_ref()
-            .take((limit + 2) as u64)
+            .take((MAX_INPUT_LINE + 2) as u64)
             .read_line(&mut line)
             .is_err()
             || !line.ends_with('\n')
@@ -249,7 +249,7 @@ fn read_lines(mut reader: impl BufRead, tx: mpsc::Sender<InputLine>, repeat: boo
         };
         // Never block with a backlog of un-timestamped input across
         // sessions. Stop on overflow rather than replaying pasted commands.
-        if input.text.len() > limit {
+        if input.text.len() > MAX_INPUT_LINE {
             return;
         }
         let sent = if repeat {
@@ -263,7 +263,7 @@ fn read_lines(mut reader: impl BufRead, tx: mpsc::Sender<InputLine>, repeat: boo
     }
 }
 
-// Menu file paths may be longer than any allowed chat input.
+// Keep oversized input fail-closed during handoff and approval.
 async fn session_line(input: &mut mpsc::Receiver<InputLine>) -> Option<InputLine> {
     input
         .recv()
@@ -532,22 +532,36 @@ fn show_peer(ui: &mut Terminal<'_>, payload: &[u8]) -> Result<()> {
     Ok(())
 }
 
-async fn with_idle_warning<T>(
+enum ChatEvent<T> {
+    Peer(T),
+    Local(Option<InputLine>),
+}
+
+async fn next_chat_event<T>(
     ready: impl Future<Output = T>,
     idle_limit: Duration,
     session_end: Instant,
-    show: &mut dyn FnMut(&str),
-) -> T {
-    // Keep the original frame wait and deadline alive across the notice.
-    tokio::pin!(ready);
-    if Instant::now() + idle_limit < session_end {
-        let warn_after = idle_limit.saturating_sub(Duration::from_secs(60));
-        match timeout(warn_after, &mut ready).await {
-            Ok(result) => return result,
-            Err(_) => show("One minute until idle timeout. Send a message to keep chatting."),
+    ui: &mut Terminal<'_>,
+) -> ChatEvent<T> {
+    // A rejected paste must not restart the peer wait or idle warning.
+    let mut warn = Instant::now() + idle_limit < session_end;
+    let warning = tokio::time::sleep(idle_limit.saturating_sub(Duration::from_secs(60)));
+    tokio::pin!(ready, warning);
+    loop {
+        tokio::select! {
+            result = &mut ready => return ChatEvent::Peer(result),
+            _ = &mut warning, if warn => {
+                warn = false;
+                (ui.show)("One minute until idle timeout. Send a message to keep chatting.");
+            }
+            line = ui.input.recv() => match line {
+                Some(line) if line.text.len() > MAX_TEXT => {
+                    (ui.show)("Message too long. Send up to 1024 UTF-8 bytes.");
+                }
+                _ => return ChatEvent::Local(line),
+            }
         }
     }
-    ready.await
 }
 
 async fn chat(
@@ -560,11 +574,11 @@ async fn chat(
     let end = connected + SESSION_LIMIT;
     tokio::time::timeout_at(end, async {
         loop {
-            tokio::select! {
-                ready = with_idle_warning(
-                    link.wait_for_frame(MAX_FAST_OPERATION_DURATION),
-                    MAX_FAST_OPERATION_DURATION, end, ui.show,
-                ) => {
+            match next_chat_event(
+                link.wait_for_frame(MAX_FAST_OPERATION_DURATION),
+                MAX_FAST_OPERATION_DURATION, end, ui,
+            ).await {
+                ChatEvent::Peer(ready) => {
                     ready.at_stage("idle timeout or disconnect")?;
                     let payload = receive(group, &mut link).await?;
                     if payload.as_slice() == CLOSE {
@@ -574,7 +588,7 @@ async fn chat(
                     }
                     show_peer(ui, &payload)?;
                 }
-                line = session_line(&mut ui.input) => {
+                ChatEvent::Local(line) => {
                     let Some(text) = chat_input(line.as_ref(), connected) else {
                         (ui.show)("Ignored input received before chat opened.");
                         continue;
@@ -622,28 +636,38 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn idle_warning_is_local_and_preserves_the_pending_wait() {
+    async fn long_paste_and_idle_warning_preserve_the_pending_wait() {
         let end = Instant::now() + SESSION_LIMIT;
         let minute = Duration::from_secs(60);
         let (tx, mut rx) = mpsc::channel(1);
+        let (keys, input) = mpsc::channel(1);
         let mut notices = Vec::new();
         let mut show = |line: &str| {
             notices.push(line.to_owned());
-            tx.try_send("peer message").unwrap();
+            if line.starts_with("One minute") {
+                type_line(&keys, &"a".repeat(MAX_TEXT + 1));
+            } else {
+                tx.try_send("peer message").unwrap();
+            }
+        };
+        let mut ui = Terminal {
+            input,
+            show: &mut show,
         };
         // An active peer or an earlier session deadline needs no idle warning.
-        with_idle_warning(async {}, MAX_FAST_OPERATION_DURATION, end, &mut show).await;
-        with_idle_warning(async {}, minute, Instant::now(), &mut show).await;
+        next_chat_event(async {}, MAX_FAST_OPERATION_DURATION, end, &mut ui).await;
+        next_chat_event(async {}, minute, Instant::now(), &mut ui).await;
         // Make the warning due immediately. Receiving still has to finish.
         let received = timeout(
             Duration::from_secs(1),
-            with_idle_warning(rx.recv(), minute, end, &mut show),
+            next_chat_event(rx.recv(), minute, end, &mut ui),
         )
         .await
         .unwrap();
-        assert_eq!(received, Some("peer message"));
-        assert_eq!(notices.len(), 1);
+        assert!(matches!(received, ChatEvent::Peer(Some("peer message"))));
+        assert_eq!(notices.len(), 2);
         assert!(notices[0].contains("One minute until idle timeout"));
+        assert!(notices[1].starts_with("Message too long"));
     }
 
     fn type_line(input: &mpsc::Sender<InputLine>, text: &str) {
@@ -773,7 +797,11 @@ mod tests {
         assert!(!valid_text(&format!("{line}a")));
         let (tx, mut rx) = mpsc::channel(4);
         read_lines(
-            format!("{line}\r\nok\n{line}x\n/approve abc\n").as_bytes(),
+            format!(
+                "{line}\r\nok\n{}x\n/approve abc\n",
+                "a".repeat(MAX_INPUT_LINE)
+            )
+            .as_bytes(),
             tx,
             false,
         );
@@ -874,7 +902,14 @@ mod tests {
         );
         use ManualApprovalDecision::{Approve, Reject};
         let mismatch = Some("Approval code did not match.");
+        let oversized = format!("{}\n/approve\n", "a".repeat(MAX_TEXT + 1));
         for (line, wait, expected, reason) in [
+            (
+                oversized.as_str(),
+                APPROVAL_WAIT,
+                Reject,
+                Some("Terminal input ended during approval."),
+            ),
             (
                 "",
                 APPROVAL_WAIT,
@@ -905,7 +940,7 @@ mod tests {
             ),
             ("/approve abababababab\n", APPROVAL_WAIT, Approve, None),
         ] {
-            let (tx, input) = mpsc::channel(1);
+            let (tx, input) = mpsc::channel(2);
             let mut tx = Some(tx);
             let mut feedback = None;
             let mut show = |message: &str| {

@@ -157,6 +157,30 @@ fn approved_pair_can_chat_in_both_directions_and_close() {
 }
 
 #[test]
+fn oversized_pastes_stay_local_and_the_next_message_goes_through() {
+    pending_guest(|mut host, mut guest, _| {
+        host.type_line("/approve");
+        host.expect("Connected.");
+        guest.expect("Connected.");
+        for paste in [
+            format!("{}x", "🌎".repeat(256)),
+            format!("{}/quit\r", "a".repeat(4091)),
+        ] {
+            guest.type_line(&paste);
+            assert_eq!(
+                guest.expect("Message too long"),
+                "Message too long. Send up to 1024 UTF-8 bytes."
+            );
+        }
+        guest.type_line("still here");
+        assert_eq!(host.expect("Peer:"), "Peer: still here");
+        guest.type_line("/quit");
+        host.task.join().unwrap().unwrap();
+        guest.task.join().unwrap().unwrap();
+    });
+}
+
+#[test]
 fn host_input_before_arrival_neither_approves_nor_becomes_chat() {
     after_import(
         |alice, _| {
