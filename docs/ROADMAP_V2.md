@@ -7,47 +7,55 @@ own claims. A release candidate is a test build.
 
 ## Current target
 
-**Validate two-person Fast sessions on RC5.** As of 2026-12-14 the
-[scripted internet run](evidence/sessionctl-net-2026-12-12.md) and
-[RC3 conversation](evidence/sessionctl-chat-rc3.md) cover different workflows.
-Neither closes the connected mailbox tests.
+**Run the [RC5 Windows/Mac checklist](releases/v0.1.0-rc.5.md) while
+checking Windows recovery.** RC5 is the published test build. The four RC6
+changes are drafts. Keep RC5 results separate from any later build.
 
-1. **Chat.** On [RC5](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.5)
-   start with Windows hosting and macOS joining, then swap. Follow the
-   [terminal guide](../apps/sessionctl/TERMINAL_BUILD.md), including local
-   import before joining. Compare codes independently before `/approve`,
-   exchange text both ways, quit and check both exits. Check the Windows
-   invitation file disappears while its Explorer folder stays available.
-   Repeat rejection, retry with a new invitation, and interruption separately.
-   Treat an unexplained disconnect during approval as open until reproduced
-   or understood. Session close differs from MLS removal.
-2. **Fast adapter.** Run [loopback and the separate two-computer procedure](../apps/sessionctl/FAST_HANDOFF.md)
-   with fresh mailbox authority for each mode and host direction on separate
-   networks. Require both completions and the joiner's contract and byte
-   checks. In `auto` mode, relay alone leaves direct delivery unproved.
-   In `relay-only`, require relay and no direct availability at both snapshots.
-   Record revisions, roles, platforms, mode, path observations and coarse
-   outcomes without secrets, endpoint IDs, addresses, local paths or transcripts.
-   Record failures separately by tool, host direction and stage. A missing
-   run stays open even when its reverse passes.
-3. **RC6 candidates.** Review the independent [diagnostic tests](https://github.com/dills122/session-chat/pull/443)
-   and [menu import](https://github.com/dills122/session-chat/pull/444).
-   Integrate the [Fast API cleanup](https://github.com/dills122/session-chat/pull/445)
-   before rebasing and retargeting its [authorization follow-up](https://github.com/dills122/session-chat/pull/446).
-   These are drafts at this checkpoint. Reproduce RC5 failures first, rerun
-   portable CI on the combined revision and repeat affected operator checks.
-4. **Close evidence gaps.** Track NAT, route changes, offline peers, outages,
-   lifecycle and captures individually under [Task 10](evidence/transport-iroh-fast.md).
-   A live chat uses one link ([ADR 0038](adr/0038-interactive-fast-terminal.md)).
-   Experimental connected FastV1 delivery uses a volatile mailbox. Both
-   leave offline, durable delivery and anonymity open.
+### Build queue
+
+At `cb8e35c`, [#447](https://github.com/dills122/session-chat/pull/447)
+merged with passing PR checks. The [master push](https://github.com/dills122/session-chat/actions/runs/49436054154)
+passed CI. The separate [macOS packaging job](https://github.com/dills122/session-chat/actions/runs/49436054070/job/152173192980)
+could not obtain a runner. That leaves the existing RC5 downloads unchanged.
+
+[Scheduled CI](https://github.com/dills122/session-chat/actions/runs/51360993051/job/158680919280)
+and [#449](https://github.com/dills122/session-chat/pull/449) flagged `git2`
+0.21.0. [#450](https://github.com/dills122/session-chat/pull/450) pins
+[0.22.0](https://rustsec.org/advisories/RUSTSEC-2026-0706.html) and preserves
+[local-only Git provenance](adr/0034-bind-evidence-to-in-process-git-and-build-compiler.md).
+Rebase affected branches after it lands.
+
+1. **Investigate Windows recovery.** On [#448](https://github.com/dills122/session-chat/pull/448)
+   the [joiner retry probe](https://github.com/dills122/session-chat/actions/runs/50177449724/job/154741205265)
+   reached `L2 child timeout`. Reproduce on Windows and locate the stalled
+   stage. Require all eight probes to confirm the conflict without mutation.
+   Review the install-action and parse5 updates independently of RC6.
+2. **Integrate RC6.** The four draft heads passed their own CI. Review
+   [#443](https://github.com/dills122/session-chat/pull/443) for test
+   diagnostics and [#444](https://github.com/dills122/session-chat/pull/444)
+   for menu import independently. The original intermittent disconnect
+   remains unexplained. Merge [#445](https://github.com/dills122/session-chat/pull/445)
+   first in the Fast pair, then rebase and retarget
+   [#446](https://github.com/dills122/session-chat/pull/446) to master.
+3. **Validate the combined revision.** Triage RC5 failures before release.
+   Require portable CI and both packages on all three platforms. Repeat
+   affected live checks on the candidate, especially menu import, approval
+   and connected delivery. Closing chat does not exercise MLS removal.
+
+Track NAT, route changes, offline peers, outages, lifecycle and packet
+captures under [Task 10](evidence/transport-iroh-fast.md#open-task-10-evidence).
+[Chat](adr/0038-interactive-fast-terminal.md) uses one live link. The
+experimental FastV1 mailbox is volatile. Offline delivery, durable recovery
+and anonymity remain open.
 
 ## Guiding approach
 
-Keep the terminal small while testing approval and failure handling. Use
-offline proof fixtures next to test identity independence before connecting
-an external service. Resolve key custody and rollback before relying on
-persistent inboxes. Choose a desktop shell after usability evidence.
+Keep the terminal small while testing approval and failure handling.
+After RC6, start [Phase 2](#phase-2-prove-identity-independence) with offline
+GitHub proof fixtures. In parallel, resolve key custody, migration recovery
+and rollback before relying on persistent inboxes. Choose a desktop shell
+after usability evidence. Private transport and wallet experiments remain
+separate from the first Fast client.
 
 ## Phase 0: freeze the design baseline
 
