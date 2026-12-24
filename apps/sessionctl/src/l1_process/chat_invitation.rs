@@ -87,6 +87,42 @@ mod tests {
     }
 
     #[test]
+    fn open_requires_a_bound_invitation_and_explicit_confirmation() {
+        let dir = test_private_dir::PrivateDir::new().unwrap();
+        let source = dir.path().join("private download.v2");
+        let file = fixture(crate::NOW);
+        let (_, legacy) = decode(&file).unwrap();
+        let never = |_: crate::ChatRole<'_>| panic!("unexpected connection");
+        for invalid in [legacy, &file[..40], b"invalid"] {
+            fs::write(&source, invalid).unwrap();
+            let mut output = Vec::new();
+            assert!(
+                crate::run_terminal_open(&source, &b"/join\n"[..], &mut output, never).is_err()
+            );
+            assert!(output.is_empty());
+        }
+        fs::write(&source, file.as_slice()).unwrap();
+        for answer in ["", "\n", "/quit\n", "/join", "/join x\n", "no\n/join\n"] {
+            let mut output = Vec::new();
+            crate::run_terminal_open(&source, answer.as_bytes(), &mut output, never).unwrap();
+            let prompt = String::from_utf8(output).unwrap();
+            assert!(prompt.contains("/join") && prompt.contains("Cancelled"));
+            assert!(!prompt.contains("private download") && !prompt.contains(HOST));
+        }
+        let mut copy = None;
+        let result = crate::run_terminal_open(&source, &b"/join\n"[..], std::io::sink(), |role| {
+            let crate::ChatRole::Join(_, path) = role else {
+                panic!("expected Join")
+            };
+            copy = Some(path.to_owned());
+            Err(stage("test disconnect"))
+        });
+        assert_eq!(result, Err(stage("test disconnect")));
+        assert!(!copy.unwrap().exists());
+        assert!(fs::read(source).unwrap() == *file);
+    }
+
+    #[test]
     fn rejects_damaged_swapped_expired_and_noncanonical_files() {
         let file = fixture(crate::NOW);
         let (id, inner) = decode(&file).unwrap();

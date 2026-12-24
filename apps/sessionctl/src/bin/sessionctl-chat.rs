@@ -12,6 +12,7 @@ const HELP: &str = "Session Chat
 
   sessionctl-chat                            Choose Host, Import and join or Quit
   sessionctl-chat host                       Wait up to 5 minutes for a guest
+  sessionctl-chat open <file>                Check an RC7 invitation and confirm with /join
   sessionctl-chat import <download> <file>   Make a new private copy offline
   sessionctl-chat join <host-id> <file>      Request approval from the host
 
@@ -34,6 +35,14 @@ fn main() -> ExitCode {
             sessionctl::import_chat_invitation(Path::new(source), Path::new(destination))
                 .map(|_| println!("Invitation imported."))
         }
+        [mode, source] if mode == "open" => interactive().and_then(|()| {
+            sessionctl::run_terminal_open(
+                Path::new(source),
+                io::stdin().lock(),
+                io::stdout().lock(),
+                start,
+            )
+        }),
         [mode] if mode == "host" => chat(Some(ChatRole::Host)),
         [mode, id, file] if mode == "join" => chat(Some(ChatRole::Join(
             id.to_str().unwrap_or_default(),
@@ -67,13 +76,18 @@ fn main() -> ExitCode {
     }
 }
 
-fn chat(role: Option<ChatRole<'_>>) -> Result<(), sessionctl::SessionCtlError> {
+fn interactive() -> Result<(), sessionctl::SessionCtlError> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(sessionctl::SessionCtlError::Stage(
             "interactive terminal required",
         ));
     }
     println!("Session Chat\n{NOTICE}");
+    Ok(())
+}
+
+fn chat(role: Option<ChatRole<'_>>) -> Result<(), sessionctl::SessionCtlError> {
+    interactive()?;
     if let Some(role) = role {
         return start(role);
     }

@@ -25,8 +25,14 @@ The menu verifies the file offline and uses a temporary private copy.
 You have three attempts per prompt. Type `/quit` to cancel. The original
 stays untouched.
 
-You can also skip the menu with the direct commands. With these commands
-you must import the download separately before joining.
+To skip the menu with an RC7 invitation, run
+`./target/debug/sessionctl-chat open "$HOME/Downloads/invitation.v2"` or
+`.\target\debug\sessionctl-chat.exe open "$HOME\Downloads\invitation.v2"`
+in PowerShell. Use the actual file's absolute path. After the offline
+check, type `/join` to connect or press Enter to cancel. Use **J** if
+you prefer to keep the file path out of shell history.
+
+The older direct `join` command still requires a separate import.
 
 | Step | macOS or Linux | Windows PowerShell |
 | --- | --- | --- |
@@ -35,8 +41,8 @@ you must import the download separately before joining.
 | Guest replaces HOST_ID and joins | `./target/debug/sessionctl-chat join HOST_ID "$HOME/guest.v2"` | `.\target\debug\sessionctl-chat.exe join HOST_ID "$env:LOCALAPPDATA\guest.v2"` |
 
 1. The host sends the invitation file over an authenticated, confidential
-   channel within five minutes. Include the displayed host ID for the direct
-   commands. Use the actual downloaded filename and a new local destination.
+   channel within five minutes. Include the displayed host ID for RC6
+   or the `join` command. For `import`, choose a new local destination.
    Windows hosts can leave
    `%TEMP%\Session Chat Invitations` open in Explorer. The client removes
    the uniquely named invitation when the handoff ends and keeps that

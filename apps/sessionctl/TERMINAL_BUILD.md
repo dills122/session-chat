@@ -47,7 +47,16 @@ macOS or Linux. Choose **H** to host. On the guest, follow the menu label.
 
 ### Optional direct commands
 
-If you skip the menu, import the download before running `join`.
+On builds that list `open` in `--help`, a guest with an RC7 invitation can
+skip the menu. Use the full path to the download in one of these commands.
+
+- macOS or Linux — `./sessionctl-chat open "$HOME/Downloads/invitation.v2"`
+- Windows PowerShell — `.\sessionctl-chat.exe open "$HOME\Downloads\invitation.v2"`
+
+After offline verification, type `/join` to connect or press Enter to cancel.
+The download stays yours to remove. Use **J** to avoid shell history.
+
+The older `join` command requires a separate import.
 
 | Step | macOS or Linux | Windows PowerShell |
 | --- | --- | --- |
@@ -58,13 +67,13 @@ If you skip the menu, import the download before running `join`.
 ### Compare and approve
 
 The host shares the invitation file through an authenticated, confidential
-channel within five minutes. Include the displayed ID for RC6 or direct
-commands. Older clients cannot read RC7 files. Windows hosts can open
+channel within five minutes. Include the displayed ID for RC6 or the
+`join` command. Older clients cannot read RC7 files. Windows hosts can open
 `%TEMP%\Session Chat Invitations` in Explorer and copy the exact
 `invitation-<id>.v2` file shown by the terminal. The host removes that file
 and leaves the folder in place. On the guest, replace `invitation.v2` in
-the example with the actual downloaded filename, choose a new destination
-and replace `HOST_ID` with that ID.
+the example with the actual downloaded filename. For `import`, choose a
+new destination. For `join`, replace `HOST_ID` with that ID.
 Compare the displayed codes through the trusted channel. A match alone cannot verify
 the guest’s identity. If they match and you trust the guest, type **`/approve`**
 on the **host only** within 60 seconds. You can leave off the code. Otherwise use

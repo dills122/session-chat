@@ -46,6 +46,15 @@ Each prompt allows three attempts and `/quit`. The menu cleans up its
 private copy on return and leaves the original untouched. Direct `join`
 still requires an imported file and explicit ID.
 
+### Direct open (RC8)
+
+`sessionctl-chat open <file>` accepts only a signed host-bound invitation
+at an absolute path. Reuse the menu import and private copy. Require an
+interactive terminal, show the Fast network notice and ask for an exact
+`/join` line after offline verification. Any other response or EOF cancels
+before network use. Dispatch one ordinary join on confirmation and clean
+up the private copy on return. Host approval remains mandatory.
+
 ### Host approval
 
 The joining terminal displays the first six bytes of its KeyPackage reference

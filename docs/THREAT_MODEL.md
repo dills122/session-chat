@@ -264,6 +264,11 @@ Assumptions:
   a confidential, authenticated transfer, code comparison and approval.
   The temporary import is cleaned up on return. The operator still owns
   the original download, and abnormal exit may leave temporary data.
+- [Direct open](adr/0038-interactive-fast-terminal.md#direct-open-rc8)
+  requires the signed host binding, a trusted terminal and explicit
+  `/join` confirmation before contacting N0 or the host. A valid signature
+  cannot establish sender identity. Shell history and process arguments
+  can expose the download path. Use the menu to avoid that exposure.
 - Both Fast join commands parse only from one validated handle. Unix retains
   `O_NOFOLLOW` plus device/inode comparison. Windows opens once with
   no-reparse semantics, rejects directory or reparse handles, obtains stable
