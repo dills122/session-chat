@@ -29,7 +29,9 @@ jobs:
           - os: macos-15
             pr: true
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    # Windows Clippy and tests can spend 21 minutes compiling before
+    # the test suite and cache upload finish. Keep test deadlines unchanged.
+    timeout-minutes: ${{ matrix.os == 'windows-2025' && 35 || 25 }}
     steps:
       - name: Check out source without retained credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
