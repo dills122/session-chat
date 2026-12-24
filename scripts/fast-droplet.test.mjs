@@ -89,6 +89,12 @@ function trial(t, fault = 'ok') {
   }
   stub('ssh-keygen', `
     test -z "\${DIGITALOCEAN_TOKEN:-}"
+    # Provisioning starts after local loopback. Replacing the downloaded
+    # executable now must not affect the live host or join commands.
+    if test -e "$HOME/booting"; then
+      mv "$HOME/local/sessionctl-fast-adapter" "$HOME/replaced"
+      echo 'exit 1' > "$HOME/local/sessionctl-fast-adapter"
+    fi
     echo secret-login-fixture > "$9"
     echo stub > "$9.pub"
   `);
@@ -128,15 +134,20 @@ function trial(t, fault = 'ok') {
   stub('timeout', 'shift; exec "$@"');
   const hash = createHash('sha256').update(adapter).digest('hex');
   stub('sha256sum', 'echo "' + hash + '  ./adapter"');
-  function pkg(platform, revision) {
-    const dir = mkdtempSync(join(root, 'pkg-'));
-    writeFileSync(join(dir, 'sessionctl-fast-adapter'), adapter, { mode: 0o700 });
-    writeFileSync(join(dir, 'BUILD.txt'), platform + '\n' + revision.repeat(40) + '\n');
+  function pkg(side, platform, revision) {
+    const dir = join(root, side);
+    mkdirSync(dir);
+    const binary = join(dir, 'sessionctl-fast-adapter');
+    if (side === 'linux' && fault === 'linked-binary') symlinkSync(join(root, 'local/sessionctl-fast-adapter'), binary);
+    else writeFileSync(binary, adapter, { mode: 0o700 });
+    const build = join(dir, 'BUILD.txt');
+    if (side === 'local' && fault === 'linked-metadata') symlinkSync(join(root, 'linked-metadata'), build);
+    else writeFileSync(build, platform + '\n' + revision.repeat(40) + '\n');
     writeFileSync(join(dir, 'SHA256SUMS'), hash + '  sessionctl-fast-adapter\n');
     return dir;
   }
-  const local = pkg((process.platform === 'darwin' ? 'macos-' : 'linux-') + process.arch, 'a');
-  const remote = pkg('linux-x64', fault === 'revision' ? 'b' : 'a');
+  const local = pkg('local', (process.platform === 'darwin' ? 'macos-' : 'linux-') + process.arch, 'a');
+  const remote = pkg('linux', 'linux-x64', fault === 'revision' ? 'b' : 'a');
   const alias = join(root, 'checkout-alias');
   if (fault === 'checkout') symlinkSync(process.cwd(), alias);
   const result = spawnSync(process.execPath, [resolve('scripts/fast-droplet.mjs'), '--live', '192.0.2.1', local, remote], {
@@ -148,6 +159,7 @@ function trial(t, fault = 'ok') {
   assert.doesNotMatch(output, /secret-|fake-token|192\.0\.2\./);
   assert.ok(!output.includes(root));
   assert.equal(result.status, ['ok', 'booting'].includes(fault) ? 0 : 1, output);
+  if (fault === 'booting') assert.ok(existsSync(join(root, 'replaced')));
   if (existsSync(join(root, 'marker'))) {
     const marker = readFileSync(join(root, 'marker'), 'utf8').trim();
     assert.match(marker, /^[a-f0-9]{64}$/);
@@ -156,7 +168,7 @@ function trial(t, fault = 'ok') {
   if (['key', 'no-pin'].includes(fault)) assert.ok(!existsSync(join(root, 'remote/adapter')));
   const actions = join(root, 'actions');
   assert.equal(existsSync(actions) ? readFileSync(actions, 'utf8') : '', {
-    revision: '', checkout: '', 'apply-fail': 'init\napply\ndestroy\n',
+    revision: '', checkout: '', 'linked-binary': '', 'linked-metadata': '', 'apply-fail': 'init\napply\ndestroy\n',
   }[fault] ?? 'init\napply\noutput\ndestroy\n', output);
   assert.equal(readdirSync(temp).length, fault === 'destroy-fail' ? 1 : 0);
   if (fault === 'destroy-fail') {
@@ -169,7 +181,7 @@ function trial(t, fault = 'ok') {
 }
 
 const options = { skip: !['linux', 'darwin'].includes(process.platform) };
-test('offline simulation covers both host roles and both policies', options, t => {
+test('both roles and policies use the verified copy even after the download is replaced', options, t => {
   const report = trial(t, 'booting');
   for (const host of ['local', 'droplet']) {
     for (const mode of ['auto', 'relay-only']) {
@@ -178,6 +190,7 @@ test('offline simulation covers both host roles and both policies', options, t =
   }
 });
 for (const [fault, stage] of Object.entries({
+  'linked-binary': 'binary', 'linked-metadata': 'package metadata',
   checkout: 'temporary directory inside checkout',
   'public-file': 'local authority', 'linked-file': 'local authority',
   revision: 'mixed revisions', key: 'Droplet identity', 'no-pin': 'Droplet identity', oversize: 'local authority',

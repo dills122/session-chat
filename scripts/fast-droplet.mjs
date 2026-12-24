@@ -31,18 +31,24 @@ function privateRunDir(prefix) {
 }
 
 // Read the same regular file we checked. Never follow a link or wait on a FIFO.
-function readAuthority(path) {
+function readRegularFile(path, limit, stage, ownerOnly = false) {
   let fd;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const stat = fstatSync(fd);
-    check(stat.isFile() && stat.uid === process.getuid() && !(stat.mode & 0o077) &&
-      stat.size > 0 && stat.size <= 256, 'local authority');
-    const bytes = Buffer.alloc(257);
-    check(readSync(fd, bytes) === stat.size, 'local authority');
+    check(stat.isFile() && stat.size > 0 && stat.size <= limit, stage);
+    if (ownerOnly) check(stat.uid === process.getuid() && !(stat.mode & 0o077), stage);
+    const bytes = Buffer.alloc(stat.size + 1);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const count = readSync(fd, bytes, offset, bytes.length - offset);
+      if (!count) break;
+      offset += count;
+    }
+    check(offset === stat.size, stage);
     return bytes.subarray(0, stat.size);
   } catch {
-    throw new Failure('local authority');
+    throw new Failure(stage);
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
@@ -95,15 +101,16 @@ function run(stage, file, args, { input, ready, ...options } = {}) {
   });
 }
 
+const binaryLimit = 128 * 1024 * 1024;
+
 function loadPackage(dir, target) {
   const path = resolve(dir, program);
-  const stat = lstatSync(path);
-  check(stat.isFile() && stat.size > 0 && stat.size <= 128 * 1024 * 1024, 'binary');
-  const [platform, revision] = readFileSync(join(dir, 'BUILD.txt'), 'utf8').trim().split('\n');
+  const metadata = name => readRegularFile(join(dir, name), 4096, 'package metadata').toString().trim();
+  const [platform, revision] = metadata('BUILD.txt').split('\n');
   check(platform === target && /^[0-9a-f]{40}$/.test(revision), 'build metadata');
-  const bytes = readFileSync(path);
+  const bytes = readRegularFile(path, binaryLimit, 'binary');
   const hash = digest(bytes);
-  check(readFileSync(join(dir, 'SHA256SUMS'), 'utf8').trim() === hash + '  ' + program, 'checksum');
+  check(metadata('SHA256SUMS') === hash + '  ' + program, 'checksum');
   return { path, bytes, hash, revision };
 }
 
@@ -158,7 +165,8 @@ async function scenario(local, remote, hostSide, mode, dir, ssh) {
     await Promise.race([ready.promise, serving.then(() => { throw new Failure('early host exit'); })]);
     const path = join(dir, source);
     if (host === local) {
-      await ssh('upload handoff', 'set -C; cat > ' + download, { input: readAuthority(path) });
+      const input = readRegularFile(path, 256, 'local authority', true);
+      await ssh('upload handoff', 'set -C; cat > ' + download, { input });
     } else {
       const bytes = await ssh('download handoff', 'head -c 257 ' + source);
       check(bytes.length > 0 && bytes.length <= 256, 'remote authority');
@@ -295,8 +303,13 @@ async function main(args) {
   console.log('Billable Droplet. Public Fast uses plaintext test fixtures. Peers and N0 services can observe addresses, IDs, timing and volume.');
   const dir = privateRunDir('fast-smoke-');
   try {
-    loopback(await run('local loopback', client.path, ['loopback'], { cwd: dir }));
-    await provision(dir, args[1], client, server);
+    // Preserve executable permissions and macOS quarantine metadata. Recheck
+    // the private copy before executing it, even if the source was replaced.
+    const path = join(dir, program);
+    await run('stage local adapter', '/bin/cp', ['-P', client.path, path]);
+    check(digest(readRegularFile(path, binaryLimit, 'staged binary')) === client.hash, 'staged checksum');
+    loopback(await run('local loopback', path, ['loopback'], { cwd: dir }));
+    await provision(dir, args[1], { path }, server);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
