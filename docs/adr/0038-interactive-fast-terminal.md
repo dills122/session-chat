@@ -12,6 +12,15 @@ Use the existing [offline import](0037-import-fast-handoffs-offline.md),
 capability verification, SQLCipher transaction and Welcome delivery path.
 There is no new admission method, membership factory or persistent chat log.
 
+The **Import and join** menu selection asks for the host ID and one explicit
+download path. It uses the same offline invitation import as the command
+line, targeting a fresh private process directory. Each prompt allows three
+attempts and `/quit`. Only a valid ID and a successful import can dispatch
+Join. The ordinary join reader still checks the protected copy. The menu
+removes its directory on return, including connection failure. It never
+removes the chosen source. The direct `join` command still requires a
+previously imported file.
+
 The joining terminal displays the first six bytes of its KeyPackage reference
 as twelve lowercase hex digits. The host displays the same field from the
 [approval context](0022-use-a-provider-neutral-approval-context.md) after

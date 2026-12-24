@@ -4,9 +4,6 @@ Use test messages only. This experimental client uses public Iroh N0 services.
 Peers and infrastructure may observe addresses, timing and traffic volume.
 Terminal scrollback can retain messages.
 
-On RC5, run the guest import command below before joining, even from the
-menu. In the menu, paste the full path to the imported copy without quotes.
-
 ## Download and verify
 
 1. For [RC5](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.5), choose
@@ -35,11 +32,29 @@ source build instead.
 On macOS and Linux, run `chmod +x ./sessionctl-chat` after verification.
 Use an interactive terminal. Choose one host and one guest.
 
+Run `.\sessionctl-chat.exe` in Windows PowerShell or `./sessionctl-chat` on
+macOS or Linux. Choose **H** to host. On the guest, follow the menu label.
+
+- **[J] Join (RC5)** — Run the guest import command below before opening
+  the menu. Choose **J**, paste the host ID, then paste the full path to
+  the imported copy without quotes.
+- **[J] Import and join** — Choose **J**, paste the host ID, then the full
+  path to the downloaded chat invitation. Windows **Copy as path** works
+  with its quotes. The menu checks the file offline and joins with a
+  temporary private copy. You have three attempts per prompt. Type
+  `/quit` to cancel. Remove your download separately when finished.
+
+### Optional direct commands
+
+If you skip the menu, import the download before running `join`.
+
 | Step | macOS or Linux | Windows PowerShell |
 | --- | --- | --- |
 | Host starts | `./sessionctl-chat host` | `.\sessionctl-chat.exe host` |
 | Guest imports | `./sessionctl-chat import "$HOME/Downloads/invitation.v2" "$HOME/guest.v2"` | `.\sessionctl-chat.exe import "$HOME\Downloads\invitation.v2" "$env:LOCALAPPDATA\guest.v2"` |
 | Guest joins | `./sessionctl-chat join HOST_ID "$HOME/guest.v2"` | `.\sessionctl-chat.exe join HOST_ID "$env:LOCALAPPDATA\guest.v2"` |
+
+### Compare and approve
 
 The host shares the displayed ID and invitation file through an authenticated,
 confidential channel within five minutes. Windows hosts can open
