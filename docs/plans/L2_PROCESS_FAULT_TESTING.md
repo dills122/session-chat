@@ -248,6 +248,13 @@ Both waits share the case deadline. Add no bytes, retries or acknowledgements.
 All eight joiner attempts must conflict without mutation. Evidence sweeps
 retain their frame deadlines.
 
+On a retry verifier timeout, terminate and reap first. Report a fixed stage
+from the remaining one-use inputs and bounded stdout. Two remaining inputs
+indicate startup. A remaining key alone indicates input handling. Once both are gone,
+distinguish timeout before or after observed output. Inconsistent or unreadable
+signals yield a generic verifier timeout. These are observations after reaping.
+Even complete output on timeout cannot confirm a conflict.
+
 L2-5 keeps bounded in-memory `l2-io-observation-v1` diagnostics
 (`publication=prohibited`, never `result=pass` or public integrity, schema,
 retry, provenance, artifact-binding or redaction claims). L2-8 alone renders

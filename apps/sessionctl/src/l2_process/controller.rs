@@ -668,6 +668,9 @@ fn run_controller(
         Ok(status) => status,
         Err(error) => {
             verifier.terminate_and_reap()?;
+            if config.probe.is_retry_conflict() && error == ManagedChild::WAIT_TIMEOUT {
+                return Err(retry_verifier_timeout(root, &mut verifier.stdout));
+            }
             return Err(error);
         }
     };
@@ -735,6 +738,33 @@ fn run_controller(
         child_cleanup: true,
         evidence_binding,
     })
+}
+
+// Inspect only existing signals after reaping. The verifier consumes its
+// fixture, then its key, then writes a final verdict. No verdict can pass here.
+pub(super) fn retry_verifier_timeout(
+    root: &Path,
+    stdout: &mut resources::PipeReader,
+) -> SessionCtlError {
+    let present = |name| match fs::symlink_metadata(root.join(name)) {
+        Ok(metadata) if metadata.is_file() => Some(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(false),
+        _ => None,
+    };
+    let unknown = stage("L2 retry verifier timeout");
+    match (
+        present(VERIFIER_CASE_FIXTURE_NAME),
+        present(VERIFIER_KEY_NAME),
+    ) {
+        (Some(true), Some(true)) => stage("L2 retry verifier startup timeout"),
+        (Some(false), Some(true)) => stage("L2 retry verifier input timeout"),
+        (Some(false), Some(false)) => match stdout.collect(PIPE_DRAIN_WAIT) {
+            Ok(bytes) if bytes.is_empty() => stage("L2 retry verifier timeout before output"),
+            Ok(_) => stage("L2 retry verifier timeout after output"),
+            Err(_) => unknown,
+        },
+        _ => unknown,
+    }
 }
 
 fn parse_retry_conflict_evidence(
