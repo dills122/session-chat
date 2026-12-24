@@ -9,8 +9,8 @@ Passing CI cannot establish production readiness.
 
 | Job | Enforced evidence |
 | --- | --- |
-| Rust | Exact toolchain and locked graph; all-target/all-feature Clippy and tests on pinned Linux, macOS, and Windows runners; formatting, doctests, and warning-free rustdoc on Linux |
-| L2 evidence | Three-OS recovery and candidate checks. Non-PR runs add the full I/O matrix and attestation. Verify provenance separately (ADRs 0028/0030). |
+| Rust | Exact toolchain and locked graph, all-target/all-feature Clippy and tests on Linux and Windows, plus formatting, doctests and warning-free rustdoc on Linux |
+| L2 evidence | Linux and Windows recovery and candidate checks. Non-PR runs add the full I/O matrix and attestation. Verify provenance separately (ADRs 0028/0030). |
 | Retained Node tools | Pinned Node, coverage policy, setup and sealed-provider tests |
 | Astro project site | Locked install, type check, static build and generated copy comparison |
 | Rust production coverage | Pinned source-based driver; integration-target production measurement; 92.23% workspace lines, 88.00% regions, 85.64% functions, and 90% lines for every vital library component |
@@ -25,16 +25,23 @@ Repository tests bind that list and this threshold tuple to `COVERAGE_POLICY`;
 additions require a reviewed policy and documentation change.
 
 Every PR triggers the same required check, including docs-only changes.
+While hosted macOS runners are unreliable, macOS PR checks
+run the same Rust and L2 steps separately. Review failures, but a queued,
+cancelled or failed Mac job cannot block a merge. Pushes to `master`, nightly
+and manual CI runs still require all three platforms. When capacity stabilizes,
+remove both PR exclusions from the CI matrices and remove the two advisory jobs.
+
 Jobs have timeouts. Checkout drops credentials and default permissions are
 read-only. L2 declares OIDC and attestation write permissions. Its signing
-step runs only outside PRs. Pin remote actions and reusable workflows to full
+step runs only outside PRs. The advisory jobs have read-only access.
+Pin remote actions (including those in local composite actions) and reusable workflows to full
 commits and Docker actions to SHA-256 digests. The checker walks decoded
 YAML keys, including flow and quoted forms (ADR 0028). It rejects aliases,
 tags, complex keys, expressions and multiline action references.
 
 The Rust matrix caches dependency builds by OS, toolchain and locked graph.
 Exclude workspace crates, credentials and installed binaries. Compile on cache
-miss. Any platform failure fails the aggregate gate.
+miss. Any required platform failure fails the aggregate gate.
 
 Evidence manifests use an explicit dependency-free line grammar: blank lines,
 `#` comments, credential-free `https://` sources, or canonical forward-slash
@@ -127,7 +134,7 @@ capture the settings through GitHub when preparing an audit or release.
 - Fuzzing, model/property tests, crash injection, Miri, and sanitizers become
   required when their parser, persistence, FFI, or state-machine surfaces land.
 - Platform-native macOS, Windows, and Linux behavior tests begin with their
-  adapters; the shared workspace build/lint/test matrix is already required.
+  adapters. The shared workspace checks run on all three platforms.
 - Image scanning begins with deployable OCI images.
 - Runnable test archives now exist. Track SBOMs, binary attestations, signed
   reproducible updates and protected release environments as open work.
