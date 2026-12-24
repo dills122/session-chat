@@ -6,93 +6,55 @@ Date: 2026-08-16
 
 ## Context
 
-The v2 design now separates session security, admission, rendezvous, and
-transport; defines a threat model; describes GitHub, capability, and credential
-admission; and has a concrete sealed invitation-provider spike. The remaining
-unknowns are important, but they no longer prevent testing the central product
-claim: two people can establish an end-to-end encrypted disposable session
-without making GitHub, a mailbox service, a GUI, or a production network part of
-the security core.
-
-Continuing broad research would defer the highest-value evidence. Beginning with
-a cleanup or in-place rewrite of the Angular/NestJS prototype would also couple
-the new protocol to legacy JWT, Socket.IO, Redis, and wire assumptions before the
-new state machine has proved itself.
+Layer separation, threat modeling, GitHub/capability/credential designs and the
+sealed invitation-provider spike made a direct test worthwhile. Can two people
+establish disposable end-to-end encryption independently of GitHub, mailbox
+services, GUIs and production networks? More research would delay evidence.
+Rewriting Angular/NestJS in place would inherit JWT, Socket.IO, Redis and wire
+assumptions.
 
 ## Decision
 
-Begin Phase 1 implementation. Preserve the legacy application and build a new
-Rust protocol laboratory alongside it. Do not perform a destructive cleanup or
-move legacy code until the first encrypted end-to-end milestone passes.
+Start a capability-only, two-person, headless Rust laboratory in memory without
+external services. The original plan prohibited moving or removing legacy code
+until encrypted end-to-end success. ADR 0006 superseded
+coexistence and timing. Scope and acceptance still apply with [ADR
+0029](0029-split-phase-one-crash-atomicity-from-rollback-resistance.md).
 
-ADR 0006 later superseded the coexistence and cleanup timing in this paragraph.
-The capability-only, two-person, in-memory, headless scope and acceptance
-evidence below remain in force as re-scoped by
-[ADR 0029](0029-split-phase-one-crash-atomicity-from-rollback-resistance.md).
-
-The first slice is deliberately capability-only, two-person, in-memory, and
-headless. It has no external service dependency.
-
-Before implementation changes begin:
-
-1. Land the design documents and invitation-provider spike as a reviewable baseline.
-2. Mark the final unchanged legacy baseline with a `legacy-v1` tag or equivalent.
-3. Do v2 work on a feature branch rather than directly on `master`.
-
-These are preparation steps for the implementation change; this ADR does not by
-itself create a commit, tag, or branch.
+Prerequisites for implementation (separate actions from this decision) were to
+land the reviewed design and spike, tag the last unchanged legacy baseline
+`legacy-v1` or equivalent, and branch off `master` for v2.
 
 ## Initial workspace
 
-The target shape is:
+Introduce crates incrementally. Each commit must run and preserve ownership.
 
-```text
-crates/
-├── session-protocol
-├── session-core
-├── session-crypto-mls
-├── session-admission
-├── admission-capability
-├── session-transport
-└── transport-memory
-apps/
-└── sessionctl
-```
-
-Responsibilities:
-
-- `session-protocol` owns versioned wire objects, limits, and canonical serialization.
-- `session-core` owns invitation, join, approval, membership, and session state machines.
-- `session-crypto-mls` adapts the selected MLS implementation and protected persistence.
-- `session-admission` defines proof verification and session-key binding contracts.
-- `admission-capability` implements single-use secret-capability admission.
-- `session-transport` defines delivery of opaque envelopes only.
-- `transport-memory` provides deterministic loss, duplication, reordering, and replay tests.
-- `sessionctl` drives complete flows without a GUI or network service.
-
-Crates may be introduced incrementally if each commit remains runnable and the
-ownership boundaries above are not collapsed for convenience.
+- `crates/session-protocol` owns canonical versioned wire objects and limits.
+- `crates/session-core` owns invitation, join, approval, membership and session
+  state machines.
+- `crates/session-crypto-mls` adapts MLS and protected persistence.
+- `crates/session-admission` defines proof verification and session-key binding.
+- `crates/admission-capability` admits via single-use secret capability.
+- `crates/session-transport` delivers only opaque envelopes.
+- `crates/transport-memory` tests deterministic loss, duplication, reordering
+  and replay.
+- `apps/sessionctl` runs complete headless flows offline.
 
 ## First complete flow
 
-The first milestone must demonstrate one complete story:
-
 1. Alice creates a bounded, expiring, single-use capability invitation.
-2. Bob opens it, creates a fresh session-scoped member key, and sends an encrypted
-   join request whose proof is bound to that invitation and key.
-3. Alice validates the request and explicitly approves Bob.
-4. Alice creates or advances the MLS group and sends Bob an MLS Welcome.
-5. Alice and Bob exchange encrypted application messages over the memory transport.
-6. Alice removes Bob and advances the epoch.
-7. Bob cannot decrypt messages from the new epoch.
+2. Bob opens it, generates a fresh session member key and sends an encrypted
+   join proof bound to both.
+3. Alice validates and explicitly approves Bob, creates or advances the MLS
+   group and sends Welcome.
+4. Both exchange encrypted application messages over memory transport.
+5. Alice removes Bob and advances the epoch. Bob cannot decrypt new messages.
 
 ## Milestone acceptance evidence
 
-The slice is not complete until every stable criterion below maps to passed
-evidence or an explicit superseding ADR in the canonical Phase 1 closeout
-ledger. ADR 0029 separates application-crash atomicity from stale-snapshot
-rollback resistance; the latter remains required later but is not a Phase 1
-completion claim.
+The [closeout ledger](../evidence/phase1-closeout.md) must map every criterion
+to passing evidence or a superseding ADR. ADR 0029 requires application-crash
+atomicity now and stale-snapshot resistance later.
 
 <!-- phase1-acceptance-criteria:start -->
 - `P1-INVITATION-PUBLIC-SECRECY` — A copied public invitation does not disclose or derive a session/group key.
@@ -114,38 +76,31 @@ targets in addition to example-based tests.
 
 ## Research allowed inside the slice
 
-Research is bounded to decisions that directly unblock the milestone:
+Research only milestone blockers.
 
-1. Select a reviewed MLS implementation, crypto provider, ciphersuite, and persistence
-   strategy. Avoid unreleased APIs, experimental extensions, and sensitive debug output.
-2. Select deterministic canonical encodings for invitations and protocol envelopes,
-   with explicit versioning and rejection of ambiguous or non-canonical inputs.
-3. Select a maintained RFC 9180 HPKE implementation for pre-membership objects;
-   do not build a custom HPKE construction.
+1. Choose reviewed MLS, provider, suite and persistence, avoiding unreleased
+   APIs, experimental extensions and sensitive debug output.
+2. Require deterministic versioned canonical invitation and envelope encodings
+   rejecting ambiguity and alternate representations.
+3. Choose maintained RFC 9180 HPKE for pre-membership objects. Forbid custom
+   constructions.
 
-Record each consequential selection in an ADR with exact dependency versions,
-feature flags, trust assumptions, and removal or upgrade conditions. Other
-research stays in `docs/RESEARCH_BACKLOG.md` unless the milestone exposes a real
-blocker.
+Record consequential choices, exact versions, features, trust assumptions and
+upgrade/removal conditions in ADRs. Keep other research in
+`docs/RESEARCH_BACKLOG.md`.
 
 ## Excluded from Phase 1
 
-Do not add these to the first slice:
-
-- GitHub identity or an identity bridge
-- SSI, DIDs, verifiable credentials, wallets, or OpenID4VP
-- the sealed invitation provider as a deployed dependency
-- Iroh, relay infrastructure, or Docker deployment
-- Katzenpost or any production mixnet
-- Tauri or the Angular v2 interface
-- attachments, large groups, multi-device state, or recovery
-
-The interfaces must permit these later, but speculative implementations would
-weaken the value of the first proof.
+Design interfaces for later integration. Exclude GitHub and identity bridges,
+SSI, DIDs, verifiable credentials, wallets, OpenID4VP, deployed sealed
+invitation providers, Iroh, relays, Docker deployment, Katzenpost and production
+mixnets, Tauri or Angular v2, attachments, large groups, multi-device state and
+recovery.
 
 ## Integration order after the milestone
 
-After the capability/memory slice passes, add one independent variable at a time:
+The original sequence added one variable at a time after the memory slice.
+See the [roadmap](../ROADMAP_V2.md) for current priorities.
 
 1. GitHub admission through the same admission interface
 2. sealed first-contact mailbox and invitation-provider integration
@@ -159,12 +114,7 @@ tests as the control path.
 
 ## Consequences
 
-- Useful implementation work starts now while research remains evidence-driven.
-- The legacy prototype stays available for UX and migration reference without
-  becoming the v2 security foundation.
-- The first milestone will look smaller than the intended product, but it tests
-  the hardest invariants with the fewest moving parts.
-- Some temporary duplication is accepted until the Rust core has earned a
-  migration boundary.
-- Cleanup becomes justified after the protocol core can complete the encrypted
-  two-person flow and its negative tests pass, not before.
+This small implementation tests key invariants while retaining legacy UX and
+migration references outside v2 security. The original plan tolerated
+duplication until encrypted two-person success and passing negative tests
+justified cleanup. See ADR 0006 for revised timing.

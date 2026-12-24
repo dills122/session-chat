@@ -4,12 +4,16 @@ Use test messages only. This experimental client uses public Iroh N0 services.
 Peers and infrastructure may observe addresses, timing and traffic volume.
 Terminal scrollback can retain messages.
 
+On RC5, run the guest import command below before joining, even from the
+menu. In the menu, paste the full path to the imported copy without quotes.
+
 ## Download and verify
 
-1. In the repository's Actions tab, open **Terminal builds**. Choose a
-   successful run for a revision you trust. Pull request builds can contain
-   unreviewed code. Use the same run for both computers.
-2. Download and extract the matching artifact on each computer. Choose
+1. For [RC5](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.5), choose
+   `sessionctl-chat` and use its [build summary](https://github.com/dills122/session-chat/actions/runs/49217334579).
+   For other revisions, choose one trusted **Terminal builds** Actions run
+   for both computers. Pull requests can contain unreviewed code.
+2. Download and extract the matching chat ZIP on each computer. Choose
    `windows-x64`, `macos-arm64` (Apple silicon) or `linux-x64`. Open a
    terminal in the extracted folder. No Rust or Node installation is needed.
 3. Check the revision in `BUILD.txt` and compare the executable's SHA-256

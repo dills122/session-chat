@@ -1,201 +1,96 @@
 # Implementation plan: portable vault-key baseline
 
-Status: completed checkpoint; bounded non-production conformance adapter selected
-
-Date: 2026-08-24
+Completed laboratory plan dated 2026-08-24. PV-04 records historical pins.
+The [workspace](../../Cargo.toml) at RC5 pins `argon2` 0.6.0 and
+`aws-lc-rs` 1.18.1. [ADR 0036](../adr/0036-update-aws-lc-for-patched-rustls.md)
+explains the AWS-LC change.
 
 ## Objective and completion boundary
 
-Determine whether Session Chat can adopt one passphrase-derived key-protection
-baseline with equivalent security intent and failure behavior on macOS,
-Windows, and Linux. The leading candidate derives a key-encryption key with a
-reviewed Argon2id implementation and uses a reviewed AEAD implementation to
-wrap one random 32-byte session/database key.
-
-This workstream is complete only when the decision evidence, versioned format,
-provider-neutral contract, hostile-input tests, and three-OS CI evidence agree.
-It does not add a desktop UI, recovery, native keychain integration, SQLCipher
-product wiring, rollback resistance, device binding, fresh user presence, or a
-production-storage claim.
+Select a portable passphrase protector only when decision evidence,
+versioned format, provider-neutral contract, hostile tests and Linux,
+macOS and Windows CI agree. Exclude desktop UI, native keychains,
+production storage and SQLCipher integration.
 
 ## Decision question
 
-Can the portable candidate be implemented with reviewed Rust dependencies,
-bounded attacker-controlled work, an unambiguous authenticated format, coarse
-fail-closed errors, and one shared conformance suite on the three supported OS
-families without overstating what a human passphrase protects?
+Can reviewed Rust implementations wrap one random 32-byte session/database
+key with equivalent intent and failure behavior across all three platforms,
+bounded hostile work, unambiguous authentication, coarse fail-closed errors
+and shared conformance?
 
 ## Dependency graph and ownership
 
-```text
-PV-01 evidence refresh --------+
-PV-02 repository boundary -----+--> PV-04 decision gate
-PV-03 adversarial test model ---+          |
-                                           v
-                              PV-05 contract + red tests
-                                           |
-                                           v
-                              PV-06 smallest implementation
-                                           |
-                                           v
-                              PV-07 docs, review, full gates
-```
-
-The lead agent owns this execution index, the final decision, integration,
-documentation reconciliation, and full-repository validation. Read-only lanes
-may proceed in parallel, but no implementation begins until PV-04 records a
-clear selected, rejected, or experiment-only outcome.
+PV-01–03 ran independently, read-only. The lead owned this index,
+decision, integration, documentation and gates. Only selection at PV-04
+permitted PV-05 → PV-06 → PV-07. All items completed.
 
 ## Work items
 
 ### PV-01: cryptographic construction and dependency evidence
 
-**Owner:** research lane
-
-**Status:** completed
-
-**Scope:** Compare current reviewed Argon2id and AEAD implementation options,
-their exact dependency/features surface, RFC 9106 conformance, parameter and
-resource controls, nonce/salt requirements, memory handling, and supported
-Rust targets. Prefer standards, upstream documentation, audits, and repository
-lockfile evidence.
-
-**Acceptance:** The retained evidence separates documented facts, repository
-observations, inferences, and unknowns; recommends exact versions/features or
-rejects the candidate; and states what must be measured rather than copied
-from a standard.
-
-**Verification:** Links resolve to primary sources; exact candidate APIs and
-dependency graph can be reproduced; no product assurance is inferred from a
-crate name or algorithm alone.
+Research compared Argon2id and AEAD options, exact features, APIs,
+RFC 9106 compliance, parameters, resources, nonce/salt, memory and Rust
+targets. Verify primary links and reproduce dependency graphs from
+standards, upstream docs, audits and lockfile. Distinguish documented
+facts, repository observations, inference and unknowns. Recommend pins
+or reject, specifying measurements without inferring product assurance.
 
 ### PV-02: repository integration boundary
 
-**Owner:** repository-analysis lane
-
-**Status:** completed
-
-**Scope:** Map the smallest provider-neutral change across `session-storage`,
-`storage-sqlcipher`, workspace dependencies, and existing conformance tests.
-Preserve session-scoped lifecycle authority and keep the raw key outside the
-copied database.
-
-**Acceptance:** Recommend exact files and API ownership, identify dependency
-direction and compatibility constraints, and explicitly defer product wiring
-that is not needed for candidate evidence.
-
-**Verification:** The proposal cites current types/tests and introduces no
-platform identifier or native conditional path into the core contract.
+Repository analysis mapped files, API ownership, dependency direction,
+compatibility, existing types and tests across `session-storage`,
+`storage-sqlcipher` and workspace dependencies. Preserve session-scoped
+authority and keep raw keys outside copied databases. Exclude platform
+identifiers, native branches and product wiring from the core.
 
 ### PV-03: adversarial format and conformance model
 
-**Owner:** security-test lane
-
-**Status:** completed
-
-**Scope:** Define negative cases for wrong passphrases, modified headers,
-ciphertext/tag tampering, nonce/salt substitution, unknown versions/suites,
-truncation/trailing bytes, oversized inputs, excessive KDF work, identifier
-substitution, replay/rollback limits, cancellation, secret redaction, and
-zeroization boundaries.
-
-**Acceptance:** Produce a severity-ranked threat-to-test matrix and identify
-which properties are testable now versus dependent on UI, OS, persistence, or
-external review.
-
-**Verification:** Every attacker-controlled length and work factor has a
-pre-work bound; authenticated context covers every security-relevant public
-field; tests do not claim rollback resistance or secure deletion.
+Security testing ranked threats and cases for wrong passphrases, altered
+headers, ciphertext/tag, nonce/salt or IDs, unknown versions/suites,
+truncation, trailing bytes, oversize, excessive KDF work, replay/rollback,
+cancellation, redaction and zeroization. Verify pre-work bounds and
+authenticated context. Separate UI, OS, persistence and external review gates.
 
 ### PV-04: candidate decision gate
 
-**Owner:** lead agent
+Require a decision packet and ADR fixing construction, format, parameter
+policy, limitations and stop conditions. Rejection or experiment-only
+status halts implementation.
 
-**Status:** completed
-
-**Dependencies:** PV-01, PV-02, PV-03
-
-**Acceptance:** Update the retained decision packet and, if selected for a
-bounded implementation, add an ADR that fixes the exact construction, format,
-parameters or parameter policy, limitations, and stop conditions. Otherwise
-record rejection or experiment-only status and stop before production code.
-
-**Outcome:** Proceed with a bounded non-production conformance adapter using
-exact RustCrypto `argon2` 0.5.3 and the already pinned AWS-LC 1.16.3
-AES-256-GCM implementation. Version 1 accepts one fixed Argon2id v1.3
-measurement profile (`m=65,536 KiB`, `t=3`, `p=4`), a 16-byte random salt, a
-32-byte derived KEK, a 12-byte random nonce, and a random 32-byte wrapped key.
-The profile is an RFC 9106 measurement starting point, not a final performance
-or production parameter claim. ADR 0020 subsequently connects an exact-session
-protector only to the deterministic lifecycle model. The adapter remains
-outside SQLCipher and all product paths until desktop credential acquisition,
-production scheduling, key handoff, persistence, rollback, and three-OS
-measurement gates are decided.
+[ADR 0019](../adr/0019-use-argon2id-and-aes-gcm-for-the-portable-key-wrapper-laboratory.md)
+selected RustCrypto `argon2` 0.5.3 and AWS-LC 1.16.3 AES-256-GCM.
+Version 1 fixes Argon2id v1.3 at `m=65,536 KiB`, `t=3`, `p=4`, random
+16-byte salt, 32-byte derived KEK, random 12-byte nonce and random 32-byte
+wrapped key. This RFC 9106 measurement baseline needs three-OS measurements
+and decisions on desktop credentials, production scheduling, key handoff,
+persistence and rollback before product use.
 
 ### PV-05: provider-neutral contract and failing tests
 
-**Owner:** lead agent
-
-**Status:** completed
-
-**Dependencies:** PV-04 selected outcome
-
-**Acceptance:** Add the smallest versioned wrapped-key value and portable
-protector boundary needed by the decision. Write failing happy-path,
-cross-context, malformed, resource-bound, and redaction tests before logic.
-
-**Verification:** The red test fails for the intended missing behavior; the
-contract contains no OS-specific type, generic serializer, or ambient secret.
-
-**Evidence:** The initial laboratory skeleton returned only `Rejected`; four
-of six integration tests failed on the missing provisioning, unsealing, and
-tamper behavior. The contract now uses exact byte-owned values, a fixed
-102-byte versioned record, a 1,024-byte passphrase limit, and no OS-specific
-type or generic deserializer.
+Test provisioning, unsealing, wrong context, malformed input, tampering,
+resource bounds and redaction first. The `Rejected`-only skeleton failed
+four of six integration tests as intended. Use exact owned bytes, fixed
+102-byte versioned record and 1,024-byte passphrase cap without OS-specific
+types, generic serialization/deserialization or ambient secrets.
 
 ### PV-06: smallest portable implementation
 
-**Owner:** lead agent
-
-**Status:** completed
-
-**Dependencies:** PV-05
-
-**Acceptance:** Implement only enough reviewed Argon2id and AEAD behavior to
-make the retained conformance tests pass. Key, passphrase, and intermediate
-buffers avoid `Clone`, `Debug`, and `Display` and are zeroized where their
-owners permit it. Public failures remain coarse.
-
-**Verification:** Targeted test, Clippy, rustdoc, RFC/known-answer evidence,
-and deterministic cross-platform fixtures pass offline from the lockfile.
-
-**Evidence:** The implementation retains the RFC 9106 Argon2id known-answer
-vector, one byte-exact portable wrapper fixture that also unwraps, and hostile
-format/context/tamper tests. Targeted test and rustdoc checks pass locally;
-final Clippy and whole-workspace evidence are recorded under PV-07.
+Implement only the reviewed construction. Keep coarse public errors.
+Omit `Clone`, `Debug` and `Display` for key, passphrase and intermediate
+buffers, zeroizing where ownership permits. Verify offline from the
+lockfile with RFC 9106 Argon2id vector, deterministic byte-exact wrap/unwrap
+fixture and hostile format/context/tamper tests. Focused tests and rustdoc
+passed locally.
 
 ### PV-07: reconciliation and checkpoint
 
-**Owner:** lead agent
-
-**Status:** completed
-
-**Dependencies:** PV-06
-
-**Acceptance:** Reconcile the threat model, research backlog, architecture,
-roadmap, crate documentation, and decision status. Conduct an independent diff
-review before declaring the checkpoint ready.
-
-**Verification:** Run repository policy checks, complete Rust format/Clippy/
-test/rustdoc gates, dependency policy, and the Linux/macOS/Windows CI matrix.
-Report any check that can only be completed by CI.
-
-**Evidence:** The merged checkpoint passed repository policy, Rust format,
-Clippy, test, rustdoc, dependency policy, retained Node tests, CodeQL, and the
-required Linux/macOS/Windows matrix. Independent security and maintainer review
-found and then verified the capability-lattice correction before merge. This
-closes only the isolated construction plan; ADR 0020 owns the subsequent
-lifecycle-orchestration increment.
+Reconcile threat model, backlog, architecture, roadmap, crate docs and
+decision. Report CI-only checks. Independent security and maintainer
+diff reviews found and verified the capability-lattice fix before merge.
+Repository policy, Rust format, Clippy, tests, rustdoc, dependency policy,
+retained Node tests, CodeQL and all three OS gates passed. ADR 0020 later
+connects the exact-session protector only to the deterministic lifecycle model.
 
 ## Decision constraints carried forward
 

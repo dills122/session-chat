@@ -6,51 +6,37 @@ Date: 2026-08-20
 
 ## Context
 
-The client owns invitation, mailbox, MLS, and session secrets. The existing
-architecture did not define what a future client may do while those secrets are
-sealed, how one selected session becomes available, or how delayed platform
-events are prevented from reopening or resealing a newer state generation.
-
-The retained client-vault hardening proposal compared whole-store wrapping,
-session-scoped sealing, and portable recovery. Session-scoped sealing most
-directly narrows the useful-secret window while still permitting bounded
-receipt of opaque network work. The SQLCipher compatibility spike separately
-showed one promising encrypted transaction engine on one macOS host, but did
-not select production storage or a platform key protector.
+Client-owned invitation, mailbox, MLS and session secrets need protection during
+lock and delayed platform events. Vault research favored sealing per session
+over whole-store wrapping or portable recovery to narrow exposure while
+accepting bounded opaque traffic. One macOS SQLCipher spike suggested
+transaction feasibility only.
 
 ## Decision
 
-Adopt the session-scoped sealed-vault state and capability contract as the
-target for bounded implementation experiments:
+Model one exact session through generation-bound linear transitions.
 
 ```text
 Sealed -> Unlocking -> Open(session) -> Relocking -> Sealed
 ```
 
-- Unlock and relock completions consume linear, generation-bound values.
-  Delayed completions from an older generation fail without changing the
-  current state.
-- Only one exact session is open in the Phase 1 model.
-- Explicit lock, idle timeout, screen lock, sleep, logout, and process exit
-  immediately return the model to `Sealed` and drop the unsealed test key.
-- While sealed or transitioning, decrypt, sign, admission, receive-capability
-  read, acknowledgement, mailbox rotation, and MLS mutation fail before the
-  requested work runs.
-- Every lifecycle state may append only a pre-bounded, canonical
-  `OpaqueEnvelope` to a count-, byte-, and lifetime-bounded inbox.
-- Inbox import requires the exact currently open session and vault generation.
-  Completion removes only the exact local insertion generation; it conveys no
-  remote transport acknowledgement authority.
-- The UI is not a vault or membership authority. A later application boundary
-  must expose narrow commands rather than generic key or database access.
+- Stale unlock/relock completions leave current state unchanged. Explicit lock,
+  idle timeout, screen lock, sleep, logout or exit immediately restore `Sealed`
+  and drop unsealed test keys.
+- While sealed or transitioning, deny decryption, signing, admission,
+  receive-capability reads, acknowledgement, rotation and MLS mutation before
+  execution.
+- Every state accepts only pre-bounded canonical `OpaqueEnvelope` inbox appends
+  within count, byte and lifetime limits. Import requires exact open session and
+  vault generation. Completion removes only that insertion generation without
+  remote acknowledgement rights.
+- UI has no vault/membership authority. Expose narrow commands without generic
+  keys or database access.
 
-`session-storage` retains the first deterministic conformance model. ADR 0020
-separates provider work from lifecycle acceptance: one non-cloneable request is
-bound to the exact vault instance, session, generation, and minimum policy;
-bounded work returns a candidate completion that the lifecycle independently
-accepts or discards. Its clock and deterministic protector remain explicitly
-non-production test providers. The model stores no durable user data and
-exposes no network or UI path.
+In deterministic `session-storage`, ADR 0020 binds one non-cloneable request to
+vault, session, generation and minimum policy. Lifecycle independently accepts
+or discards bounded provider results. Clock and protector are test-only. No
+durable user data, network or UI.
 
 ## Required future gates
 
@@ -70,31 +56,25 @@ Before any user-facing or durability claim:
 
 ## Consequences
 
-- Background opaque receipt does not require unsealing MLS or mailbox rights.
-- Locked-mode behavior is now a falsifiable capability matrix rather than a
-  generic `is_locked` boolean.
-- Session scoping adds lifecycle and key-metadata complexity that the later
-  storage format must own transactionally.
-- Platforms unable to prove fresh user presence must expose a weaker named mode
-  or fail closed; they may not silently inherit another platform's claim.
-- Portable recovery remains deferred because it creates an offline guessing
-  and device-continuity boundary.
+Use a testable capability matrix beyond `is_locked`. Opaque receipt leaves MLS
+and mailbox rights sealed. Persist additional lifecycle/key metadata
+transactionally. Without proven fresh user presence, expose weaker named
+protection or fail closed. Portable recovery introduces offline guessing and
+device continuity risks.
 
 ## Alternatives considered
 
 ### Whole-store device wrapping
 
-Retained as a fallback if per-session scoping cannot preserve atomicity or a
-narrow UI/core boundary. It broadens the useful-secret window to every retained
-session whenever the store is open.
+Fallback if scoping defeats atomicity or narrow UI access. Opening exposes all
+sessions.
 
 ### Portable passphrase recovery
 
-Deferred until the single-device session-scoped model has retained evidence and
-a separate recovery/device-continuity decision exists.
+Deferred pending single-device evidence and separate recovery/continuity
+decision.
 
 ### Select SQLCipher in this decision
 
-Rejected. The compatibility spike is local evidence only. Cross-platform
-builds, dependency governance, lifecycle faults, actual Session Chat MLS
-integration, and platform-vault behavior remain gates.
+Rejected pending cross-platform builds, dependency review, lifecycle faults,
+real MLS integration and platform-vault tests.

@@ -1,61 +1,37 @@
 # Session Chat transport abstraction version 1
 
-Status: accepted for incremental internal implementation; a generalized
-runtime-neutral dispatch trait exists, the deterministic memory adapter has
-adopted it, and no production network adapter exists
-
-Date: 2026-08-20
-
-Governing decisions: ADR 0001, ADR 0003, ADR 0010, and accepted ADR 0015
+Accepted internal contract dated 2026-08-20 under ADRs 0001, 0003, 0010
+and 0015. Memory and [experimental connected FastV1](../evidence/transport-iroh-fast.md)
+use runtime-neutral dispatch. No production network adapter is certified.
 
 ## Purpose
 
-This document defines the contract that the existing `session-transport` crate
-must expose when it is generalized beyond its local one-Welcome adapter. It is
-intentionally independent of Iroh,
-Tor/Arti, SimpleX SMP, Katzenpost, Nym, Veilid, Reticulum, or any service
-operator.
-
-The abstraction exists to make transport substitution safe. It is not a claim
-that every adapter provides the same privacy, reliability, ordering, latency,
-or availability.
+Generalize `session-transport` beyond one local Welcome. Permit substitution
+independent of Iroh, Tor/Arti, SimpleX SMP, Katzenpost, Nym, Veilid, Reticulum
+or service operator. Privacy, reliability, ordering, latency and availability
+vary by deployment.
 
 ## Normative language
 
-The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHOULD**, **SHOULD NOT**,
-and **MAY** describe the proposed contract that implementation work must either
-follow or explicitly revise through the ADR process.
+**MUST**, **MUST NOT**, **REQUIRED**, **SHOULD**, **SHOULD NOT** and
+**MAY** govern implementation. Revise the contract explicitly through ADRs.
 
 ## Goals
 
-The contract must make these properties easy to preserve:
-
-- the protocol core emits one canonical opaque envelope format;
-- identity and admission data never enter transport-specific metadata;
-- mailbox operations receive only the authority required for that operation;
-- unordered and duplicate delivery cannot repeat protocol state transitions;
-- retry, expiry, resource, and polling work remain bounded;
-- a selected profile cannot silently weaken itself through adapter fallback;
-- a transport can be replaced without changing MLS or admission semantics;
-- adapter behavior can be tested through one deterministic conformance suite;
-  and
-- user-visible claims are attached to reviewed profiles and deployments, not to
-  an adapter name alone.
+Preserve one canonical opaque envelope format and MLS/admission semantics
+across adapters. Exclude identity and admission data from transport metadata.
+Grant only required rights. Prevent repeated state transitions under reorder
+or duplication. Bound retry, expiry, resources and polling. Prevent silent
+downgrade. Share deterministic conformance and tie claims to reviewed
+profiles and deployments.
 
 ## Non-goals
 
-The abstraction does not:
-
-- publish or discover invitations;
-- verify admission evidence;
-- create or mutate MLS membership;
-- define application-message ordering;
-- make unreliable networks reliable without protocol-level state;
-- assign a scalar privacy or anonymity score;
-- allow arbitrary fallback chains;
-- turn a DHT, relay, onion network, or mixnet into a trust anchor;
-- hide adapter-specific deployment and observability requirements; or
-- provide evidence for a public security claim by type-checking alone.
+Transport excludes invitation publication/discovery, admission verification,
+MLS membership changes, application ordering, reliability without protocol
+state, scalar privacy/anonymity scores and arbitrary fallback chains. DHTs,
+relays, onion networks and mixnets confer no trust. Deployment and observer
+requirements remain adapter-specific. Type checking cannot prove public claims.
 
 ## Layer model
 
@@ -143,10 +119,10 @@ isolation.
 
 Initial reserved profile identifiers are:
 
-| Profile identifier | Intended semantics | Initial status |
+| Profile identifier | Intended semantics | Status |
 | --- | --- | --- |
-| `session-chat.transport.local.v1` | Deterministic local testing; no network or privacy claim | Phase 1 target |
-| `session-chat.transport.fast.v1` | Low latency; direct peer address or relay metadata may be exposed | Later implementation |
+| `session-chat.transport.local.v1` | Deterministic local testing; no network or privacy claim | Phase 1 retained |
+| `session-chat.transport.fast.v1` | Low latency; direct peer address or relay metadata may be exposed | Connected experiment |
 | `session-chat.transport.private-interactive.v1` | Low-latency anonymity network; no direct peer or ordinary relay path; timing-correlation caveat | Research |
 | `session-chat.transport.private-mixnet.v1` | Delayed mixing, padding, and fail-closed network isolation | Research |
 | `session-chat.transport.off-grid.v1` | Explicit disruption-tolerant non-Internet path | Deferred research |
@@ -258,7 +234,7 @@ and safe to reject after restart or rotation.
 
 ### First implemented contract values
 
-The first internal stabilization increment implements only:
+The first internal increment established these values.
 
 - the five closed reserved version 1 `TransportProfileId` values;
 - a 96-byte lowercase ASCII `AdapterId` grammar for local binding and diagnostics;
@@ -269,44 +245,32 @@ The first internal stabilization increment implements only:
 - the context-free `TransportFailureCode`, `RetryAdvice`, and
   `TransportFailure` boundary.
 
-This value increment did not itself implement capability erasure or delivery.
-A later Phase 1 increment added a narrow synchronous `EnvelopeTransport` trait
-with associated right-specific types and a separate deterministic
-`transport-memory` implementation. A subsequent additive increment implements
-the budget-aware `EnvelopeDelivery` trait below in that memory adapter while
-retaining the narrow compatibility surface. Later increments add LocalV1
-binding and coordination plus the provider-neutral lifecycle/receive-owner
-contract described below. Durable product receive state, a reusable lifecycle
-provider, and networking remain separate work.
+The initial values excluded capability erasure and delivery. Separate
+`transport-memory` supports synchronous `EnvelopeTransport` compatibility
+with associated rights and budget-aware `EnvelopeDelivery`. Phase 1 added
+local binding, coordination and lifecycle/receive-owner model evidence.
+Durable product receive ownership remains open.
 
-The first binding increment adds a LocalV1-only manifest and binder. It admits
-exactly one selected profile and no fallback list; requires schema version 1,
-the exact local byte/count ceilings, full deposit/poll/acknowledgement support,
-coordinator-owned retries, zero cursor support, no egress, no background work,
-and in-process no-network enforcement; and emits a non-secret binding record.
-All reserved nonlocal profiles remain rejected until their own reviewed
-requirements and enforcement exist.
+The LocalV1 binder accepts one profile without fallback. Require schema v1,
+exact byte/count ceilings, deposit/poll/acknowledgement, coordinator retries,
+no cursor, egress or background work, in-process no-network enforcement
+and a non-secret binding record. Nonlocal profiles need separate reviewed
+requirements and enforcement.
 
 ### First local capability-boundary evidence
 
-The next internal sub-increment extracts the existing local receive and
-acknowledgement capabilities behind private fields and crate-only constructors.
-Compile-fail tests prove that the local deposit, receive, and acknowledgement
-rights cannot occupy one another's typed positions, that receive and
-acknowledgement authority are not `Clone` or `Debug`, and that `DeliveryId`
-cannot authorize acknowledgement. A seeded rejection fixture proves ordinary
-error diagnostics contain neither authority nor ciphertext bytes.
-
-This is evidence for the local compatibility boundary, not a provider-neutral
-capability representation. The local one-use profile still issues no rotation
-authority. The later provider-neutral lifecycle contract does not retrofit
-rotation onto LocalV1; provider implementation, revocation storage, and
-serialization remain gated on P1-5 or a separately reviewed profile.
+Local receive and acknowledgement capabilities have private fields and
+crate-only constructors. Compile-fail tests reject substitutions among
+these and deposit, `Clone` or `Debug` on receive/acknowledgement rights
+and `DeliveryId` as acknowledgement authority. Seeded rejection errors
+exclude authority and ciphertext. This local compatibility evidence
+doesn't generalize issuance. LocalV1 never issues rotation rights.
+P1-5 covers reusable model behavior only. Product providers, revocation
+storage and serialization need separate profile review.
 
 ### First bounded operation-request values
 
-The next additive internal increment fixes these provider-neutral ceilings
-before adapter dispatch:
+Enforce these ceilings before dispatch.
 
 - an opaque cursor is 1 through 256 bytes;
 - one poll requests 1 through 64 envelopes and at most 4 MiB of aggregate
@@ -326,26 +290,17 @@ the non-authorizing delivery identifier. `AcknowledgementReceipt` is an
 identifier-free unit-like accepted outcome so implementations cannot reveal
 which identifiers were previously absent or acknowledged.
 
-The initial request/receipt sub-increment did not implement a received batch.
+Match each non-authorizing delivery ID to one `CanonicalEnvelope`.
+Against the originating `PollRequest` reject excess count, excess aggregate
+canonical bytes, duplicate IDs or envelopes expired at supplied local time.
+Allow empty results. Next cursor is only a continuation hint. Omit ordinary
+diagnostics for batches and items.
 
-The additive receive-batch value then pairs each non-authorizing delivery ID
-with one `CanonicalEnvelope` and validates the result against the originating
-`PollRequest`. It rejects excess item count, aggregate canonical bytes above the
-request, and any envelope expired at the supplied local wall time. Empty results
-are valid, duplicate delivery IDs are rejected, and a next cursor remains only an opaque continuation hint. The batch
-and each item omit ordinary diagnostics. A reusable checkpoint creates a poll
-request carrying its complete non-authorizing binding, owner CAS revision,
-checkpoint-position kind, and exact cursor bytes;
-`ReceiveBatch` preserves that marker so only the exact originating checkpoint
-can construct the page-commit transition. Ordinary LocalV1 polls remain
-unbound and cannot enter the reusable receive-state path.
-
-This batch validation does not replace an adapter's requirement to bound remote
-response bytes before allocation or decoding, validate cursor state, or stop
-work at the monotonic deadline. The subsequent dispatch and lifecycle
-increments fix the shared async/clock and state-transition mechanics described
-below. A reusable provider and provider-wide conformance evidence remain P1-5
-work; the deterministic LocalV1 memory adapter remains cursorless.
+Reusable poll requests carry full non-authorizing binding, owner CAS revision,
+position kind and exact cursor bytes. `ReceiveBatch` preserves this marker.
+Only the originating checkpoint can build the page commit. Unbound cursorless
+LocalV1 polls cannot enter that path. Adapters still bound remote bytes
+before allocation/decoding, validate cursors and stop at monotonic deadlines.
 
 ## Delivery interfaces
 
@@ -400,19 +355,13 @@ trait MailboxLifecycle: Send {
 }
 ```
 
-The three provider-neutral outer wrappers remain different Rust types even if
-an adapter reuses one inner provider-material type. They prevent direct
-substitution of an already-issued wrapper at another operation position. They
-do not make cross-right derivation safe: every adapter issuance path must ensure
-material for one right cannot derive another and must validate operation,
-mailbox, generation, and expiry scope. Cloning and serialization policy is
-reviewed per right: deposit endpoints may support controlled transfer, while
-receive, acknowledgement, and rotation capabilities should be non-`Clone` by
-default as stated above. Public wrapper construction and borrowing exist so
-adapters can live in separate crates; they are not authority factories. The
-retained narrow compatibility surface remains separate. This closes only the
-positional gap in using associated type names alone; provider conformance closes
-the authority-issuance gap.
+Provider-neutral outer wrappers prevent positional substitution even with
+identical inner types. Public construction and borrowing support external
+crates without conferring authority. Every provider must prevent cross-right
+derivation, validate operation, mailbox, generation and expiry, and review
+cloning and serialization per right. Allow controlled deposit transfer.
+Default other rights to non-`Clone`. Verify issuance independently of wrapper
+typing and the separate compatibility interface.
 
 `MailboxLifecycle` is separate because direct and transient delivery adapters
 may not own mailbox continuity. The service or adapter that implements rotation
@@ -787,45 +736,31 @@ profiles. Adapter self-report is insufficient.
 
 ### Deterministic memory adapter
 
-The deterministic memory adapter currently scripts exact delivery, loss,
-duplication, and hold/release reordering under the generalized boundary. It
-also supplies bounded persistent outage, one-shot corrupt polling, exact-byte
-stale replay, before/after-commit acknowledgement-result loss, and a
-secret-free count snapshot. It rejects every supplied cursor until persisted
-cursor state is implemented. The publish-disabled conformance crate owns the
-strict canonical adverse-trace v1 parser, hostile fixtures, and a first
-normalized virtual-control runner. That runner generates test-only fixtures in
-memory, maps randomized provider values to aliases only after exact canonical
-byte comparison, replays one retained lifecycle trace twice against fresh
-memory adapters, and rejects non-quiescent adapter-reported completion. It is
-LocalV1-only and rejects other profile labels until binding exists.
+`transport-memory` scripts delivery, loss, duplication, hold/release
+reordering, persistent outage, one-shot corrupt polls, exact stale replay
+and acknowledgement-result loss before/after commit. It rejects every
+cursor and exposes only bounded secret-free counts.
 
-Receipt aliases are exact bindings: an idempotent retry reuses the same alias,
-mailbox, envelope, and provider receipt. Poll normalization verifies that exact
-binding before emitting an alias pair. `poll-once-drop` has one terminal
-`future-dropped` expectation. The bounded driver waits up to one second for a
-wake after `Poll::Pending`, including before that drop, and rejects a
-future that does not wake within the harness bound. Adapter snapshots include
-active operations so drop cleanup participates in final quiescence. Normalized
-retry delays use the exact closed token `after-ns:<nanoseconds>`, bounded from 1
-through 3,600,000,000,000, rather than a lossy whole-second representation.
+Publish-disabled `transport-conformance` owns strict v1 parsing, hostile
+fixtures and the LocalV1-only virtual runner. Reject other labels.
+Generate fixtures in memory. Normalize random values only after canonical
+byte equality. Double-replay lifecycle traces on fresh adapters and require
+quiescence, including snapshot active-operation counts.
 
-The composed LocalV1 verdict fixture now executes corruption, stale replay,
-cursor invalidation, both acknowledgement-loss points, total unavailability,
-duplication, and expiry. Deliberately defective adapter bridges prove that the
-runner rejects changed exact-retry receipts, cross-mailbox batches, skipped
-deadline checkpoints, and leaked work after drop; seeded provider context
-cannot enter its closed diagnostics. The complete shared verdict suite still
-needs executable cases for:
+Reuse the same receipt alias, mailbox, envelope and receipt on exact retry.
+Poll verifies this binding before emitting aliases. `poll-once-drop` expects
+only terminal `future-dropped`. After `Poll::Pending` require wake within
+one second, even before drop. Encode exact retry delay as
+`after-ns:<nanoseconds>` from 1 through 3,600,000,000,000.
 
-- arbitrary delay;
-- exhaustive authority and resource-bound combinations; and
-- profile-specific cases once bindings exist.
-
-Queue saturation is retained separately: the bounded eight-envelope fixture
-rejects the ninth deposit, drains and acknowledges the accepted set, reaches
-quiescence, double-replays byte-identically, and detects an over-accepting
-bridge.
+Composed verdicts cover corruption, stale replay, cursor rejection, both
+acknowledgement-loss points, outage, duplication and expiry. Defective bridges
+expose changed receipts, cross-mailbox batches, skipped deadlines, leaked
+drop work and seeded context in diagnostics. The eight-slot saturation trace
+rejects deposit nine, drains and acknowledges all eight, reaches quiescence,
+double-replays identically and catches over-acceptance. P1-5 also covers
+bounded arbitrary delay and the Phase 1 authority/resource matrix. Each
+new binding needs its own profile cases.
 
 The same scripted trace format should drive later adapter integration tests
 where practical.
@@ -872,18 +807,15 @@ updating ADR 0010 or superseding ADR 0015.
 - Network-broker design for libraries that normally own sockets.
 - Stable redacted diagnostic context beyond the initial context-free error
   code and retry advice.
-- Whether the generalized memory control path should be extracted from
-  `session-transport` after the first stabilization slice; the existing local
-  Welcome evidence remains in place during that slice.
 
-These are implementation-planning questions. They do not reopen the decisions
-that transport is opaque, right-specific, profile-bound, and fail-closed.
+The generalized memory control path now lives in `transport-memory`.
+`session-transport` retains local Welcome compatibility. Opaque,
+right-specific, profile-bound and fail-closed semantics remain fixed.
 
 ## Phase 1 closeout conformance clarification
 
-ADR 0025 and the [closeout matrix](../evidence/phase1-closeout.md) supersede
-historical statements above that defer the bounded P1-5 model suite. They do
-not certify future network adapters. External providers inspect the read-only
+ADR 0025 and the [closeout matrix](../evidence/phase1-closeout.md) cover
+the bounded P1-5 model only. External providers inspect the read-only
 `PollRequest::receive_binding()` and compare its exact `binding()` with their
 authenticated receive authority. Batch construction alone is not provenance.
 The deterministic provider uses the explicit schema-2 cursor fixture, rejects

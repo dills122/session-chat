@@ -7,21 +7,14 @@ Date: 2026-08-16
 
 ## Context
 
-The original design bound admission evidence to a generic "proposed session
-member public key" while carrying an MLS KeyPackage separately. Independently
-validating those objects does not prove that the identity or capability evidence
-authorizes the MLS leaf that will join. An attacker could present evidence for
-key A and substitute a valid KeyPackage controlled by key B.
-
-MLS `BasicCredential` also does not itself define the semantic binding between
-its identity bytes and its signature key. Session Chat must define and verify
-that application-level authentication binding.
+Separate checks let proof for key A authorize substitution of key B's valid MLS
+KeyPackage. Session Chat must also authenticate the link between
+`BasicCredential` identity bytes and signature key.
 
 ## Decision
 
-For the initial MLS profile, "session member key" means the signature public key
-authenticated by the leaf node in the exact KeyPackage being proposed. Every
-admission proof and normalized `VerifiedAdmission` binds all of:
+The member key is the exact proposed KeyPackage leaf's authenticated signature
+public key. Every proof and normalized `VerifiedAdmission` binds this tuple.
 
 ```text
 invitation ID
@@ -36,91 +29,67 @@ issue time and expiration time
 admission-proof protocol version
 ```
 
-The KeyPackage reference is the RFC 9420 ciphersuite hash reference over
-the canonical TLS-serialized KeyPackage. Session Chat does not invent a second
-KeyPackage hash format.
+Use only the RFC 9420 ciphersuite hash reference over canonical TLS
+serialization. Before approval the inviter must parse with the selected MLS
+provider, verify signature, lifetime, version, suite, credential type and
+extensions, recompute the reference, extract leaf identity and signature key and
+compare every value against signed admission context.
 
-`VerifiedAdmission` has private constructors and is an opaque, non-cloneable,
-one-shot value. It owns the
-complete binding tuple above and the exact parsed, cryptographically verified
-KeyPackage object. The membership state machine consumes that value directly
-when constructing the MLS Add; callers cannot extract a reference and later
-pair it with a reconstructed or substituted KeyPackage.
+Opaque, privately constructed, non-cloneable `VerifiedAdmission` owns the tuple
+and exact parsed verified KeyPackage. MLS Add must consume that one-shot value
+directly. Forbid detached references, reconstruction and substitution.
 
-Before policy approval, the inviter must:
-
-1. parse the KeyPackage with the selected MLS implementation;
-2. verify its signature, lifetime, protocol version, ciphersuite, credential
-   type, and extension policy;
-3. recompute its canonical KeyPackage reference;
-4. extract the leaf credential identity and signature public key;
-5. compare every extracted value with the signed admission context; and
-6. pass that same verified KeyPackage object/reference to the MLS Add operation.
-
-The initial `BasicCredential` identity is a fresh random session-scoped opaque
-identifier. It is not a GitHub subject, DID, email, permanent account ID, or
-trust statement. GitHub, credential, capability, and manual evidence authorizes
-the complete binding tuple above.
+Use fresh random opaque session-scoped `BasicCredential` identity without GitHub
+subject, DID, email, permanent account or trust semantics. GitHub, credential,
+capability and manual evidence authorize the full tuple.
 
 ## Required negative evidence
 
-Before admission or MLS integration is considered complete, automated tests
-must reject:
+Automated tests must reject all of these cases before completion.
 
-- proof for KeyPackage A combined with KeyPackage B;
-- the same credential identity with a different leaf signature key;
-- the same leaf signature key with a different credential identity;
-- a KeyPackage changed after the admission proof was issued;
-- a reference computed under another ciphersuite or protocol version;
-- an expired, unsupported, malformed, or incorrectly signed KeyPackage; and
-- replay of a valid binding under another invitation, challenge, request ID,
-  realm, or verifier.
+- Mismatched proof/package pairs, changed packages, unchanged identity with
+  changed leaf key or vice versa.
+- Wrong suite/version references and expired, unsupported, malformed or
+  incorrectly signed packages.
+- Replay across invitations, challenges, request IDs, realms or verifiers.
 
 ## Alternatives considered
 
 ### Bind only the leaf signature public key
 
-Rejected. It leaves the credential identity, capabilities, lifetime, extensions,
-and HPKE init key in the KeyPackage substitutable.
+Rejected. Identity, capabilities, lifetime, extensions and HPKE init key remain
+substitutable.
 
 ### Bind only opaque credential identity bytes
 
-Rejected. A BasicCredential does not intrinsically bind those bytes to the leaf
-signature key.
+Rejected. BasicCredential alone leaves the leaf key unbound.
 
 ### Treat successful KeyPackage validation as admission
 
-Rejected. MLS authenticates group operations; it does not decide Session Chat's
-external identity, capability, realm-policy, or human-approval rules.
+Rejected. MLS authenticates group operations independently of identity,
+capability, realm and human policy.
 
 ## Consequences
 
-- Admission evidence cannot be evaluated without the exact candidate KeyPackage.
-- The verified KeyPackage and its complete admission context remain owned by one
-  linear value through the Add operation.
-- Session-scoped MLS identity remains independent from external identity evidence.
-- Join-request schemas and fixtures must carry this complete binding explicitly.
+Join schemas and fixtures must explicitly carry this binding. Keep session
+identity independent and ownership linear from evidence evaluation through Add.
 
 ## Implemented evidence
 
-The in-memory `admission-capability` adapter accepts only a request with private
-HPKE-open provenance, independently validates its exact KeyPackage through the
-pinned MLS provider, compares the canonical reference, `BasicCredential`
-identity, and leaf signature key, and returns a private, non-`Clone`, non-`Debug`
-one-shot value owning that parsed provider object. Substitution and rejection
-tests retain unchanged replay state. The verifier retains the exact HPKE-opened
-invitation signature, reserves matching local v2 state, and permits only an
-explicitly approved one-shot value to enter MLS preparation. Rejected, expired,
-failed, or abandoned work releases invitation and replay state without changing
-membership; successful in-memory Add consumes the invitation. The approval is a
-simulated API input, not human UI evidence. The SQLCipher laboratory and both
-headless paths atomically retain the approved inviter MLS transition,
-invitation/replay/approval shadows, and Welcome outbox. Restart abandons a lost
-live provider value rather than reconstructing its parsed KeyPackage, while
-committed recovery settles the in-memory shadows without a second Add. The
-laboratory still has no rollback anchor or production key custody.
+In memory, `admission-capability` requires private HPKE-open provenance. It
+retains the opened invitation signature, independently verifies the exact
+package with pinned MLS, checks canonical reference, `BasicCredential` identity
+and leaf key, and reserves matching local v2 state. In the original headless flow,
+only explicit simulated approval permitted the private non-`Clone`, non-`Debug`
+provider value into MLS preparation. For subsequent interactive approval see
+[ADR 0038](0038-interactive-fast-terminal.md). Substitution and rejection
+leave replay unchanged.
+Rejection, expiry, failure or abandonment releases in-memory reservations
+without membership changes. Successful Add consumes the invitation.
 
-ADR 0023 preserves this ownership boundary across restart by refusing to
-serialize or reconstruct the parsed KeyPackage. Durable pre-membership state is
-only a replay/conflict and approval-result shadow; loss of the live provider
-value abandons that attempt while retaining replay state.
+SQLCipher and both headless paths atomically retain inviter MLS,
+invitation/replay/approval shadows and Welcome outbox. ADR 0023 allows only
+durable conflict/replay and approval-result shadows before membership. Restart
+abandons lost provider values without serializing or reconstructing packages,
+retaining replay. Committed recovery settles shadows without another Add.
+Rollback anchor and production key custody remain absent.
