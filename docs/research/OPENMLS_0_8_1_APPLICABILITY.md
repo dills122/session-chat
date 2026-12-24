@@ -4,30 +4,16 @@ Status: provider integration rejected; selection superseded by ADR 0012
 
 Reviewed: 2026-08-17
 
-ADR 0012 selects a different released MLS implementation for the isolated
-laboratory. This map remains the retained evidence for rejecting the OpenMLS
-0.8.1 provider graph and is not a current implementation plan.
-
 ## Scope and conclusion
 
-ADR 0011 permitted exact OpenMLS 0.8.1 and `openmls_rust_crypto` 0.5.1 only for
-an isolated, in-memory two-person laboratory. This review maps the eight
-findings in the May 2026 SRLabs report to the exact signed OpenMLS tag at
-commit `47dbedecad0c1fd8eb5368d582250ebfcc1e1ce6` and reviews the selected
-provider boundary. It is a source and applicability review, not a new
-cryptographic audit.
-
-The OpenMLS protocol finding map supports continuing evaluation, but the
-selected OpenMLS provider graph does not pass the repository dependency gate.
-No OpenMLS crate or dependency is retained in the workspace; the separately
-reviewed `mls-rs` laboratory selected by ADR 0012 is retained instead. The
-published OpenMLS audit excluded cryptographic and storage providers, and its
-acknowledged S1-3 storage finding directly reinforces Session Chat's durable
-transaction stop condition.
+ADR 0011 allowed OpenMLS 0.8.1 and `openmls_rust_crypto` 0.5.1 for isolated
+two-party memory tests only. This applicability review maps eight May 2026
+SRLabs findings to signed tag `47dbedecad0c1fd8eb5368d582250ebfcc1e1ce6`.
+SRLabs excluded crypto and storage providers. Protocol evaluation could
+continue but S1-3 blocks durable work and dependency policy rejects the graph.
+No OpenMLS dependencies were retained. ADR 0012 selected `mls-rs`.
 
 ## Evaluated dependency and feature boundary
-
-The disposable evaluation used:
 
 ```toml
 openmls = { version = "=0.8.1", default-features = false }
@@ -54,21 +40,15 @@ the repository's current `Cargo.lock` boundary.
 - `RUSTSEC-2026-0209`, `RUSTSEC-2026-0211`, and `RUSTSEC-2026-0124` affect
   packages retained only through the unused optional libcrux HPKE backend.
 
-The advised SHA-3 and secret packages occur in the compiled graph through
-`hpke-rs` 0.6.1. Exact source tracing found the affected SHA-3 calls only in
-X-Wing and ML-KEM branches, which the fixed X25519 suite cannot select; the
-affected `libcrux-secrets` operations are therefore not reached by this
-laboratory design. That narrows exploitability but does not make the repository
-gate pass. `hpke-rs` 0.6.1 constrains `libcrux-sha3` to the affected 0.0.8 line,
-and the repository has no advisory exceptions. GitHub dependency review also
-rejects newly added runtime dependencies at moderate severity or higher.
+Compiled `hpke-rs` 0.6.1 constrains `libcrux-sha3` to affected 0.0.8.
+Only X-Wing and ML-KEM branches reached affected SHA-3 calls. Fixed X25519
+excluded these paths and affected `libcrux-secrets` operations. Policy still
+permits no advisory exceptions. GitHub rejects newly added runtime dependencies
+at moderate severity or higher.
 
-No broad ignore is approved. Resume integration only with an audited,
-API-compatible graph that passes both gates, or supersede ADR 0011 with a
-reviewed provider choice. As reviewed, upstream issue 2126 remains open, says
-the HPKE 0.6.x constraint prevents downstream updates to the patched libcrux
-lines, and has no linked branch or pull request. OpenMLS 0.8.1 remains the
-latest published release.
+At review 0.8.1 was latest. Issue 2126 reported HPKE 0.6.x blocking patched
+libcrux updates with no linked branch or PR. Require an audited API-compatible
+graph passing both gates or supersede ADR 0011 through reviewed selection.
 
 ## Published finding map
 
@@ -91,29 +71,18 @@ acknowledged remaining Low finding.
 
 ## Rust crypto and memory-provider review
 
-The provider was outside the SRLabs audit. The exact source review established:
-
-- `OpenMlsRustCrypto` combines `RustCrypto` with `MemoryStorage`; it is not a
-  durable provider.
-- Random bytes come from a locked ChaCha20 RNG seeded from operating-system
-  entropy. BasicCredential Ed25519 signing keys are generated with `OsRng`.
-- The selected suite uses X25519, HKDF-SHA-256, AES-128-GCM, and Ed25519 through
-  the provider's RustCrypto/HPKE dependencies.
-- The provider supports additional suites, so a future Session Chat adapter must
-  enforce its suite allowlist before the verified KeyPackage can reach Add.
-- Memory storage holds serialized secret state in a process-local `RwLock`
-  map. It provides no encryption at rest, secure deletion, rollback resistance,
-  crash recovery, or cross-layer transaction.
-- The reviewed provider source contains no `unsafe` block, but this is not a
-  transitive dependency audit or proof of memory erasure.
-- The provider exposes detailed internal errors and its storage is publicly
-  inspectable to a direct caller. A future wrapper must keep both private and
-  map failures to coarse, non-secret-bearing errors.
-
-This desk review is sufficient only to exercise the RFC flow. Before a
-security-focused product claim, the crypto provider and complete locked
-dependency graph need independent review, known-answer/interoperability tests,
-platform RNG evidence, and a durable storage-adapter assessment.
+- `OpenMlsRustCrypto` combines `RustCrypto` and `MemoryStorage`. Locked
+  ChaCha20 uses OS entropy. BasicCredential Ed25519 signing uses `OsRng`.
+- Enforce X25519/HKDF-SHA-256/AES-128-GCM/Ed25519 before Add despite broader
+  RustCrypto/HPKE support.
+- A process-local `RwLock` map holds serialized secrets without at-rest
+  encryption, secure deletion, rollback resistance, recovery or shared
+  transaction. Hide inspectable storage and detailed errors behind coarse
+  secret-free failures.
+- No `unsafe` block appeared in provider source. Transitive safety and
+  erasure remain unproven. Beyond RFC exercises require independent provider
+  and full lock review, known-answer/interop tests, platform RNG evidence
+  and durable storage assessment.
 
 ## Disposable validation evidence
 
@@ -130,13 +99,10 @@ A local test-first evaluation, since removed from the workspace, exercised:
   member removal, epoch advancement, and removed-client inactivity; and
 - rejection of an all-zero session identity and a modified KeyPackage.
 
-The final disposable suite had eight passing tests with fresh randomized keys,
-deterministic assertions, no network, no filesystem persistence, and no
-external service. This observation established API feasibility and exposed two
-missing application invariants—an exact two-participant cap and unique session
-credential identities—which were added before the evaluation was removed. It
-is not retained, reproducible repository evidence and does not support an
-implemented-feature claim.
+Eight tests passed with fresh random keys and deterministic assertions offline,
+without persistence or services. The probe revealed missing participant caps
+and credential uniqueness. Both were added before disposal. This establishes
+API feasibility only, without retained reproducible tests.
 
 ## Remaining stop conditions
 

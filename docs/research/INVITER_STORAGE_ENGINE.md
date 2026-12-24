@@ -7,47 +7,19 @@ Reviewed: 2026-08-20
 
 ## Decision question
 
-Is SQLCipher compatible with the inviter-local ADR 0008 transaction and the
-client-vault requirement that copied state is not useful without an externally
-unsealed key?
-
-The project owner authorized the disposable compatibility spike. Its local
-result informs the next gate but does not authorize production storage, a public
-durability claim, or a release dependency.
+Can SQLCipher transact all ADR 0008 inviter state while keeping copied
+files useless without an externally unsealed key?
 
 ## Executive conclusion
 
-The bounded SQLCipher Community Edition compatibility spike through exact
-`rusqlite` 0.40.1 bindings passed on macOS Apple silicon. It accepted a raw
-32-byte database key, used one connection with rollback-journal mode and full
-synchronization, and committed the MLS storage write plus invitation, replay,
-approval, result, endpoint, and pending encrypted Welcome outbox rows in one SQL
-transaction.
-
-Do not adopt the spike for production unless it proves all of the following:
-
-- Linux, macOS, and Windows builds can be pinned and reproduced in CI;
-- the resolved SQLCipher, native crypto, and transitive dependency graph passes
-  license, advisory, source, and duplicate review;
-- a copied main database, rollback journal, WAL, and temporary artifact reveal
-  no Session Chat state without the external key;
-- wrong-key, tampering, truncation, disk-full, process-kill, and power-loss
-  simulations fail closed to either the old complete state or the new complete
-  state;
-- the pinned `mls-rs` group snapshot and epoch records participate in the same
-  SQL transaction as every Session Chat row; and
-- unlock, lock, rekey, backup, migration, and deletion behavior satisfy the
-  client-vault contract.
-
-The local result supports continuing the SQLCipher evaluation, not a production
-selection. SQLCipher does not provide rollback resistance against a valid older
-database copy; that still needs a trusted monotonic anchor or an explicitly
-documented limitation.
+The authorized macOS compatibility probe passed. Continue evaluation only.
+Production requires reproducible pinned three-OS CI, native crypto and
+transitive license/advisory/source/duplicate review and the gates below.
 
 ## Observed compatibility result
 
-The isolated spike at `spikes/sqlcipher-inviter-store` records its own manifest
-and lockfile. It does not enter the production workspace dependency graph.
+`spikes/sqlcipher-inviter-store` retains its own manifest and lock outside
+the workspace.
 
 **Observed on 2026-08-20:**
 
@@ -55,97 +27,61 @@ and lockfile. It does not enter the production workspace dependency graph.
 - `rusqlite` 0.40.1, `libsqlite3-sys` 0.38.2, bundled SQLCipher 4.14.0
   Community Edition, and `mls-rs-core` 0.27.0;
 - raw 32-byte key injection and immediate wrong-key rejection;
-- one SQL transaction containing the real `GroupStateStorage::write` provider
-  hook, MLS epochs, and every modeled inviter-owned join value;
-- rollback of every MLS and application row at the injected pre-commit fault;
-- complete recovery and exact-retry idempotence after an injected lost commit
-  response;
-- no fixture plaintext or normal SQLite header in the closed main database;
-- rejection of a one-byte page mutation; and
-- old-complete-state recovery after a separate process exits before commit.
+- one connection and SQL transaction for real `GroupStateStorage::write`,
+  MLS epochs, invitation, replay, approval, result, endpoint and pending
+  encrypted Welcome outbox;
+- full pre-commit rollback and complete recovery with idempotent exact retry
+  after injected result loss;
+- no fixture plaintext or SQLite header in closed main file;
+- one-byte page mutation rejected;
+- separate process exit before commit restored complete old state.
 
-The spike also uses rollback-journal mode, `synchronous=FULL`, memory-only
-temporary storage, secure deletion, disabled trusted schemas, and foreign-key
-enforcement. Its public errors are coarse and retained sensitive Rust buffers
-zeroize on drop.
+The spike used rollback journaling, `synchronous=FULL`, memory-only temporary
+storage, secure deletion, disabled trusted schemas, foreign keys, coarse
+public errors and retained sensitive Rust buffers zeroized on drop.
 
-The evidence remains deliberately narrow. It covers an application-process
-exit, not power loss or a lying storage device. Linux, Windows, disk-full,
-truncation, platform-vault integration, rekey, backup, migration, deletion,
-old-copy rollback, durable outbox leasing, and the joining device's separate
-KeyPackage deletion transaction remain open. The spike calls the exact MLS
-storage trait directly; the Session Chat adapter does not yet invoke it through
-an actual `Group::write_to_storage` path.
+Open gates at review included Linux/Windows packaging, vault integration,
+unlock/lock, rekey, backup, migration, deletion, durable leases and separate
+joiner KeyPackage deletion transaction. Require confidentiality checks on
+copied main, journal, WAL and temporary files. Wrong key, tampering, truncation,
+disk full, process kill and simulated power failure must fail closed with
+only complete old or new states recoverable. Process exit cannot establish
+power-loss or dishonest-device tolerance. Valid older copies require a trusted
+monotonic anchor or explicit limitation.
 
 ## Method and scope
 
-Preferred evidence was current primary documentation from SQLite, SQLCipher,
-`rusqlite`, redb, and the exact locally pinned `mls-rs` source. The comparison
-criteria were:
-
-1. one crash-recoverable local transaction across every inviter-owned value;
-2. confidentiality and integrity of copied files while the app vault is sealed;
-3. compatibility with a raw externally managed vault key;
-4. a narrow, replaceable Rust adapter surface;
-5. cross-platform build and dependency-governance cost; and
-6. an honest path to fault injection and retained evidence.
-
-Hosted databases, remote key services, server persistence, multi-device sync,
-and a final platform keychain choice were outside scope.
+Compared primary documentation and pinned source for crash atomicity, sealed
+file confidentiality/integrity, external raw keys, replaceable Rust adapters,
+cross-platform dependency cost and retained fault evidence. Excluded hosted
+databases, remote keys, server persistence, multi-device sync and final
+keychain choice.
 
 ## Evidence
 
 ### SQLite and `rusqlite`
 
-**Documented fact.** SQLite describes atomic commit as all database changes
-appearing together even across operating-system crash or power failure, subject
-to its VFS, filesystem, and hardware assumptions. Its detailed atomic-commit
-paper covers rollback-journal mode; WAL uses a different mechanism.
-[SQLite atomic commit](https://www.sqlite.org/atomiccommit.html)
+- [SQLite atomic commit](https://www.sqlite.org/atomiccommit.html) treats rollback-journal writes as atomic across OS crashes or power
+  loss subject to VFS, filesystem and hardware assumptions.
+- [SQLite WAL documentation](https://www.sqlite.org/wal.html) warns `synchronous=NORMAL` may omit commit barriers and lose
+  durability. Specify and fault-test settings explicitly.
+- [`rusqlite` README](https://github.com/rusqlite/rusqlite/blob/master/README.md) 0.40.1 recommends `bundled` for app-controlled databases.
+  `bundled-sqlcipher` needs platform crypto.
+  `bundled-sqlcipher-vendored-openssl` adds vendored OpenSSL.
 
-**Documented fact.** WAL with `synchronous=NORMAL` can lose durability after a
-power loss because commits need not issue an I/O barrier. Performance-oriented
-defaults therefore cannot be copied into this security boundary without an
-explicit durability configuration and fault tests.
-[SQLite WAL documentation](https://www.sqlite.org/wal.html)
-
-**Documented fact.** The current `rusqlite` README identifies 0.40.1 and says
-the `bundled` feature is normally appropriate for applications that control
-their own database. It separately exposes `bundled-sqlcipher` and
-`bundled-sqlcipher-vendored-openssl`; the former needs a platform crypto library
-and the latter adds vendored OpenSSL.
-[`rusqlite` README](https://github.com/rusqlite/rusqlite/blob/master/README.md)
-
-**Inference.** Plain bundled SQLite is a good atomicity oracle but is not an
-acceptable vault store by itself. Encrypting selected application values would
-leave schema and access metadata visible and would create a separate nonce,
-key-derivation, migration, and deletion protocol. That option should be kept as
-a fallback only if the full-database spike fails.
+The review recommends using SQLite as an atomicity oracle. Record encryption exposes
+schema/access metadata and requires nonce, derivation, migration and deletion
+protocols. Keep as fallback only.
 
 ### SQLCipher
 
-**Documented fact.** SQLCipher encrypts database pages and authenticates each
-page with an HMAC. It supports raw binary key material specifically for vaulted
-keys. Its documentation states that rollback-journal and WAL page data are
-encrypted with the database key, subject to the documented temporary-store
-build configuration.
-[SQLCipher design](https://www.zetetic.net/sqlcipher/design/)
+- [SQLCipher design](https://www.zetetic.net/sqlcipher/design/) supports raw vaulted keys, encrypted pages with HMAC and encrypted
+  journal/WAL page data under documented temporary-store builds.
+- [SQLCipher license](https://www.zetetic.net/sqlcipher/license/) requires accessible BSD-style attribution for Community Edition.
+  Packaged builds and private support belong to commercial editions.
 
-**Documented fact.** SQLCipher Community Edition uses a BSD-style license with
-user-accessible attribution requirements. Commercial editions add packaged
-builds and private support; those claims are not inherited by the community
-edition.
-[SQLCipher license](https://www.zetetic.net/sqlcipher/license/)
-
-**Inference.** SQLCipher best matches the sealed-vault copied-file requirement
-without inventing Session Chat record encryption. The trade-off is a native
-cryptographic provider and packaging surface that must remain isolated behind a
-storage adapter and tested on every supported platform.
-
-**Observation.** The spike's independent lockfile resolves `rusqlite` 0.40.1 to
-`libsqlite3-sys` 0.38.2 and bundled SQLCipher 4.14.0 Community Edition. That
-graph is locally reproducible, but its Linux and Windows native-provider,
-packaging, advisory, and license behavior still require CI evidence.
+The review favors whole-file protection because it avoids custom record crypto. Isolate native
+packaging and provider costs behind a tested adapter on each platform.
 
 **Subsequent workspace decision.** ADR 0017 uses rusqlite's documented
 `bundled-sqlcipher-vendored-openssl` feature for the retained adapter because
@@ -156,37 +92,23 @@ three-OS build but enlarges the audited native dependency surface.
 
 ### redb
 
-**Documented fact.** redb describes itself as a stable, pure-Rust, ACID,
-crash-safe embedded store with transactions and savepoints.
-[redb repository](https://github.com/cberner/redb)
-
-**Documented fact.** redb's default durable commit uses a non-cryptographic
-XXH3 checksum. Its own API documentation describes a theoretical malicious
-workload/crash attack and offers a two-phase mode with additional `fsync`, while
-also stating the remaining hardware persistence limitation.
-[redb write transactions](https://docs.rs/redb/latest/redb/struct.WriteTransaction.html)
-
-**Inference.** redb remains a credible pure-Rust transaction engine but does
-not solve at-rest confidentiality. Adding application encryption would recreate
-the same custom record-crypto problem as plain SQLite, and its documented
-malicious-crash caveat adds a configuration burden at this attacker-controlled
-boundary. It is not the preferred first spike.
+[redb repository](https://github.com/cberner/redb) describes stable pure-Rust ACID transactions, crash recovery and
+savepoints. [redb write transactions](https://docs.rs/redb/latest/redb/struct.WriteTransaction.html) documents non-cryptographic XXH3 default checksums,
+theoretical malicious workload/crash risk and two-phase extra `fsync`
+with remaining hardware limits. This adds configuration burden without
+solving record confidentiality.
 
 ### Exact `mls-rs` storage boundary
 
-**Observation.** At repository commit
-`52a73dcaf0a3b122050922406dedf51eb7049c21`, the locked graph contains
-`mls-rs` 0.56.0 and `mls-rs-core` 0.27.0. The local source exposes one
-`GroupStateStorage::write` call containing a complete `GroupState`, epoch
-inserts, and epoch updates. `Group::write_to_storage` serializes a snapshot and
-invokes that provider hook. The current Session Chat adapter deliberately does
-not expose durable group writes.
+Commit `52a73dcaf0a3b122050922406dedf51eb7049c21` pinned `mls-rs` 0.56.0
+and `mls-rs-core` 0.27.0. `Group::write_to_storage` serializes the snapshot
+and calls `GroupStateStorage::write` with complete `GroupState` and epoch
+inserts/updates. The spike exercised the hook directly. The Session Chat
+adapter then lacked durable writes.
 
-**Inference.** The future SQLCipher adapter must implement this provider hook
-as a participant in an already-open inviter transaction. A provider that opens
-and commits an independent database transaction cannot satisfy ADR 0008. The
-join result also cannot be exposed as committed until that shared transaction
-returns a known success or is recovered by transaction ID.
+Require real snapshot and epochs inside the open inviter transaction.
+Independent commits violate ADR 0008. Expose committed results only after
+known success or recovery by transaction ID.
 
 ## Option comparison
 
@@ -223,18 +145,12 @@ Required configuration and checks:
 
 ## Evidence that would change the recommendation
 
-- A cross-platform build or license blocker in the exact SQLCipher graph would
-  move the fallback comparison to plain SQLite versus redb plus a reviewed
-  application-encryption format.
-- Proof that the `mls-rs` hook cannot participate in the same open transaction
-  would stop this integration and require a different MLS persistence boundary.
-- A platform vault that can securely mount an encrypted transactional store
-  with stronger lifecycle guarantees could remove the SQLCipher dependency,
-  but must still pass the same copied-file and crash tests.
+- Build/license blocker — compare SQLite and redb with reviewed record encryption.
+- Incompatible shared MLS transaction — stop and replace persistence boundary.
+- Stronger platform-mounted encrypted store — consider replacement only after
+  identical copy/crash tests.
 
 ## Next decision gate
 
-Decide whether to invest in cross-platform CI and a platform-vault adapter for
-this candidate. Production selection remains blocked until the unresolved
-platform, lifecycle, fault, rollback, and Session Chat integration gates above
-are satisfied or explicitly accepted in an ADR.
+The next investment decision was three-OS CI and platform-vault integration.
+Resolve remaining gates or explicitly accept them by ADR before production.

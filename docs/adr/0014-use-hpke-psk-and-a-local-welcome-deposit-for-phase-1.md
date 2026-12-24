@@ -9,224 +9,158 @@ Date: 2026-08-20
 
 ## Context
 
-The Phase 1 laboratory has an authenticated secret-capability invitation, an
-inviter-owned reservation lifecycle, exact MLS KeyPackage validation, an
-isolated two-party MLS lifecycle, the selected one-shot protected join
-operation, and an automated capability verifier owning the exact ADR 0009 value
-with bounded in-memory replay reservation. The verifier now retains the exact
-HPKE-opened invitation signature, binds that value to provider-generated local
-v2 state, consumes an explicit simulated approval decision, and permits only
-the approved one-shot value to enter MLS preparation. The committed in-memory
-result now carries the authenticated deposit-only endpoint beside its MLS
-outputs and can deliver the exact Welcome through the local mailbox. The
-SQLCipher laboratory also commits the approved inviter MLS transition,
-invitation/replay/approval shadows, and Welcome outbox atomically, then recovers
-an ambiguous result and resumes delivery. It does not provide a durable product
-authorization owner, rollback resistance, or a network path.
+Protected joins must bind ADR 0009's exact KeyPackage to a secret invitation,
+separate mailbox rights under ADR 0010 and allow ADR 0008's inviter transaction
+to commit encrypted Welcome with idempotent outbox before delivery. Avoid
+premature realm identity, arbitrary routing or production rendezvous.
 
-ADR 0010 requires deposit, receive, acknowledgement, and rotation authority to
-remain separate. ADR 0008 requires the inviter's durable membership transaction
-to commit the exact encrypted Welcome and an idempotent outbox job,
-then deliver after commit without reopening the invitation. A Phase 1 response
-descriptor must fit those contracts without prematurely defining hosted realm
-identity, arbitrary network routes, or production rendezvous.
-
-The supporting
-[HPKE research](../research/HPKE_JOIN_REQUEST_PROFILE.md) reproduced PSK seal,
-open, negative context checks, and bidirectional interoperability for the
-selected suite. The
-[response-deposit research](../research/PHASE1_RESPONSE_DEPOSIT_AND_VERIFIER_CONTEXT.md)
-compared verifier and authority designs and proposed a closed local one-Welcome
-mailbox.
+[HPKE research](../research/HPKE_JOIN_REQUEST_PROFILE.md) reproduced PSK
+seal/open, negative contexts and bidirectional interop. [Deposit
+research](../research/PHASE1_RESPONSE_DEPOSIT_AND_VERIFIER_CONTEXT.md) compared
+verifier and authority designs and proposed a closed local one-Welcome mailbox.
 
 ## Decision
 
-Adopt the exact local-only contract in
-[`PROTECTED_CAPABILITY_JOIN_V1.md`](../specs/PROTECTED_CAPABILITY_JOIN_V1.md).
-This is a protocol decision. The fixed canonical value types and AAD derivation
-are retained in `session-protocol`. `session-crypto-hpke` now implements the
-provider-neutral one-shot operation with the pinned AWS-LC provider; that
-cryptographic evidence is not admission, replay, transport, or
-production-security evidence.
+Adopt
+[`PROTECTED_CAPABILITY_JOIN_V1.md`](../specs/PROTECTED_CAPABILITY_JOIN_V1.md)
+locally. `session-protocol` owns canonical types and AAD derivation.
+Provider-neutral `session-crypto-hpke` uses pinned AWS-LC. Its tests alone
+establish no admission, replay, transport or production assurance.
 
 ### Invitation and HPKE profile
 
-- Introduce `SignedCapabilityInvitationV2`; never reinterpret accepted version
-  1 bytes. Version 1 cannot trigger a plaintext, Base-mode, or compatibility
-  fallback.
-- Use RFC 9180 PSK mode with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, and
-  AES-128-GCM. The invitation's secret capability is the PSK.
-- Production invitation creation must obtain the 32-byte capability and all
-  other secret/random fields from a reviewed cryptographic generator. Length
-  and nonzero checks do not prove entropy.
-- Use one invitation-scoped X25519 recipient key pair, independent from the
-  Ed25519 invitation signature key and capability. Reissue after expiry or
-  revocation requires a fresh challenge, capability, encryption key ID, HPKE
-  key pair, and signature key even if an invitation ID is deliberately reused.
-- The adapter constructs the exact `psk_id`, `info`, and AAD from typed values.
-  Callers cannot supply arbitrary HPKE mode, suite, domain, `info`, or AAD.
-- The public operation is one-shot. Internally, sealing creates the reviewed
-  provider context first so the generated encapsulated key can be included in
-  the exact AAD, seals once, and drops the context. Opening mirrors that order.
-- The first implementation reuses the already selected
-  `mls-rs-crypto-awslc` provider behind a private one-shot join-protection
-  boundary. Provider types and cloneable provider secrets do not cross that
-  boundary. No new cryptographic primitive is implemented locally.
+- Introduce `SignedCapabilityInvitationV2`. Never reinterpret v1 or fall back to
+  plaintext, Base mode or compatibility paths.
+- Use RFC 9180 PSK mode with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and
+  AES-128-GCM. The 32-byte secret capability supplies the PSK. Production
+  requires reviewed cryptographic generation for all secrets/random fields.
+  Length and nonzero checks cannot establish entropy.
+- Use one invitation-scoped X25519 recipient pair independent of Ed25519 and
+  capability. Reissue after expiry/revocation requires fresh challenge,
+  capability, encryption key ID, HPKE pair and signing key even when reusing
+  invitation ID.
+- Derive exact `psk_id`, `info` and AAD from typed values. Deny caller overrides
+  including mode, suite and domain. Create provider context first, bind
+  encapsulated key into AAD, seal once and drop. Mirror on open.
+- Keep `mls-rs-crypto-awslc` types and cloneable secrets private behind one-shot
+  operations. Implement no local crypto primitives.
 
 ### Admission and verifier binding
 
-Successful PSK-mode opening proves possession of the high-entropy capability
-for the exact HPKE context. The inner request does not repeat the raw
-capability, add a capability hash, or add a custom application HMAC.
+PSK opening proves high-entropy capability possession for that context alone.
+Omit raw capability, hash and custom HMAC from the inner request. V1 verifier
+means the exact signed invitation's 32-byte Ed25519 verifying key without user,
+device, DNS, TLS, realm or cross-invitation continuity claims.
 
-For capability admission version 1, the intended verifier is the exact 32-byte
-invitation-scoped Ed25519 verifying key authenticated by the signed invitation.
-It is not a user, device, DNS, TLS, or realm identity and does not establish
-continuity across invitations.
-
-The inviter must compare every value duplicated among the signed invitation,
-HPKE outer header, HPKE contexts, and inner request before reservation or other
-state mutation. It then validates the exact canonical KeyPackage and complete
-ADR 0009 tuple. HPKE success alone does not approve a request, reserve or
-consume an invitation, or create MLS membership.
+Compare all repeated signed invitation, outer header, HPKE context and inner
+request values before mutation. Validate canonical KeyPackage and complete ADR
+0009 tuple. Opening grants no approval, reservation, consumption or membership.
 
 ### Local Welcome deposit
 
-The Phase 1 response descriptor is only
-`LocalWelcomeDepositEndpointV1`. It carries a local transport instance ID,
-mailbox ID, high-entropy deposit capability, transport profile, and expiration.
-It carries no receive, acknowledgement, deletion, rotation, administration, URL,
-hostname, arbitrary route, realm, header, metadata, or extension authority.
+Only `LocalWelcomeDepositEndpointV1` may enter the protected request. It carries
+local transport instance ID, mailbox ID, high-entropy deposit capability,
+profile and expiry. Exclude receive, acknowledgement, deletion, rotation,
+administration, URLs, hostnames, arbitrary routes, realms, headers, metadata and
+extensions.
 
-The joiner creates the mailbox and receives three separately typed values:
-
-- a deposit endpoint moved into the protected join request;
-- a receive capability retained locally; and
-- an acknowledgement capability retained locally.
-
-The local mailbox accepts one logical bounded `OpaqueEnvelope`. An exact retry
-with the same envelope ID and bytes is idempotent. A different second envelope
-cannot replace it. `DeliveryId` remains an untrusted identifier and cannot
-authorize acknowledgement without the matching acknowledgement capability.
-The local one-use mailbox has no rotation operation.
+Joiners create mailboxes with three typed rights, transferring deposit only and
+retaining receive and acknowledgement. Accept one bounded `OpaqueEnvelope`.
+Retry identical ID and bytes idempotently. Reject replacement. Untrusted
+`DeliveryId` requires matching acknowledgement capability. No rotation.
 
 ### Parsing and state ordering
 
-All four schemas are fixed-length deterministic-CBOR arrays with explicit
-versions and allowlisted object types. Maps, tags, floats, indefinite lengths,
-generic extensions, trailing bytes, unsupported code points, invalid fixed
-lengths, and non-preferred encodings are rejected. Complete input and each
-variable field are bounded before allocation, recursive parsing, copying, or
-cryptographic provider work.
+Require four fixed-length deterministic CBOR array schemas with explicit
+versions and allowlisted types. Reject maps, tags, floats, indefinite lengths,
+generic extensions, trailing bytes, unsupported codes, wrong lengths and
+non-preferred encodings. Bound input and variable fields before allocation,
+recursive parsing, copying or provider work.
 
-Protected-request handling remains read-only through authentication, canonical
-inner parsing, exact cross-context comparison, replay checks, and KeyPackage
-validation. Invitation reservation occurs only after that admission boundary.
-The later MLS Add, inviter-local durable transaction, Welcome outbox, and
-joiner-local joined-state/KeyPackage-deletion transaction remain governed by
-ADRs 0008, 0009, and 0012. This ADR does not make those steps atomic.
+Remain read-only through authentication, canonical inner parsing, cross-context
+matching, replay checks and KeyPackage validation. Only then reserve. ADRs 0008,
+0009 and 0012 separately govern Add, inviter/outbox atomicity and joiner
+state/package deletion.
 
 ### Implemented evidence
 
-`session-crypto-hpke` retains the official RFC 9180 PSK known-answer vector,
-opens an AWS-LC-produced request with an independent dev-only HPKE
-implementation, and rejects wrong keys, changed signed context, mismatched
-inner bindings, and tampered encapsulation/ciphertext/AAD fields through one
-coarse public error. Its fresh invitation X25519 key generation is provider
-owned. The same provider boundary now generates and signs the complete
-invitation-v2 context: invitation ID, challenge, bearer capability, encryption
-key ID, Ed25519 signing seed, and HPKE keypair. Callers supply only issue and
-expiration times.
+`session-crypto-hpke` retains the official RFC 9180 PSK vector and independent
+dev-only opening of AWS-LC requests. Wrong keys, signed context changes, inner
+mismatches and encapsulation/ciphertext/AAD tampering share one coarse public
+error. Callers supply only issue/expiry times. Provider generates invitation ID,
+challenge, capability, encryption key ID, Ed25519 seed and HPKE pair and signs
+v2.
 
-`admission-capability` accepts only the private successful-open wrapper,
-independently validates the exact KeyPackage through the MLS provider, compares
-the canonical reference, credential identity, and leaf signature key, and owns
-the parsed provider value. Its bounded in-memory replay reservation binds both
-request ID and nonce to the invitation generation and uses a monotonic
-reservation ID to prevent stale-release ABA. The same non-reconstructed provider
-object and exact invitation signature move through local v2 reservation,
-explicit simulated approval, and MLS preparation. Rejected, expired, failed, or
-abandoned work releases invitation and replay state without changing membership;
-successful in-memory Add consumes the invitation before returning its outputs.
-This is not human UI approval, a durable membership transaction, durable replay
-protection, or a Welcome outbox.
+`admission-capability` requires private successful-open provenance. It
+independently verifies and owns the parsed MLS package, comparing canonical
+reference, identity and leaf signature key. Bounded replay binds request ID and
+nonce to generation. Monotonic reservation IDs prevent stale-release ABA. The
+exact invitation signature and unreconstructed package pass local v2
+reservation, explicit simulated approval and MLS preparation. Rejection, expiry,
+failure or abandonment releases both reservations without changing membership.
+Successful Add consumes before returning. Memory provides no human UI, durable
+replay, membership transaction or outbox.
 
-ADR 0023 specifies the durable successor to this in-memory release behavior.
-It commits the exact signed invitation plus matching HPKE private key before
-publication, retains a non-authorizing authorization/replay shadow after
-verification, and abandons rather than reconstructs a lost provider-owned
-KeyPackage after restart. Abandonment retains replay values through the
-invitation-generation expiry and returns the generation to `Available` only
-when its exact opening context reloads successfully.
+ADR 0023 commits signed invitation and matching HPKE private key before
+publication. Verified authorization/replay shadows grant no authority. Restart
+abandons lost packages, preserving replay through generation expiry. Only
+successful exact opening-context reload permits `Available`.
 
-`session-transport` separately implements the local one-Welcome mailbox. It
-generates independent deposit, receive, and acknowledgement authorities,
-stores only domain-separated authority commitments, bounds mailbox count and
-lifetime, and retains exact-retry and rejection evidence. It deliberately has
-no rotation operation. The committed approved-join result carries the exact
-authenticated deposit endpoint beside its MLS outputs; retained evidence
-delivers the encrypted Welcome and shows delivery failure does not roll back
-membership. Endpoint expiry is checked before replay reservation and rechecked
-before MLS mutation. This is not durability, outbox atomicity, networking,
-anonymity, or production evidence.
+`session-transport` generates independent rights, retaining only
+domain-separated commitments. Tests cover bounded mailbox count/lifetime, exact
+retries and rejection. Check endpoint expiry before replay reservation and again
+before MLS mutation. Committed results carry authenticated deposit endpoint
+beside MLS outputs. Delivery tests establish encrypted Welcome and membership
+retention on failure, without durability, atomicity, network, anonymity or
+production claims.
 
 ## Consequences and limits
 
-- The retained SQLCipher slice replaces sequential in-memory coordination for
-  the headless laboratory with ADR 0008's durable membership and Welcome-outbox
-  transaction without changing the right-specific transport contract.
-- Hosted realm, public rendezvous, direct, relay, mixnet, and private-network
-  endpoints require new transport-specific schemas. Version 1 has no generic
-  route escape hatch.
-- Credential, GitHub, manual, and hosted-realm proofs may need different
-  verifier contexts and admission-proof versions. They must not overload the
-  capability verifier bytes.
-- The bearer deposit capability is appropriate only for this high-entropy,
-  encrypted, short-lived, single-purpose local profile. Sender-constrained
-  network authorization remains a future research question.
-- A committed membership transition is not rolled back because Welcome deposit,
-  receipt, or acknowledgement fails. Exact outbox retry is the recovery path.
-- The SQLCipher laboratory now retains the exact approved admission evidence,
-  replay result, MLS state transition, invitation consumption, and Welcome
-  outbox in one transaction. It remains a laboratory adapter: there is still no
-  deployable client, network service, hosted trust, forward-secret deletion, or
-  production-security claim.
+- Headless SQLCipher replaces sequential coordination with one transaction for
+  approved admission evidence, replay result, invitation consumption, MLS
+  transition and Welcome outbox. Recover ambiguous commits. Deposit, receipt or
+  acknowledgement failure requires exact outbox retry without reversing
+  membership. Rights stay separate.
+- Hosted, public rendezvous, direct, relay, mixnet and private-network endpoints
+  require new schemas. No generic routes. Credential, GitHub, manual and hosted
+  proofs must avoid overloading verifier bytes and may need separate
+  contexts/versions.
+- Limit bearer deposit to encrypted, high-entropy, short-lived, single-purpose
+  local use. Research sender constraints for networks.
+- No product authorization owner, rollback resistance, deployable client,
+  network service, hosted trust, forward-secret deletion or production
+  guarantee.
 
 ## Alternatives considered
 
 ### HPKE Base mode plus a custom capability proof
 
-Rejected. PSK mode already binds high-entropy shared-secret possession into the
-standard key schedule. A separate HMAC or transmitted capability creates a
-second proof construction and more secret copies.
+Rejected. PSK already proves possession through the standard schedule. Extra
+HMAC or capability transmission duplicates proofs and secrets.
 
 ### HPKE Auth or AuthPSK sender identity
 
-Rejected for capability mode. A sender KEM identity adds lifecycle and
-correlation without improving anonymous bearer-capability admission.
+Rejected. KEM identity adds correlation and lifecycle without improving bearer
+admission.
 
 ### Realm ID, DNS name, or URL as the Phase 1 verifier
 
-Rejected. Local capability admission can bind the already authenticated
-invitation key. Hosted identity, discovery, rotation, rollback, and migration
-are separate decisions.
+Rejected. The authenticated invitation key suffices locally. Decide hosted
+identity, discovery, rotation, rollback and migration separately.
 
 ### Generic deposit route or extension map
 
-Rejected. It would make unknown fields part of the authority and parsing
-surface and silently import network, redirect, and SSRF behavior into the local
-slice.
+Rejected. Unknown authority fields enlarge parsing, network, redirect and SSRF
+risks.
 
 ### Reuse receive authority for deposit or acknowledge by delivery ID
 
-Rejected by ADR 0010. Either choice grants more authority than the operation
-requires and makes leakage or confused-deputy failures harder to detect.
+Rejected under ADR 0010 for excess authority, leakage and confused-deputy risk.
 
 ### Key-bound deposit capability for local memory
 
-Deferred. It adds another key, signature, replay model, and lifecycle before a
-network threat demonstrates the need. A future network profile can decide this
-under a new schema.
+Deferred pending demonstrated network need and new schema. Additional keys,
+signatures, replay and lifecycle are unnecessary locally.
 
 ## Upgrade and removal conditions
 

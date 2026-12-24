@@ -2,29 +2,19 @@
 
 ## Evidence Basis
 
-This review combines the current Session Chat v2 contracts with primary platform,
-storage, container, TLS, discovery, and database documentation inventoried in
-[`evidence-manifest.txt`](evidence-manifest.txt). It is a design product: the
-repository still has no desktop client, encrypted storage adapter, production
-service, or deployable realm.
-
-The two opportunities belong together. A replaceable host is safe only if the
-host never becomes a recovery holder for client secrets, and a sealed client is
-useful only if it can receive bounded opaque work without unlocking its MLS and
-capability state.
+This 2026-08-16 review used the v2 contracts and primary platform, storage,
+container, TLS, discovery and database sources in [`evidence-manifest.txt`](evidence-manifest.txt). At review there was no
+desktop client, encrypted storage adapter, production service or deployable
+realm. See `context.md` for the reviewed revision.
 
 ## Constraints
 
-- Preserve client-owned MLS keys and the separation among admission, rendezvous,
-  transport, and session state.
-- Keep Phase 1 headless, in-memory, capability-only, and free of deployed service
-  dependencies.
-- Do not select the desktop shell, encrypted database, or production deployment
-  dependency through a research spike.
-- Keep multi-device synchronization, account recovery, federation, and strong
-  anonymity claims deferred.
-- Treat all performance, resource, restore, and platform-prompt effects as
-  unmeasured until the proposed experiments run.
+Clients own MLS keys. Keep admission, rendezvous, transport and session
+state independent. Phase 1 stays headless, in-memory and capability-only
+without deployed dependencies. Leave desktop shell, encrypted database and
+production deployment choices open. Defer synchronization, recovery,
+federation and strong anonymity claims. Performance, resource, restore and
+prompt effects remain unmeasured.
 
 ## Opportunity Portfolio
 
@@ -35,26 +25,19 @@ capability state.
 
 ## Recommendation Summary
 
-I recommend a locked-mode client that can append only bounded opaque envelopes,
-with user presence unsealing a narrow Rust-owned vault and only the selected
-session’s keys. This directly reduces the useful-secret window while preserving
-offline receipt. It does not claim to defeat malware once a session is open.
+A sealed client appends only bounded opaque work. User presence unlocks a
+narrow Rust vault and selected session keys, limiting exposure while preserving
+offline receipt. Malware can still compromise open sessions.
 
-For hosting, I recommend a one-host Compose appliance whose identity is a
-client-pinned, offline-root-signed realm descriptor rather than merely a DNS
-name. Routine services receive role keys only; active session endpoints rotate
-through member-authenticated state. This allows another operator or machine to
-restore or replace infrastructure without acquiring content authority or
-silently impersonating a lost realm.
+Clients pin an offline-root-signed descriptor for a single-host Compose realm.
+Online services get role keys only. Members authenticate endpoint rotation.
+Host replacement conveys neither client recovery secrets nor content authority.
 
 ## Next Decisions
 
-1. Approve or revise Option 2 in each proposal as the target for bounded
-   implementation experiments.
-2. Decide whether the first client experiment targets macOS only or requires
-   simultaneous macOS, Windows, and Linux protector evidence.
-3. Define the hosting experiment’s recovery objectives: acceptable opaque-mail
-   loss, restore-time target, and whether the initial descriptor requires an
-   offline-root recovery bundle.
-4. Record selected storage and realm-descriptor contracts in ADRs only after the
-   experiments satisfy their stop conditions.
+1. Review both Option 2 experiments against their stop conditions.
+2. The original macOS-first versus simultaneous protector question was later
+   resolved by ADR 0018 in favor of a three-OS baseline.
+3. Set acceptable opaque mail loss, restore time and offline-root recovery
+   bundle requirements.
+4. Record storage and descriptor choices in ADRs only after successful experiments.

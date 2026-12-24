@@ -7,79 +7,50 @@ Date: 2026-09-03
 
 ## Context
 
-The retained capability path keeps its verified KeyPackage, HPKE-open
-provenance, replay reservation, invitation reservation, and approval authority
-in memory until the inviter MLS transaction is staged. The SQLCipher laboratory
-durably owns the later membership/outbox transaction, but a process loss before
-that transaction begins erases the only record of pending replay and approval
-state.
-
-Reconstructing the provider's parsed KeyPackage or its one-shot membership
-authority from durable identifiers would violate ADR 0009. Simply releasing the
-invitation after restart is also incomplete: invitation v2 requires the exact
-signed bearer descriptor and invitation-scoped HPKE private key to open another
-request for that generation. A row containing only an invitation identifier,
-signature, and request identifier cannot make the generation usable again.
-
-Phase 1 needs restartable authorization and invitation state without claiming
-that a pending approval or membership operation can resume after loss of its
-live provider-owned value.
+Before SQLCipher membership/outbox staging, process loss erased in-memory replay
+and approval. ADR 0009 forbids reconstructing verified KeyPackages or live
+authority from IDs. Releasing reservations alone cannot reopen invitation v2
+without the signed descriptor and HPKE private key. Restart must recover history
+while abandoning lost provider work.
 
 ## Decision
 
-Use one inviter-local durable owner for both active invitation generations and
-non-authorizing capability-authorization shadows. The SQLCipher laboratory is
-the first adapter, but these state and ownership rules are provider-neutral.
+Give one durable inviter owner active generations and non-authorizing capability
+shadows. SQLCipher implements the provider-neutral rules first.
 
 ### Durable invitation opening context
 
-Before an invitation descriptor is shared, one atomic issuance transition must
-store:
+Before sharing, atomically store exact canonical signed invitation v2 (maximum
+512 bytes) and exact invitation-scoped 32-byte HPKE private key in opaque
+non-cloneable, non-formattable storage. Discard Ed25519 signing seed. Keep both
+stored secrets out of logs, diagnostics, transport metadata and public evidence.
 
-- the exact canonical signed invitation v2, bounded by the protocol's 512-byte
-  maximum; and
-- the exact 32-byte invitation-scoped HPKE private key in an opaque,
-  non-cloneable, non-formattable storage value.
+On every load verify canonical invitation, signature, invitation ID, generation
+and HPKE public-key binding. Reject expired, unsupported, malformed, missing or
+conflicting state. Repeat checks inside each restoration write transaction
+including reservation after earlier load. For malformed private keys or
+restoration failure, atomically mark exact `Available` generation `Unusable` and
+zero retained opening key before coarse rejection.
 
-Loading re-verifies the canonical invitation and signature, checks the exact
-invitation ID/generation/HPKE public-key binding, and rejects expired,
-unsupported, malformed, missing, or conflicting state. The one-time Ed25519
-signing seed is not retained after issuance. The stored bearer invitation and
-HPKE private key are secrets at rest and never enter logs, diagnostics,
-transport metadata, or public evidence.
-
-Every operation that restores the opening context, including authorization
-reservation after an earlier successful load, repeats these checks inside its
-write transaction. A malformed private key or failed invitation restoration
-atomically changes the exact `Available` generation to `Unusable` and zeroes
-the retained opening key before returning a coarse rejection.
-
-An invitation generation may return from `Reserved` to `Available` after a
-pre-membership restart only when this exact opening context reloads
-successfully and remains unexpired. Otherwise the generation becomes
-terminally `Unusable`; recovery must not advertise a false `Available` state or
-generate replacement keys under the old generation.
+After pre-membership restart, only successful unexpired exact reload permits
+`Reserved` to return to `Available`. Otherwise terminalize as `Unusable`. Never
+regenerate keys under that generation.
 
 ### Durable authorization shadow
 
 After all automated checks pass and the exact local invitation is reserved,
-the durable owner stores one bounded shadow containing:
+store one bounded shadow for replay, conflict detection and recovery. Include
+all of the following.
 
-- exact invitation ID and generation signature;
-- join-request ID and nonce;
-- intended verifier and the complete non-secret ADR 0009 binding tuple;
-- exact SHA-256 fingerprint of the canonical protected request;
-- request and invitation expirations;
-- a provider-generated nonzero authorization-attempt ID; and
-- the current closed state and any exact membership transaction ID.
+- Invitation ID and generation signature, request ID and nonce, intended
+  verifier and complete non-secret ADR 0009 tuple.
+- Exact SHA-256 fingerprint of canonical protected request, request/invitation
+  expirations, provider-generated nonzero authorization-attempt ID, closed state
+  and any exact membership transaction ID.
 
-This shadow is a replay/conflict and recovery record only. It contains no
-parsed KeyPackage, KeyPackage bytes, HPKE-open plaintext, bearer capability,
-provider proof, invitation HPKE private key, MLS pending Commit, group secret,
-or value that can authorize MLS Add. Display-only `ApprovalContext` data is
-never treated as stronger authority.
-
-The closed authorization states are:
+Exclude parsed or serialized KeyPackages, HPKE-open plaintext, capability,
+provider proof, HPKE private key, MLS pending Commit, group secret and Add
+authority. `ApprovalContext` remains display-only.
 
 ```text
 PendingApproval
@@ -97,58 +68,46 @@ PendingApproval ----------> Rejected | Abandoned
 ApprovedPendingMembership -> Abandoned
 ```
 
-`ApprovedPendingMembership` records the simulated decision but still grants no
-membership authority. A process restart in either pre-membership live state
-atomically records `Abandoned`, retains replay state, and releases only the
-matching invitation generation when its opening context remains valid.
+The original laboratory recorded simulated approval in
+`ApprovedPendingMembership`. The state grants no membership authority.
+Both `PendingApproval` and `ApprovedPendingMembership` allow explicit
+abandonment on cancellation or failure.
+Restart atomically records `Abandoned`, keeps replay and releases only matching
+valid generations.
 
-Once membership storage may have begun, the provider-applied Add exposes its
-non-forgeable binding only inside an inseparable stage-and-write operation tied
-to the same group instance and state revision. Any intervening state-changing
-provider operation invalidates that authority, and the storage callback must
-run under the one-shot provider-write authority activated on its originating
-thread. Before delegating to caller-supplied storage, an MLS-owned wrapper
-records a domain-separated SHA-256 digest over the exact serialized group state
-and ordered epoch insert/update records emitted by that callback. The durable
-owner recomputes and matches that digest, preventing a safe delegating wrapper
-from substituting state while retaining the thread authority. The authorized inviter write
-rechecks its exact KeyPackage reference, credential identity, leaf key, group,
-epoch, Welcome, attempt, transaction, invitation generation, request binding,
-reserved opening context, and fresh monotonic elapsed time after acquiring the
-database write lock. It then
-atomically commits MLS state, the retained Welcome, `Committed`, and invitation
-consumption. Exact recovery that wins the write lock first and proves no commit
-records `Abandoned`, so a previously staged writer fails its commit-time check.
-Known results and ambiguous post-commit results can be read idempotently in the
-same open scope. A conflicting, malformed, or unavailable result remains
-fail-closed in `MembershipOutcomeUnknown`; it never repeats MLS Add and never
-releases the invitation.
+Provider-applied Add binds inseparable staging and writing to one group instance
+and revision. Intervening state changes invalidate authority. Require one-shot
+callback authority on the originating thread. Before delegating, MLS records
+domain-separated SHA-256 over exact serialized group and ordered epoch
+insert/update records. Durable owner recomputes and compares to prevent
+same-thread wrapper substitution.
 
-Live `PendingApproval` and `ApprovedPendingMembership` handles both expose
-explicit abandonment for known cancellation or failure. Legacy reservation and
-inviter APIs reject any generation owned by the durable opening-context ledger.
-Opening a store rejects terminal authorization rows that contradict their exact
-opening, inviter result, or compatibility reservation.
+After obtaining database write lock, recheck exact KeyPackage reference,
+credential identity, leaf key, group, epoch, Welcome, attempt, transaction,
+generation, request binding, reserved opening context and fresh monotonic
+elapsed time. Commit MLS, retained Welcome, `Committed` and consumption
+atomically. Earlier recovery under lock proving noncommit records `Abandoned`,
+blocking staged writers. Read known and ambiguous post-commit results
+idempotently within the same open scope. Conflicting, malformed or unavailable
+results stay `MembershipOutcomeUnknown`. Never repeat Add or release invitation
+under uncertainty.
 
-Request ID, nonce, and request fingerprint remain reserved through the exact
-invitation-generation expiry after rejection or abandonment. Expiry may
-terminalize and compact those records only under a bounded policy; capacity
-pressure never evicts a live or unexpired replay record. Restoring an older
-database can still roll this state backward, so stale-snapshot rollback
-resistance remains outside Phase 1.
+Legacy reservation/inviter APIs reject generations owned by this ledger. Reject
+stores whose terminal rows contradict exact opening, inviter result or
+compatibility reservation.
 
-The Phase 1 reference owner persists its policy with the store and accepts only
-1 through 8 live invitation generations. Its independent 1-through-8 attempt
-bound limits both simultaneous live authorization attempts and retained
-unexpired replay shadows for each exact invitation generation. Terminal replay
-shadows from one generation do not consume live-attempt capacity for an
-unrelated generation. Total authorization rows remain bounded by the checked
-product of both policy limits. Reopen rejects a caller policy that differs from
-the stored policy. Schema v6 records separate live-attempt, per-generation
-replay, and total-row ceilings; its exclusive v5 migration makes the semantic
-change explicit while preserving the selected numeric policy. When a relevant
-bound is full, issue or reserve fails before partial mutation; it does not evict
-a live generation or unexpired replay record.
+Keep request ID, nonce and fingerprint through generation expiry even after
+rejection or abandonment. Only bounded expiry may terminalize and compact. Never
+evict live or unexpired replay state. Older database restores can reverse
+history.
+
+Persist and require matching policy on reopen. Allow 1–8 live generations. An
+independent 1–8 attempt bound caps simultaneous live attempts and per-generation
+unexpired replay shadows. Terminal shadows cannot consume unrelated live
+capacity. Cap rows at the checked product. V6 records separate live-attempt,
+per-generation replay and total ceilings. Exclusive v5 migration preserves
+numeric policy. At capacity, reject issuance or reservation before mutation.
+Never evict a live generation.
 
 ## Consequences
 

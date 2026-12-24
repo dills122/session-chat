@@ -6,32 +6,24 @@ Date: 2026-08-16
 
 ## Context
 
-Session Chat needs to support GitHub-targeted invitations, portable credential
-proofs, secret capabilities, fast P2P delivery, and mixnet delivery. Coupling
-any one identity provider to a transport would create separate protocols and
-make security claims difficult to reason about.
+Coupling GitHub, portable credential or secret capability admission to fast P2P
+or mixnet delivery would fragment protocols and complicate security analysis.
 
 ## Decision
 
-The v2 architecture has four independent layers:
+Keep four independent layers.
 
-1. MLS-based session security and membership
-2. Admission evidence and policy
+1. MLS session security and membership
+2. Admission evidence and policy verifying proposed session member key bindings
 3. Encrypted pre-membership rendezvous and offline mailboxes
-4. Opaque envelope delivery transports
+4. Transport of opaque encrypted envelopes without provider-specific fields
 
-Identity/admission implementations return a verified binding to a proposed
-session member key. Transports carry encrypted protocol envelopes without
-identity-specific fields. Invitation publication is out of band and is not a
-transport function.
+Publish invitations out of band.
 
 ## Consequences
 
-- GitHub and anonymous modes share the same session protocol.
-- Fast and private delivery share the same envelope format.
-- The project must define explicit interfaces and resist convenience shortcuts
-  that leak provider data into transport objects.
-- Cross-product combinations such as GitHub Private become possible without a
-  fork.
-- Testing must prove substitutability across at least two admission methods and
-  two transports.
+Require explicit interfaces that keep provider data out of transport objects.
+GitHub and anonymous admission share one session protocol. Fast and Private
+share one envelope format. Test substitution across at least two admission
+methods and two transports to support combinations like GitHub Private
+without forks.

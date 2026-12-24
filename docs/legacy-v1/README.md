@@ -1,8 +1,6 @@
 # Legacy v1 archive index
 
-Session Chat v1 was retired from the default branch after the first v2 protocol
-foundation landed. Its source is intentionally not duplicated under a legacy
-directory: Git already preserves the complete source snapshot.
+Git preserves the full v1 source retired after the first v2 protocol foundation.
 
 ## Canonical snapshot
 
@@ -40,20 +38,16 @@ Do not deploy or expose the snapshot without a fresh security review.
 
 ## What was preserved as documentation
 
-- [Behavior and security lessons](BEHAVIOR_AND_LESSONS.md) records the useful
-  product flow, event vocabulary, state model, and reasons those mechanisms do
-  not carry forward as v2 protocol contracts.
-- [Evidence brief](EVIDENCE_BRIEF.md) records the project chronology, evidence
-  boundaries, and exact commits behind the pivot.
-- The v2 [threat model](../THREAT_MODEL.md) retains the legacy attack classes
-  that must not be reintroduced.
+- [Behavior and security lessons](BEHAVIOR_AND_LESSONS.md) covers product flow,
+  events, state and security limits.
+- [Evidence brief](EVIDENCE_BRIEF.md) traces the pivot through commits and their
+  limitations.
+- The [threat model](../THREAT_MODEL.md) identifies legacy attacks to prevent.
 
 ## What remains live on the default branch
 
-- v2 product, architecture, threat-model, transport, admission, and roadmap docs
-- ADR history, including the superseded parallel-build decision
-- `crates/session-protocol` and its deterministic wire-format tests
-- the sealed invitation-provider research spike
-- AI Central setup and repository-specific agent guidance
+At retirement, master retained v2 design and roadmap documents, ADRs (including
+the superseded parallel build), `crates/session-protocol` and deterministic wire
+tests, sealed invitation-provider research, AI Central setup and agent guidance.
 
-The archive is evidence and a recovery point, not a compatibility promise.
+The archive supports recovery without promising compatibility.

@@ -1,52 +1,40 @@
 # Welcome delivery coordinator research
 
-Status: retained implementation map; in-memory coordinator and SQLCipher owner
-integration complete
+Status: historical implementation map for the in-memory coordinator and
+SQLCipher owner integration
 
 Date: 2026-08-25
 
 ## Recommendation
 
-The retained LocalV1 deposit-only `WelcomeDeliveryCoordinator` in
-`session-transport` does not poll, acknowledge, own persistence, or create a
-second retry/lease ledger.
+LocalV1 `WelcomeDeliveryCoordinator` in `session-transport` deposits only.
+It neither polls nor acknowledges and owns no persistence or retry ledger.
 
-Two seams are sufficient:
+- `WelcomeOutboxStore` (implemented as `WelcomeOutboxPort` at `4a1934c`)
+  exclusively owns leased jobs, attempts, expiry, retry
+  eligibility, terminal state, envelopes and encoded destinations.
+- A `DepositEndpointResolver<D>` without durable state checks profile, adapter, mailbox,
+  operation and expiry. Return only typed deposit rights.
 
-- `WelcomeOutboxStore` leases the next exact eligible owner job and exclusively
-  owns attempts, lease expiry, retry eligibility, terminal state, envelope, and
-  encoded destination.
-- `DepositEndpointResolver<D>` validates stored profile/adapter/mailbox/
-  operation/expiry scope and returns only a typed deposit right. It owns no
-  durable state and cannot mint receive or acknowledgement authority.
-
-The coordinator makes one adapter call per owner lease with adapter attempts
-set to one. A retry receives a fresh owner lease and operation budget but uses
-byte-identical canonical envelope and destination identity. `Delivered` means
-only that the adapter accepted deposit, never recipient receipt or application
-processing.
+Make one call with one adapter attempt per lease. Retry identical canonical
+envelope and destination with fresh lease and budget. `Delivered` means
+adapter acceptance only, without recipient receipt or processing.
 
 ## Required corrections first
 
-1. **Corrected in the inviter conformance model.** The store issues scoped,
-   monotonic lease identities; callers cannot select or reuse one, and leases
-   from another store instance fail closed.
-2. **Corrected in the inviter conformance model.** Attempt-exhausted jobs enter
-   an explicit retained terminal state and are excluded from pending work.
-3. **Corrected in the inviter conformance model.** Commit decodes exact canonical
-   envelope and LocalV1 endpoint bytes and enforces
+The inviter conformance model implemented four corrections.
+
+1. Store-issued scoped monotonic leases exclude caller selection, reuse
+   and foreign stores.
+2. Retain exhausted jobs as terminal outside pending work.
+3. Decode canonical envelope and LocalV1 endpoint at commit. Require
    `outbox_expiry <= envelope_expiry <= endpoint_expiry`.
-4. **Corrected in the inviter conformance model.** Retained LocalV1 destination
-   bytes are the existing canonical transferable Welcome endpoint schema and
-   can be decoded without inventing a second format.
-5. **Corrected for the cross-platform baseline.** `DispatchControl` remains an
-   observation contract, while the optional standard-library blocking
-   supervisor waits on legal future wakeups, cancellation, or a monotonic
-   deadline and drops unfinished work. This is not active preemption and does
-   not select the future UI runtime.
-6. **Corrected in the retained plans.** They reference governing ADR 0008 and
-   the actual SQLCipher inviter schema rather than nonexistent transaction
-   files or a duplicate ADR.
+4. Reuse the canonical transferable Welcome endpoint schema.
+
+Cross-platform `DispatchControl` remains observational. Optional standard
+blocking supervision waits for wakeups, cancellation or monotonic deadline
+then drops unfinished work without preemption or UI runtime selection.
+Corrected plans cite ADR 0008 and actual SQLCipher inviter schema.
 
 ## Owner transitions
 
@@ -64,6 +52,6 @@ processing.
 No new ADR was required because the retained implementation preserves ADRs
 0008 and 0015. A new decision is required for coordinator-owned persistence,
 dynamic adapters, a second endpoint schema, or non-Local authenticated profile
-selection. SQLCipher sole-owner integration and graceful restart evidence now
-exist; Welcome-delivery process-kill, power-loss, rollback-resistance, and
-production claims remain later work.
+selection. SQLCipher sole-owner integration and graceful restart were demonstrated. This evidence alone
+cannot support Welcome-delivery process-kill, power-loss, rollback-resistance
+or production claims.

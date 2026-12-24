@@ -11,32 +11,18 @@ Deeper protocol draft:
 
 ## Question
 
-The current v2 design deliberately treats invitation publication as out of
-band. That is safe as a protocol boundary, but it leaves a product gap:
-
-> How does Alice reach Bob for the first time if Session Chat should not require
-> Alice to deliver the invitation through GitHub, email, Slack, or another chat
-> platform?
-
-No protocol can contact an otherwise unknown device without some pre-existing
-address, discoverable directory record, shared capability, or third-party
-channel. The design choice is therefore not whether first contact has a trust
-and metadata cost; it is where that cost lives and how narrowly it can be
-contained.
+How can Alice reach Bob without sending an invitation through GitHub,
+email, Slack or another messenger? First contact still requires an address,
+directory entry, shared capability or external channel. Where should trust
+and metadata exposure reside?
 
 ## Recommendation
 
-Build an optional **Session Post Office** with two independently deployable
-roles:
-
-1. An invitation directory maps a verified address to a short-lived receive
-   bundle.
-2. A sealed mailbox stores fixed-size encrypted invitation envelopes under a
-   random capability-derived address.
-
-This service delivers only first-contact invitations and admission responses.
-It is not a plaintext messaging provider, a permanent account system, an MLS
-membership authority, or a canonical chat-history service.
+Offer an optional **Session Post Office** for invitations and admission
+responses only. Deploy a verified-address directory of short-lived bundles
+separately from a sealed mailbox holding fixed ciphertexts under random
+capability-derived addresses. Exclude plaintext messaging, permanent accounts,
+MLS authority and canonical chat history.
 
 ```text
 Bob                                      Directory
@@ -59,11 +45,9 @@ Sealed Mailbox -------------------------> Bob polls and acknowledges
   TTL and strict bounds
 ```
 
-Directory and mailbox separation matters. A normal directory request reveals
-the target address. A normal mailbox connection reveals a network source and
-random mailbox. When separately operated and accessed through privacy-aware
-transports, no one ordinary service needs to learn sender IP, recipient
-identity, and invitation content together.
+Ordinary directory requests reveal targets. Mailbox connections expose
+source and mailbox. Separate operators and privacy transports can partition
+that knowledge.
 
 ## Receive bundle
 
@@ -79,24 +63,15 @@ claims:
 directory signature over the complete claims
 ```
 
-The address attestor must bind the stable subject, lookup scope, and complete
-receive-bundle body. The directory signature must additionally bind the lookup
-address, every body field, and the complete attestation and continuity-signature
-objects carried in the record claims. Neither signature covers its own field.
-Otherwise a valid receive bundle could be substituted under a different
-account. The sender validates both; the directory is not the only authority for
-the recipient encryption key.
+Require independent attestor binding of stable subject, lookup scope and
+complete body. Require directory binding of lookup address, all body fields,
+full attestation and any continuity signature. Exclude each signature's own
+field. Verify both against cross-account substitution.
 
-The directory must authorize registration using one of:
-
-- A short-lived GitHub attestation for the stable provider subject
-- A trusted verifiable credential and holder proof
-- A signature from the key controlling an existing record
-- An administrator-controlled realm policy
-
-A display name alone cannot authorize registration. Hashing a public username
-does not hide it because the directory or an attacker can perform a dictionary
-attack.
+Authorize registration via short-lived stable-subject GitHub attestation,
+trusted credential plus holder proof, existing controlling-key signature or
+realm administrator policy. Display names grant no authority. Public username
+hashes permit dictionary lookup.
 
 ## Address modes
 
@@ -110,50 +85,30 @@ credential-subject under a configured trust framework
 organization-local employee identifier
 ```
 
-This removes GitHub as the invitation delivery platform while still allowing
-GitHub to be the identity attestor. The directory learns which verified address
-is queried unless a stronger lookup design is used.
+GitHub can attest without delivering. Ordinary directories see targets.
 
 ### Receive code
 
-Bob can generate a high-entropy receive code and communicate it verbally, by QR
-code, on a business card, or during an earlier encounter. The directory maps
-the unguessable code to Bob's receive bundle without learning a public identity.
-
-This is useful for pseudonymous contact, but the code still needs an initial
-exchange. It solves provider independence, not the fundamental first-contact
-problem.
+Exchange a high-entropy pseudonymous code verbally, by QR, business card or
+prior encounter. Directory lookup avoids public identity but still requires
+initial exchange.
 
 ### Public handle
 
-A permanent human-readable Session Chat handle would recreate an account
-directory and durable social graph. It is not recommended for the first
-product. If explored later, it requires namespace, impersonation, moderation,
-recovery, enumeration, and privacy designs well beyond this spike.
+Defer permanent handles. They recreate durable accounts and social graphs
+requiring namespace, impersonation, moderation, recovery, enumeration and
+privacy policies.
 
 ## Invitation envelope
 
-Production envelopes should use RFC 9180 HPKE. The recipient's rotating receive
-key is the HPKE recipient key. Authenticated context binds at least:
+Use reviewed RFC 9180 HPKE with rotating recipient key. Authenticate protocol
+and envelope versions, mailbox ID, random envelope ID, expiry, size class and
+object type. Encrypt signed invitation and reply rendezvous. Bob decrypts,
+validates signature and policy, reviews evidence and chooses whether to respond.
+The provider neither authenticates nor admits inviters.
 
-- Protocol and envelope version
-- Mailbox ID
-- Random envelope ID
-- Expiration time
-- Size class
-- Intended object type
-
-The encrypted content contains a normal signed Session Chat invitation and a
-reply rendezvous descriptor. The provider does not authenticate the inviter or
-admit them to a session. Bob's client decrypts the object, validates the
-invitation signature and policy, presents the evidence, and decides whether to
-respond.
-
-The first provider should accept only a small number of fixed-size invitation
-envelopes. It should not become a generic pre-admission message service. An
-arbitrary anonymous message inbox creates avoidable harassment, phishing,
-moderation, storage, and rendering risks before the participants have admitted
-each other.
+Limit deposits to a few fixed-size invitations. Arbitrary anonymous messages
+invite harassment, phishing, moderation, storage and rendering problems.
 
 ## Provider knowledge
 
@@ -165,50 +120,37 @@ each other.
 | Mailbox | Random mailbox ID, fixed ciphertext, access timing, source address unless hidden | Directory identity, invitation plaintext, read or acknowledgement capabilities |
 | Recipient | Decrypted invitation and inviter-provided evidence | Nothing beyond the selected admission flow |
 
-If directory, relay, gateway, mailbox, and identity attestor are operated by one
-colluding entity, the separation provides much less metadata privacy. The
-deployment and UI claims must state their non-collusion assumptions.
+State non-collusion assumptions in deployment and UI claims. Common control
+or collusion among these roles and the attestor weakens partitioning.
 
 ## Lookup privacy options
 
 ### Baseline: ordinary HTTPS
 
-Simplest, but the directory observes both requester network address and target
-lookup. Suitable for the Fast profile with honest product language.
+Fast only. Disclose that the directory sees requester address and target.
 
 ### Recommended next step: Oblivious HTTP
 
-RFC 9458 separates the client-facing relay from the gateway that decrypts the
-request. The relay sees the client connection but not the target lookup; the
-gateway sees the lookup but not the client's original address when the two
-roles do not collude.
-
-OHTTP is privacy partitioning, not a full mixnet. Traffic analysis, low-volume
-requests, distinct padding, relay-added metadata, and collusion remain relevant.
-Queries and responses should use fixed size classes and shared configurations
-to avoid tiny anonymity sets.
+RFC 9458 partitions relay and gateway as above. Traffic analysis, sparse
+volume, identifying padding, relay metadata and collusion remain risks.
+Use shared configurations and fixed request/response classes to avoid tiny
+anonymity sets.
 
 ### Private profile: mixnet access
 
-Directory lookup, deposit, and polling can travel through the selected mixnet.
-This is consistent with Anonymous Private and GitHub Private profiles, but it
-inherits mixnet latency, reliability, anonymity-set, and operator assumptions.
+Anonymous Private and GitHub Private inherit selected mixnet latency,
+reliability, anonymity-set and operator assumptions.
 
 ### Deferred: OPRF or private information retrieval
 
-An oblivious pseudorandom function or private information retrieval could hide
-the target lookup more strongly from the directory. These approaches add
-substantial protocol, availability, abuse, and implementation complexity. A
-hashed-username lookup is not an acceptable substitute.
+Oblivious pseudorandom functions or private information retrieval may hide
+targets better at substantial protocol, availability, abuse and engineering
+cost. Username hashing cannot substitute.
 
 ## Abuse resistance
 
-Publicly discoverable receive bundles are deposit capabilities. Anyone who can
-look up Bob can attempt to fill Bob's queue. End-to-end encryption prevents the
-provider from safely moderating content, so resource protection must operate on
-opaque envelopes.
-
-Baseline controls:
+Public bundles grant deposit attempts to anyone, enabling queue exhaustion.
+Protect opaque resources without relying on content moderation.
 
 - Recipient opt-in
 - Rotating receive keys and mailboxes
@@ -222,46 +164,26 @@ Baseline controls:
 - No automatic rendering or link fetching before local validation
 - Client-side reject/block and mailbox rotation
 
-Possible later control: Privacy Pass tokens can authorize bounded deposits
-without giving the mailbox service a stable sender account. RFC 9576 was
-motivated partly by privacy-aware abuse control, but deployment separation,
-token caching, anonymity sets, and issuance metadata require careful analysis.
-It should be a separate spike.
-
-Requiring every sender to authenticate with GitHub would simplify abuse control
-but would eliminate anonymous first contact. That may be an allowed policy for
-some realms, not a protocol requirement.
+Study RFC 9576 Privacy Pass for bounded deposits without stable sender
+accounts. Analyze deployment separation, token caching, anonymity sets and
+issuance metadata. Realms may require GitHub authentication for abuse control
+at the cost of anonymous contact. Keep it optional.
 
 ## Availability and malicious-provider behavior
 
-The post office cannot guarantee delivery. It can:
-
-- Drop or delay a registration or invitation
-- Return a stale record
-- Equivocate by showing different records to different senders
-- Correlate timing and access patterns
-- Exhaust or falsely report mailbox capacity
-- Refuse a participant or realm
-
-The independent address-attestor signature prevents a directory-only attacker
-from inventing a new receive key. It does not prevent omission, stale responses,
-or a compromised attestor from issuing a false binding. Potential later
-controls include short validity, recipient signatures, key-continuity warnings,
-auditable transparency logs, multiple independent directories, and direct
-fingerprint comparison.
-
-The provider must never be described as a trusted delivery oracle. Session
-security must tolerate denial of service and reject substitution.
+Providers can drop/delay registrations or invitations, return stale or
+inconsistent records, correlate timing/access, exhaust or misreport capacity
+and refuse participants or realms. Independent attestation stops unilateral
+key invention but leaves omission, replay and attestor compromise. Tolerate
+denial and reject substitution. Investigate short validity, recipient
+signatures, continuity warnings, auditable logs, independent directories
+and fingerprint checks.
 
 ## Push notifications
 
-Platform push services can disclose device identifiers, timing, and the fact
-that a Session Chat mailbox received activity. They also create a mobile
-availability dependency.
-
-The first safe design should use bounded polling. Push can be researched later
-as an explicitly less-private optimization with generic, content-free signals
-and careful token separation.
+Start with bounded polling. Push leaks device IDs, timing and mailbox activity
+and adds mobile availability dependencies. Study only explicitly less-private
+generic content-free signals with separated tokens.
 
 ## Spike implementation
 
@@ -291,28 +213,17 @@ The dependency-free simulator implements:
 - Confidentiality, authorization, attestation binding, tamper, expiry, replay,
   substitution, rotation, rollback, and competing-successor tests
 
-The composition is intentionally a simulation, not an HPKE implementation. A
-production protocol must replace it with a reviewed RFC 9180 library and test
-vectors. The in-process predecessor recheck is not a durable transaction;
-production requires the compare-and-swap, crash, restart, and multi-instance
-evidence in the protocol draft and roadmap.
+The simulation requires replacement with reviewed RFC 9180 code and vectors.
+In-process checks demonstrate no durable transaction. See production gates.
 
 ## Spike result
 
-The architecture is viable and fills the product gap without turning the
-provider into a plaintext chat server.
-
-Recommended status:
-
-- Adopt the directory/mailbox split as a **proposed optional v2 component**.
-- Keep external invitation sharing and secret receive codes available.
-- Implement ordinary HTTPS only for an explicitly metadata-visible Fast
-  profile.
-- Spike OHTTP before claiming private identity lookup.
-- Route all three operations through the mixnet for the Private profile.
-- Do not offer arbitrary pre-admission messages.
-- Do not select Privacy Pass, PIR, an OPRF design, or transparency mechanism
-  until each receives a focused spike.
+The split is feasible as a proposed optional v2 component. Retain external
+sharing and secret codes. Restrict ordinary HTTPS to metadata-visible Fast.
+Spike OHTTP before private lookup claims. Require mixnet lookup, deposit,
+polling and acknowledgement for Private. Exclude arbitrary pre-admission
+messages. Require focused Privacy Pass, PIR, OPRF and transparency spikes
+before selection.
 
 ## Acceptance criteria for a production prototype
 
