@@ -16,12 +16,15 @@ Scrollback can retain plaintext.
 
 Run `./target/debug/sessionctl-chat` on macOS or Linux, or
 `.\target\debug\sessionctl-chat.exe` in Windows PowerShell. Type **H** to
-host, **J** to join or **Q** to quit, then press Enter. The menu stays offline
-until you choose a role. To join, import the invitation first using the command
-below. At the prompts, enter the host ID and the full path to the imported
-copy without quotes. Use `--help` for an offline command summary.
+host, **J** to import and join or **Q** to quit, then press Enter.
+For **J**, paste the host ID and the full path to the downloaded chat
+invitation or a previously imported copy. Double quotes around the path
+are fine. The menu verifies the file offline and joins using a temporary
+private copy. You have three attempts per prompt. Type `/quit` at either
+prompt to cancel. The original stays untouched.
 
-You can also skip the menu with the direct commands.
+You can also skip the menu with the direct commands. With these commands
+you must import the download separately before joining.
 
 | Step | macOS or Linux | Windows PowerShell |
 | --- | --- | --- |

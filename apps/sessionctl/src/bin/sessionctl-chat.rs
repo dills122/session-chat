@@ -10,12 +10,14 @@ use std::{
 const NOTICE: &str = "Fast online lab. Peers and N0 services may see addresses, timing and traffic volume. Chat is visible in terminal scrollback.";
 const HELP: &str = "Session Chat
 
-  sessionctl-chat                            Choose Host, Join or Quit
+  sessionctl-chat                            Choose Host, Import and join or Quit
   sessionctl-chat host                       Wait up to 5 minutes for a guest
   sessionctl-chat import <download> <file>   Make a new private copy offline
   sessionctl-chat join <host-id> <file>      Request approval from the host
 
-Use absolute paths. Send the invitation and host ID over a trusted, confidential channel.
+In the menu, choose J to import a downloaded invitation and join in one step.
+The direct join command requires an imported file. Use absolute paths.
+Send the invitation and host ID over a trusted, confidential channel.
 Compare codes separately. If they match and you trust the guest, type /approve
 on the host within 60 seconds. Otherwise type /reject.
 In chat, type a message, /status for time remaining or /quit to leave.";

@@ -15,7 +15,7 @@
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/space-grotesk": "^5.3.0",
     "astro": "^7.4.7",
-    "parse5": "^8.0.1"
+    "parse5": "^8.1.1"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.4",
@@ -26,9 +26,7 @@
   },
   "overrides": {
     "svgo@4.1.0": {
-      "css-what": "8.1.0"
-    },
-    "css-select@6.0.0": {
+      "css-select": "7.0.0",
       "css-what": "8.1.0"
     }
   }

@@ -1,7 +1,10 @@
+use session_crypto_hpke::{AwsLcInvitationJoinProtector, InvitationJoinProtector};
 use sessionctl::{ChatRole, SessionCtlError, run_terminal_menu};
-use std::{io, process::Command};
+use std::{fs, io, process::Command};
 
 const BIN: &str = env!("CARGO_BIN_EXE_sessionctl-chat");
+// Public Ed25519 base point for offline parsing only.
+const HOST: &str = "5866666666666666666666666666666666666666666666666666666666666666";
 
 #[test]
 fn help_is_available_offline_with_redirected_input() {
@@ -14,6 +17,7 @@ fn help_is_available_offline_with_redirected_input() {
             "sessionctl-chat host",
             "sessionctl-chat import",
             "sessionctl-chat join",
+            "Import and join",
             "N0",
             "type /approve",
             "/status",
@@ -38,7 +42,7 @@ fn invalid_arguments_are_never_echoed_in_usage_errors() {
 }
 
 #[test]
-fn menu_dispatches_only_the_selected_role_and_preserves_spaces() {
+fn menu_dispatches_the_host_role() {
     for host in ["H\n", "host\r\n"] {
         let mut started = false;
         run_terminal_menu(host.as_bytes(), io::sink(), |role| {
@@ -49,14 +53,41 @@ fn menu_dispatches_only_the_selected_role_and_preserves_spaces() {
         .unwrap();
         assert!(started);
     }
+}
+
+#[test]
+fn join_retries_offline_and_cleans_only_its_own_copy_after_dispatch() {
+    let dir = test_private_dir::PrivateDir::new().unwrap();
+    let download = dir.path().join("download (2).v2");
+    let invalid = dir.path().join("not a chat invitation.v2");
+    let bytes = AwsLcInvitationJoinProtector::new()
+        .generate_capability_invitation(1_900_000_000, 1_900_000_300)
+        .unwrap()
+        .invitation()
+        .encode_canonical()
+        .unwrap();
+    fs::write(&download, &bytes).unwrap();
+    fs::write(&invalid, b"private garbage").unwrap();
     let mut output = Vec::new();
-    let input = b"Join\r\nexample-id\r\n/my files/guest.v2\r\n";
-    let result = run_terminal_menu(&input[..], &mut output, |role| {
+    let input = format!(
+        "Join\r\n\r\nbad-id\r\n{HOST}\r\n\r\n{}\r\n\"{}\"\r\n",
+        invalid.display(),
+        download.display()
+    );
+    let mut temporary = None;
+    let result = run_terminal_menu(input.as_bytes(), &mut output, |role| {
         let ChatRole::Join(id, file) = role else {
             panic!("expected Join")
         };
-        assert_eq!(id, "example-id");
-        assert_eq!(file.to_str(), Some("/my files/guest.v2"));
+        assert!(id == HOST && file != download);
+        assert!(fs::read(file).unwrap() == bytes);
+        // The real Join reader checks file protection before parsing the ID.
+        // An invalid ID stops the session before public endpoint creation.
+        assert_eq!(
+            sessionctl::run_terminal_chat(ChatRole::Join("invalid", file), io::empty(), |_| {}),
+            Err(SessionCtlError::Stage("invalid host ID"))
+        );
+        temporary = Some(file.to_owned());
         Err(SessionCtlError::Stage("test connection failure"))
     });
     assert_eq!(
@@ -64,8 +95,40 @@ fn menu_dispatches_only_the_selected_role_and_preserves_spaces() {
         Err(SessionCtlError::Stage("test connection failure"))
     );
     let prompts = String::from_utf8(output).unwrap();
-    assert!(prompts.contains("Host ID") && prompts.contains("invitation file"));
-    assert!(!prompts.contains("example-id") && !prompts.contains("guest.v2"));
+    assert!(prompts.contains("Invalid host ID") && prompts.contains("Could not import"));
+    for private in [
+        "bad-id",
+        HOST,
+        "download (2)",
+        "not a chat",
+        "private garbage",
+    ] {
+        assert!(!prompts.contains(private));
+    }
+    assert!(!temporary.unwrap().exists());
+    assert!(fs::read(&download).unwrap() == bytes);
+    assert!(fs::read(&invalid).unwrap() == b"private garbage");
+}
+
+#[test]
+fn join_exhausts_its_import_attempts_without_dispatch() {
+    let input = format!("j\n{HOST}\nmissing\nmissing\nmissing\n/quit\n");
+    let result = run_terminal_menu(input.as_bytes(), io::sink(), |_| panic!("unexpected start"));
+    assert_eq!(
+        result,
+        Err(SessionCtlError::Stage("unable to import chat invitation"))
+    );
+}
+
+#[test]
+fn join_cancels_at_either_prompt_without_connecting() {
+    for input in [
+        "j\n/quit\n".to_owned(),
+        format!("j\n{HOST}\n/quit\n"),
+        format!("j\n{HOST}\nrelative.v2\n/quit\n"),
+    ] {
+        run_terminal_menu(input.as_bytes(), io::sink(), |_| panic!("unexpected start")).unwrap();
+    }
 }
 
 #[test]

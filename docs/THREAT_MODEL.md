@@ -255,6 +255,11 @@ Assumptions:
   been read or replaced. A valid file alone cannot identify its sender or
   prove it came from the current host. Use a trusted local parent directory
   and an authenticated confidential transfer. Remove both copies after use.
+- The chat menu's explicit **Import and join** action accepts one selected
+  source at a time. It does not search Downloads. It verifies the host ID
+  syntax and imports offline before dispatching the protected-file join.
+  The temporary import is cleaned up on return. The operator still owns
+  the original download, and abnormal exit may leave temporary data.
 - Both Fast join commands parse only from one validated handle. Unix retains
   `O_NOFOLLOW` plus device/inode comparison. Windows opens once with
   no-reparse semantics, rejects directory or reparse handles, obtains stable

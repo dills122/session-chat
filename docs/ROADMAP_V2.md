@@ -13,24 +13,23 @@ changes are drafts. Keep RC5 results separate from any later build.
 
 ### Build queue
 
-At `cb8e35c`, [#447](https://github.com/dills122/session-chat/pull/447)
-merged with passing PR checks. The [master push](https://github.com/dills122/session-chat/actions/runs/49436054154)
-passed CI. The separate [macOS packaging job](https://github.com/dills122/session-chat/actions/runs/49436054070/job/152173192980)
-could not obtain a runner. That leaves the existing RC5 downloads unchanged.
-
-[Scheduled CI](https://github.com/dills122/session-chat/actions/runs/51360993051/job/158680919280)
-and [#449](https://github.com/dills122/session-chat/pull/449) flagged `git2`
-0.21.0. [#450](https://github.com/dills122/session-chat/pull/450) pins
+[#450](https://github.com/dills122/session-chat/pull/450) merged at `9cbad8f`
+with [RC5 Mac/Linux evidence](evidence/transport-iroh-fast.md#rc5-mac-and-droplet)
+and [advisory macOS PR checks](SECURE_DEVELOPMENT.md). It pins `git2`
 [0.22.0](https://rustsec.org/advisories/RUSTSEC-2026-0706.html) and preserves
 [local-only Git provenance](adr/0034-bind-evidence-to-in-process-git-and-build-compiler.md).
-Rebase affected branches after it lands.
+The install-action [#448](https://github.com/dills122/session-chat/pull/448)
+and parse5 [#449](https://github.com/dills122/session-chat/pull/449) branches
+now include that revision. Review these and the separate domutils fix
+[#451](https://github.com/dills122/session-chat/pull/451) independently of RC6.
 
 1. **Investigate Windows recovery.** On [#448](https://github.com/dills122/session-chat/pull/448)
    the [joiner retry probe](https://github.com/dills122/session-chat/actions/runs/50177449724/job/154741205265)
-   reached `L2 child timeout`. Reproduce on Windows and locate the stalled
-   stage. Require all eight probes to confirm the conflict without mutation.
-   Review the install-action and parse5 updates independently of RC6.
-2. **Integrate RC6.** The four draft heads passed their own CI. Review
+   reached `L2 child timeout` on the third attempt while waiting for the
+   fresh verifier to exit. The writer was already reaped. Use the
+   [timeout stages](plans/L2_PROCESS_FAULT_TESTING.md) to narrow any recurrence
+   on Windows. Require all eight probes to confirm the conflict without mutation.
+2. **Integrate RC6.** Check each refreshed draft against current master. Review
    [#443](https://github.com/dills122/session-chat/pull/443) for test
    diagnostics and [#444](https://github.com/dills122/session-chat/pull/444)
    for menu import independently. The original intermittent disconnect

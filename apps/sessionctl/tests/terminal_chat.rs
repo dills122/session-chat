@@ -11,6 +11,8 @@ const BIN: &str = env!("CARGO_BIN_EXE_sessionctl-chat");
 const OUTPUT_CAPACITY: usize = 8;
 
 struct Driver<'a> {
+    role: &'static str,
+    exit: sync::Receiver<&'static str>,
     task: std::thread::ScopedJoinHandle<'a, Result<(), SessionCtlError>>,
     input: PipeWriter,
     output: sync::Receiver<String>,
@@ -18,26 +20,49 @@ struct Driver<'a> {
 
 impl<'a> Driver<'a> {
     fn start(scope: &'a std::thread::Scope<'a, '_>, role: ChatRole<'a>) -> Self {
+        let label = match role {
+            ChatRole::LoopbackHost(_) => "host",
+            ChatRole::LoopbackJoin(..) => "guest",
+            _ => panic!("only loopback roles are allowed in the terminal driver"),
+        };
         let (input, tx) = pipe().unwrap();
         let (show, output) = sync::sync_channel(OUTPUT_CAPACITY);
+        let (finished, exit) = sync::sync_channel(1);
         let task = scope.spawn(move || {
-            run_terminal_chat(role, BufReader::new(input), |line| {
+            let result = run_terminal_chat(role, BufReader::new(input), |line| {
                 let _ = show.send(line.to_owned());
-            })
+            });
+            // Publish the fixed stage before dropping the output sender. Never
+            // include terminal contents, IDs or invitation paths in diagnostics.
+            let _ = finished.send(match result {
+                Ok(()) => "clean exit",
+                Err(SessionCtlError::Stage(stage)) => stage,
+            });
+            result
         });
         Self {
+            role: label,
+            exit,
             input: tx,
             output,
             task,
         }
     }
 
-    fn expect(&self, prefix: &str) -> String {
+    #[track_caller]
+    fn expect(&self, prefix: &'static str) -> String {
         let line = self
             .output
             .recv_timeout(Duration::from_secs(15))
-            .expect("terminal output");
-        assert!(line.starts_with(prefix), "expected {prefix}");
+            .unwrap_or_else(|error| {
+                let cause = match error {
+                    sync::RecvTimeoutError::Disconnected => "disconnected",
+                    sync::RecvTimeoutError::Timeout => "timed out",
+                };
+                let stage = self.exit.try_recv().unwrap_or("no exit reported");
+                panic!("{} waiting for {prefix} ({cause}, {stage})", self.role);
+            });
+        assert!(line.starts_with(prefix), "{} expected {prefix}", self.role);
         line
     }
 
@@ -225,6 +250,18 @@ fn declined_request_never_receives_a_welcome() {
 }
 
 #[test]
+#[should_panic(expected = "host waiting for Join request. (disconnected, hosting cancelled)")]
+fn early_exit_identifies_role_prompt_and_stage() {
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    std::thread::scope(|scope| {
+        let mut host = Driver::start(scope, ChatRole::LoopbackHost(tx));
+        host.invitation();
+        host.type_line("/quit");
+        host.expect("Join request.");
+    });
+}
+
+#[test]
 fn cancelling_before_a_guest_arrives_removes_the_invitation() {
     cancel_host_wait(Some("/quit"));
 }
@@ -311,6 +348,47 @@ fn concurrent_quit_and_eof_drain_in_flight_text_in_order() {
                     || lines == ["Peer ended the session.", "Session closed."]
             );
         }
+    });
+}
+
+#[test]
+fn menu_import_can_join_and_close_over_loopback() {
+    let dir = test_private_dir::PrivateDir::new().unwrap();
+    let download = dir.path().join("chat download.v2");
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::scope(|scope| {
+        let mut host = Driver::start(scope, ChatRole::LoopbackHost(tx));
+        let info = host.expect("Host ID:");
+        let mut lines = info.lines();
+        let id = lines.next().unwrap().strip_prefix("Host ID: ").unwrap();
+        let source = lines.next().unwrap().strip_prefix("Invitation: ").unwrap();
+        std::fs::copy(source, &download).unwrap();
+        let menu = format!("J\n{id}\n{}\n", download.display());
+        let mut imported = None;
+        sessionctl::run_terminal_menu(menu.as_bytes(), std::io::sink(), |role| {
+            let ChatRole::Join(parsed, path) = role else {
+                panic!("expected join");
+            };
+            assert!(parsed == id && path != download);
+            imported = Some(path.to_owned());
+            std::thread::scope(|guest_scope| {
+                let mut guest = Driver::start(
+                    guest_scope,
+                    ChatRole::LoopbackJoin(rx.blocking_recv().unwrap(), path),
+                );
+                let prompt = guest.expect("Compare ");
+                let code = prompt.split_whitespace().nth(1).unwrap();
+                assert!(host.expect("Join request.").contains(code));
+                host.type_line("/approve");
+                host.expect("Connected.");
+                guest.expect("Connected.");
+                guest.type_line("/quit");
+                guest.task.join().unwrap()
+            })
+        })
+        .unwrap();
+        host.task.join().unwrap().unwrap();
+        assert!(download.is_file() && !imported.unwrap().exists());
     });
 }
 
