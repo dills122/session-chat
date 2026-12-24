@@ -2,11 +2,18 @@ name: Terminal builds
 
 on:
   workflow_dispatch:
+    inputs:
+      windows_chat:
+        description: 'Run two packaged Windows chat clients on one runner using public Iroh N0 (exposes addresses and timing)'
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/terminal-builds.yml'
       - 'scripts/package-terminal.mjs'
       - 'scripts/package-terminal.test.mjs'
+      - 'scripts/chat_driver.py'
+      - 'scripts/chat-windows-requirements.txt'
       - 'apps/sessionctl/TERMINAL_BUILD.md'
       - 'apps/sessionctl/FAST_HANDOFF.md'
   push:
@@ -63,6 +70,20 @@ jobs:
 
       - name: Stage files, smoke test offline and record SHA-256
         run: node scripts/package-terminal.mjs ${{ matrix.platform }}
+
+      - name: Check the packaged Windows menu in ConPTY
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          py -3.12 -m pip install --only-binary=:all: --require-hashes --no-deps -r scripts/chat-windows-requirements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          py -3.12 -B scripts/chat_driver.py --check target/terminal-package/sessionctl-chat.exe
+
+      - name: Exercise two packaged Windows clients using public N0
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && inputs.windows_chat
+        shell: pwsh
+        timeout-minutes: 5
+        run: py -3.12 -B scripts/chat_driver.py --live target/terminal-package/sessionctl-chat.exe
 
       - name: Save terminal chat test build
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository

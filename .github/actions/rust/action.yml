@@ -50,6 +50,14 @@ runs:
         python3 -B -m unittest discover -s scripts -p 'test_chat*.py'
         python3 -B scripts/chat_driver.py --check target/debug/sessionctl-chat
 
+    - name: Check the Windows chat menu in ConPTY without connecting
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        py -3.12 -m pip install --only-binary=:all: --require-hashes --no-deps -r scripts/chat-windows-requirements.txt
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        py -3.12 -B scripts/chat_driver.py --check target/debug/sessionctl-chat.exe
+
     - name: Build warning-free documentation
       if: runner.os == 'Linux'
       env:
