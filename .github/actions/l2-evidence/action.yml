@@ -2,6 +2,8 @@ name: L2 evidence
 description: Run recovery checks and collect candidate bundles before signing or upload.
 runs:
   using: composite
+  # Git Bash puts its bundled Perl ahead of the Windows runner's Perl,
+  # which breaks vendored OpenSSL configuration on a cold build.
   steps:
     - name: Install repository-pinned Node.js for candidate collection
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -16,70 +18,70 @@ runs:
         shared-key: l2-evidence
 
     - name: Fetch the locked dependency graph
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo fetch --locked
 
     - name: Verify build-bound compiler provenance
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo test -p sessionctl --lib provenance::tests::compiler_provenance_rejects_runtime_selection_and_digest_substitution --locked --offline -- --exact
 
     # Keep one Cargo command per step: report each failure separately.
     - name: Prove repeated joiner retry conflicts in pull-request smoke
       if: github.event_name == 'pull_request'
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo test -p sessionctl --test l2_crash_restart_joiner checked::changed_committed_joiner_retry_is_rejected_without_mutation --locked --offline -- --exact --test-threads=1
 
     - name: Verify complete Welcome process and engine recovery
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: node scripts/collect-l2-evidence.mjs l2_outbox_crash_restart
 
     - name: Reject public evidence forgery
       env:
         RUSTDOCFLAGS: --cfg session_chat_storage_fault_testing
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo test -p sessionctl --doc l2_process --locked --offline
 
     - name: Verify evidence provenance and bounded secret scans
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo test -p sessionctl --lib l2_process --locked --offline -- --test-threads=1
 
     # Select both roots to reuse the sessionctl-unified native dependency graph.
     - name: Reject defective persistent fault coverage in pull-request smoke
       if: github.event_name == 'pull_request'
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo test -p sessionctl -p storage-sqlcipher-fault-vfs --lib controller::tests::defective_persistent_gap_after_target_is_rejected --locked --offline -- --exact
 
     - name: Reject defective frames and diagnostics in pull-request smoke
       if: github.event_name == 'pull_request'
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo test -p sessionctl --test l2_process checked::defective_frames_diagnostics_and_semantics_fail_closed --locked --offline -- --exact --test-threads=1
 
     - name: Verify one-shot FULL recovery in pull-request smoke
       if: github.event_name == 'pull_request'
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo test -p sessionctl --test l2_io_faults checked::one_shot_full_reopens_as_one_complete_inviter_state --locked --offline -- --exact --test-threads=1
 
     - name: Verify committed inviter unlock recovery in pull-request smoke
       if: github.event_name == 'pull_request'
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo test -p sessionctl --test l2_io_faults checked::persistent_unlock_after_commit_reopens_complete_inviter_state --locked --offline -- --exact --test-threads=1
 
     - name: Reject pause-child canaries in pull-request smoke
       if: github.event_name == 'pull_request'
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo test -p sessionctl --test l2_io_faults checked::pause_child_canary_is_captured_and_rejected_before_public_evidence --locked --offline -- --exact --test-threads=1
 
     # Cheap application-checkpoint sweeps also cover PRs, including commit-return.
     - name: Verify complete inviter process recovery
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: node scripts/collect-l2-evidence.mjs l2_crash_restart_inviter
 
     - name: Verify complete joiner process recovery
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: node scripts/collect-l2-evidence.mjs l2_crash_restart_joiner
 
     # Full ordinal sweeps remain on master, nightly, and manual runs.
     - name: Verify complete SQLite fault and engine recovery
       if: github.event_name != 'pull_request'
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: node scripts/collect-l2-evidence.mjs l2_io_faults
