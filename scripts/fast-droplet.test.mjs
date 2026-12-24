@@ -15,6 +15,7 @@ test('provider diagnostics include only resource class, status and fixed reason'
 
 const adapter = `#!/bin/sh
 set -e
+umask 077
 test -z "$DIGITALOCEAN_TOKEN"
 echo "$1" >> "$HOME/steps"
 echo secret-diagnostic >&2
@@ -43,6 +44,11 @@ case "$1" in
   host)
     test ! -e "$3"
     echo "secret-authority-$2" > "$3"
+    if test -e "$HOME/public-file"; then chmod 644 "$3"; fi
+    if test -e "$HOME/linked-file"; then
+      mv "$3" "$3.copy"
+      ln -s "$3.copy" "$3"
+    fi
     if test -e "$HOME/oversize" || { test -e "$HOME/remote-oversize" && test "$PWD" = "$HOME/remote"; }; then
       head -c 257 /dev/zero > "$3"
     fi
@@ -74,16 +80,23 @@ function trial(t, fault = 'ok') {
   for (const dir of [bin, temp, join(root, 'remote')]) mkdirSync(dir);
   writeFileSync(join(root, fault), '');
   // No system SSH, OpenTofu or adapter on the test PATH.
-  for (const name of ['cat', 'head', 'sleep', 'touch', 'rm', 'chmod', 'sed']) {
+  for (const name of ['cat', 'head', 'sleep', 'touch', 'rm', 'chmod', 'sed', 'ln', 'mv']) {
     const source = ['/bin/', '/usr/bin/'].map(prefix => prefix + name).find(existsSync);
     symlinkSync(source, join(bin, name));
   }
   function stub(name, body) {
     writeFileSync(join(bin, name), '#!/bin/sh\nset -eu\n' + body, { mode: 0o700 });
   }
-  stub('ssh-keygen', 'echo stub > "$9.pub"');
+  stub('ssh-keygen', `
+    test -z "\${DIGITALOCEAN_TOKEN:-}"
+    echo secret-login-fixture > "$9"
+    echo stub > "$9.pub"
+  `);
   stub('tofu', `
-    test "$DIGITALOCEAN_TOKEN" = fake-token
+    case "$1" in
+      apply|destroy) test "$DIGITALOCEAN_TOKEN" = fake-token ;;
+      *) test -z "\${DIGITALOCEAN_TOKEN:-}" ;;
+    esac
     test -f main.tf && test -f .terraform.lock.hcl && test -f run.auto.tfvars.json
     echo "$1" >> "$HOME/actions"
     case "$1" in
@@ -124,13 +137,16 @@ function trial(t, fault = 'ok') {
   }
   const local = pkg((process.platform === 'darwin' ? 'macos-' : 'linux-') + process.arch, 'a');
   const remote = pkg('linux-x64', fault === 'revision' ? 'b' : 'a');
+  const alias = join(root, 'checkout-alias');
+  if (fault === 'checkout') symlinkSync(process.cwd(), alias);
   const result = spawnSync(process.execPath, [resolve('scripts/fast-droplet.mjs'), '--live', '192.0.2.1', local, remote], {
-    env: { PATH: bin, HOME: root, TMPDIR: temp, DIGITALOCEAN_TOKEN: 'fake-token' },
+    env: { PATH: bin, HOME: root, TMPDIR: fault === 'checkout' ? alias : temp, DIGITALOCEAN_TOKEN: 'fake-token' },
     timeout: 25000, encoding: 'utf8', input: '',
   });
   assert.ifError(result.error);
   const output = result.stdout + result.stderr;
   assert.doesNotMatch(output, /secret-|fake-token|192\.0\.2\./);
+  assert.ok(!output.includes(root));
   assert.equal(result.status, ['ok', 'booting'].includes(fault) ? 0 : 1, output);
   if (existsSync(join(root, 'marker'))) {
     const marker = readFileSync(join(root, 'marker'), 'utf8').trim();
@@ -140,9 +156,14 @@ function trial(t, fault = 'ok') {
   if (['key', 'no-pin'].includes(fault)) assert.ok(!existsSync(join(root, 'remote/adapter')));
   const actions = join(root, 'actions');
   assert.equal(existsSync(actions) ? readFileSync(actions, 'utf8') : '', {
-    revision: '', 'apply-fail': 'init\napply\ndestroy\n',
+    revision: '', checkout: '', 'apply-fail': 'init\napply\ndestroy\n',
   }[fault] ?? 'init\napply\noutput\ndestroy\n', output);
   assert.equal(readdirSync(temp).length, fault === 'destroy-fail' ? 1 : 0);
+  if (fault === 'destroy-fail') {
+    const state = join(temp, readdirSync(temp)[0]);
+    assert.doesNotMatch(readFileSync(join(state, 'run.auto.tfvars.json'), 'utf8'), /fake-token|secret-login-fixture/);
+    assert.ok(!existsSync(join(state, 'key')));
+  }
   assert.deepEqual(readdirSync(join(root, 'remote')).filter(file => file !== 'adapter'), []);
   return output;
 }
@@ -157,6 +178,8 @@ test('offline simulation covers both host roles and both policies', options, t =
   }
 });
 for (const [fault, stage] of Object.entries({
+  checkout: 'temporary directory inside checkout',
+  'public-file': 'local authority', 'linked-file': 'local authority',
   revision: 'mixed revisions', key: 'Droplet identity', 'no-pin': 'Droplet identity', oversize: 'local authority',
   'remote-oversize': 'remote authority', 'join-fail': 'droplet join', 'apply-fail': 'tofu apply',
   'destroy-fail': 'destroy',

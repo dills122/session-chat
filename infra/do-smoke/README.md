@@ -33,8 +33,11 @@ handoffs, console output and private state out of shared logs.
    establish provenance.
 2. Set [DIGITALOCEAN_TOKEN](https://docs.digitalocean.com/reference/terraform/reference/)
    through your secret manager for Droplet and firewall lifecycle.
+   The runner passes the token only to OpenTofu apply and destroy.
    Set `OPERATOR_IPV4` to your public IPv4 address and the two package
-   variables below to extracted directories. Use a private terminal.
+   variables below to extracted directories. Keep the packages in a
+   trusted location for the entire run. Use a private terminal and
+   a system temporary directory outside this checkout.
 
    ```sh
    node scripts/fast-droplet.mjs --live "$OPERATOR_IPV4" "$LOCAL_PACKAGE" "$LINUX_PACKAGE"
@@ -69,9 +72,12 @@ Wait for the command to exit, including after Ctrl-C. It attempts destruction
 even after partial creation or a failed check. Verify the named Droplet
 and firewall are gone if the run is interrupted. There is no external expiry
 watchdog. A crash, lost connection or failed destroy can leave billable
-resources. If teardown fails, the command exits nonzero and prints a private
-recovery directory. Inspect that state, then use `tofu destroy` there with
-the same account. Check for resources missing from state. Remove the private
+resources. If teardown fails, the command exits nonzero and prints the
+recovery folder name under the system temporary directory. Treat the
+[local state](https://opentofu.org/docs/language/state/sensitive-data/)
+as sensitive. It includes the boot marker and infrastructure metadata.
+Keep that directory private. Inspect it and use `tofu destroy` there with
+the same account. Check for resources missing from state. Remove the
 directory after confirming deletion.
 
 Record only the date, revision, platforms, roles, modes, observed paths and

@@ -1,9 +1,12 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { copyFileSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync, constants, copyFileSync, fstatSync, lstatSync, mkdtempSync, openSync, readFileSync,
+  readSync, realpathSync, rmSync, writeFileSync,
+} from 'node:fs';
 import { isIPv4 } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +20,32 @@ const fresh = { mode: 0o600, flag: 'wx' };
 class Failure extends Error {}
 function check(ok, stage) {
   if (!ok) throw new Failure(stage);
+}
+
+function privateRunDir(prefix) {
+  const base = realpathSync(tmpdir());
+  const checkout = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
+  const path = relative(checkout, base);
+  check(path === '..' || path.startsWith('..' + sep), 'temporary directory inside checkout');
+  return mkdtempSync(join(base, prefix));
+}
+
+// Read the same regular file we checked. Never follow a link or wait on a FIFO.
+function readAuthority(path) {
+  let fd;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const stat = fstatSync(fd);
+    check(stat.isFile() && stat.uid === process.getuid() && !(stat.mode & 0o077) &&
+      stat.size > 0 && stat.size <= 256, 'local authority');
+    const bytes = Buffer.alloc(257);
+    check(readSync(fd, bytes) === stat.size, 'local authority');
+    return bytes.subarray(0, stat.size);
+  } catch {
+    throw new Failure('local authority');
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 // Only report fixed labels. Provider errors can contain inputs or URLs.
@@ -129,9 +158,7 @@ async function scenario(local, remote, hostSide, mode, dir, ssh) {
     await Promise.race([ready.promise, serving.then(() => { throw new Failure('early host exit'); })]);
     const path = join(dir, source);
     if (host === local) {
-      const stat = lstatSync(path);
-      check(stat.isFile() && stat.size > 0 && stat.size <= 256, 'local authority');
-      await ssh('upload handoff', 'set -C; cat > ' + download, { input: readFileSync(path) });
+      await ssh('upload handoff', 'set -C; cat > ' + download, { input: readAuthority(path) });
     } else {
       const bytes = await ssh('download handoff', 'head -c 257 ' + source);
       check(bytes.length > 0 && bytes.length <= 256, 'remote authority');
@@ -205,7 +232,7 @@ async function matrix(dir, client, server, ip, marker) {
 
 async function provision(dir, operator_ip, client, server) {
   const name = 'session-smoke-' + randomBytes(8).toString('hex');
-  const state = mkdtempSync(join(tmpdir(), name + '-'));
+  const state = privateRunDir(name + '-');
   let destroy = false;
   const tofu = (action, ...args) => {
     // Let state writes finish before teardown, including after Ctrl-C.
@@ -213,7 +240,7 @@ async function provision(dir, operator_ip, client, server) {
     return run('tofu ' + action, 'tofu', [action, '-no-color', ...args], {
       cwd: state, timeout: 300000, stdio: ['pipe', action === 'output' ? 'pipe' : 'ignore', 'pipe'],
       detached: writing, signal: writing ? undefined : signal,
-      env: { ...env, DIGITALOCEAN_TOKEN: process.env.DIGITALOCEAN_TOKEN },
+      env: writing ? { ...env, DIGITALOCEAN_TOKEN: process.env.DIGITALOCEAN_TOKEN } : env,
     });
   };
   try {
@@ -243,7 +270,7 @@ async function provision(dir, operator_ip, client, server) {
       try {
         await tofu('destroy', '-input=false', '-auto-approve');
       } catch {
-        console.error('Verify removal in DigitalOcean. Private recovery state retained in ' + state);
+        console.error('Verify removal in DigitalOcean. Recovery folder under the system temp directory: ' + basename(state));
         throw new Failure('destroy');
       }
     }
@@ -266,7 +293,7 @@ async function main(args) {
   check(client.revision === server.revision, 'mixed revisions');
   console.log('revision=' + client.revision + ' local=' + target + '-' + process.arch + ' remote=linux-x64');
   console.log('Billable Droplet. Public Fast uses plaintext test fixtures. Peers and N0 services can observe addresses, IDs, timing and volume.');
-  const dir = mkdtempSync(join(tmpdir(), 'fast-smoke-'));
+  const dir = privateRunDir('fast-smoke-');
   try {
     loopback(await run('local loopback', client.path, ['loopback'], { cwd: dir }));
     await provision(dir, args[1], client, server);
