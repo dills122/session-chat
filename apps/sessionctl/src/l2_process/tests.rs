@@ -207,6 +207,38 @@ fn retry_writer_silence_partial_frame_and_eof_fail_closed() {
 }
 
 #[test]
+fn retry_verifier_timeout_tracks_existing_handoffs_without_disclosing_output() {
+    let mut root = ProcessRoot::new().unwrap();
+    let fixture = root.path().join(VERIFIER_CASE_FIXTURE_NAME);
+    let key = root.path().join(VERIFIER_KEY_NAME);
+    let diagnose = |output: &'static [u8]| {
+        controller::retry_verifier_timeout(root.path(), &mut PipeReader::new(output))
+    };
+
+    write_owned_file(&fixture, b"unused fixture", true).unwrap();
+    write_owned_file(&key, b"unused key", true).unwrap();
+    assert_eq!(diagnose(b""), stage("L2 retry verifier startup timeout"));
+    fs::remove_file(&fixture).unwrap();
+    assert_eq!(diagnose(b""), stage("L2 retry verifier input timeout"));
+    fs::remove_file(&key).unwrap();
+    assert_eq!(
+        diagnose(b""),
+        stage("L2 retry verifier timeout before output")
+    );
+    assert_eq!(
+        diagnose(b"private canary"),
+        stage("L2 retry verifier timeout after output")
+    );
+    assert_eq!(
+        diagnose(&[0; MAX_CHILD_OUTPUT_BYTES + 1]),
+        stage("L2 retry verifier timeout")
+    );
+    write_owned_file(&fixture, b"unexpected order", true).unwrap();
+    assert_eq!(diagnose(b""), stage("L2 retry verifier timeout"));
+    root.cleanup().unwrap();
+}
+
+#[test]
 fn pipe_interrupted_read_preserves_the_exact_frame() {
     struct InterruptedOnce(bool);
     impl Read for InterruptedOnce {

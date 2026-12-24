@@ -277,6 +277,8 @@ pub(super) struct ManagedChild {
 }
 
 impl ManagedChild {
+    pub(super) const WAIT_TIMEOUT: SessionCtlError = stage("L2 child timeout");
+
     pub(super) fn spawn(
         executable: &Path,
         role: &str,
@@ -334,7 +336,7 @@ impl ManagedChild {
                 return Ok(status);
             }
             if Instant::now() >= deadline {
-                return Err(stage("L2 child timeout"));
+                return Err(Self::WAIT_TIMEOUT);
             }
             thread::sleep(POLL_INTERVAL);
         }
