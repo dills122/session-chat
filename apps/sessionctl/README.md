@@ -17,11 +17,13 @@ Scrollback can retain plaintext.
 Run `./target/debug/sessionctl-chat` on macOS or Linux, or
 `.\target\debug\sessionctl-chat.exe` in Windows PowerShell. Type **H** to
 host, **J** to import and join or **Q** to quit, then press Enter.
-For **J**, paste the host ID and the full path to the downloaded chat
-invitation or a previously imported copy. Double quotes around the path
-are fine. The menu verifies the file offline and joins using a temporary
-private copy. You have three attempts per prompt. Type `/quit` at either
-prompt to cancel. The original stays untouched.
+For **J**, paste the full path to the downloaded chat invitation or a
+previously imported copy. Double quotes around the path are fine. The
+[RC7 file](../../docs/adr/0038-interactive-fast-terminal.md#single-file-handoff-rc7)
+includes the signed host ID. For an RC6 file, enter the host ID first.
+The menu verifies the file offline and uses a temporary private copy.
+You have three attempts per prompt. Type `/quit` to cancel. The original
+stays untouched.
 
 You can also skip the menu with the direct commands. With these commands
 you must import the download separately before joining.
@@ -32,9 +34,10 @@ you must import the download separately before joining.
 | Guest imports the download offline | `./target/debug/sessionctl-chat import "$HOME/Downloads/invitation.v2" "$HOME/guest.v2"` | `.\target\debug\sessionctl-chat.exe import "$HOME\Downloads\invitation.v2" "$env:LOCALAPPDATA\guest.v2"` |
 | Guest replaces HOST_ID and joins | `./target/debug/sessionctl-chat join HOST_ID "$HOME/guest.v2"` | `.\target\debug\sessionctl-chat.exe join HOST_ID "$env:LOCALAPPDATA\guest.v2"` |
 
-1. The host sends the displayed ID and invitation file over an authenticated,
-   confidential channel within five minutes. Use the actual downloaded
-   filename and a new local destination. Windows hosts can leave
+1. The host sends the invitation file over an authenticated, confidential
+   channel within five minutes. Include the displayed host ID for the direct
+   commands. Use the actual downloaded filename and a new local destination.
+   Windows hosts can leave
    `%TEMP%\Session Chat Invitations` open in Explorer. The client removes
    the uniquely named invitation when the handoff ends and keeps that
    folder separate from session data. See [handoff help](FAST_HANDOFF.md).

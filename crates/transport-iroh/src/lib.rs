@@ -68,6 +68,19 @@ pub enum IrohFastError {
 pub struct FastEndpointId(PublicKey);
 
 impl FastEndpointId {
+    /// Decode the binary endpoint key in an operator handoff.
+    pub fn from_bytes(bytes: &[u8; 32]) -> Result<Self, IrohFastError> {
+        PublicKey::from_bytes(bytes)
+            .map(Self)
+            .map_err(|_| IrohFastError::PeerRejected)
+    }
+
+    /// Public endpoint key for an operator handoff.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        self.0.as_bytes()
+    }
+
     /// Parses the public endpoint identifier printed by a Fast host.
     pub fn parse(value: &str) -> Result<Self, IrohFastError> {
         if value.is_empty() || value.len() > 128 || !value.is_ascii() {
@@ -90,6 +103,14 @@ impl FastEndpointId {
 /// Exact in-memory addressing information for direct-only tests.
 #[derive(Clone)]
 pub struct FastEndpointAddress(EndpointAddr);
+
+impl FastEndpointAddress {
+    /// Peer identity for checking a loopback handoff before connecting.
+    #[must_use]
+    pub fn id(&self) -> FastEndpointId {
+        FastEndpointId(self.0.id)
+    }
+}
 
 /// Coarse selected Iroh path class with no address or endpoint material.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

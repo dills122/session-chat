@@ -15,9 +15,9 @@ const HELP: &str = "Session Chat
   sessionctl-chat import <download> <file>   Make a new private copy offline
   sessionctl-chat join <host-id> <file>      Request approval from the host
 
-In the menu, choose J to import a downloaded invitation and join in one step.
+Choose J and paste the full invitation file path. For RC6, enter the host ID first.
 The direct join command requires an imported file. Use absolute paths.
-Send the invitation and host ID over a trusted, confidential channel.
+Share the invitation over an authenticated, confidential channel.
 Compare codes separately. If they match and you trust the guest, type /approve
 on the host within 60 seconds. Otherwise type /reject.
 In chat, type a message, /help for commands, /status for time remaining or /quit to leave.";
@@ -31,8 +31,8 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         [mode, source, destination] if mode == "import" => {
-            sessionctl::import_network_invitation(Path::new(source), Path::new(destination))
-                .map(|()| println!("Invitation imported."))
+            sessionctl::import_chat_invitation(Path::new(source), Path::new(destination))
+                .map(|_| println!("Invitation imported."))
         }
         [mode] if mode == "host" => chat(Some(ChatRole::Host)),
         [mode, id, file] if mode == "join" => chat(Some(ChatRole::Join(

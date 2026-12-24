@@ -19,7 +19,8 @@ Verify the builds, use test data only and share fresh handoffs through an
 authenticated confidential channel. Online runs use public Iroh N0 services.
 
 - **Talk to someone** with [sessionctl-chat](apps/sessionctl/TERMINAL_BUILD.md).
-  The host shares an ID and secret invitation. Compare codes before approving.
+  RC7 combines the host ID and secret invitation in one file. Older builds
+  need the ID separately. Compare codes before approving.
 - **Test delivery** with [sessionctl-fast-adapter](apps/sessionctl/FAST_HANDOFF.md).
   Run loopback first. The separate mailbox authority file grants test access.
 

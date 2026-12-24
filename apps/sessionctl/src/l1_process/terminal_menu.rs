@@ -1,7 +1,7 @@
 //! Offline startup prompts for the interactive terminal.
 
 use super::resources::{ProcessRoot, direct_invitation_path};
-use crate::{ChatRole, SessionCtlError, StageResult, import_network_invitation, stage};
+use crate::{ChatRole, SessionCtlError, StageResult, import_chat_invitation, stage};
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use transport_iroh::FastEndpointId;
@@ -74,25 +74,22 @@ pub(super) fn menu(
     {
         "h" | "host" => Ok(Choice::Host),
         "j" | "join" => {
-            let mut host_prompt = "Host ID (or /quit) >";
-            let mut host = None;
-            for _ in 0..ATTEMPTS {
-                let id = prompt(host_prompt, 128).at_stage(INVALID_SELECTION)?;
-                if id == "/quit" {
-                    return Ok(Choice::Cancel);
-                }
-                if FastEndpointId::parse(&id).is_ok() {
-                    host = Some(id);
-                    break;
-                }
-                host_prompt = "Invalid host ID. Try again or type /quit >";
-            }
-            let host = host.ok_or_else(|| stage("invalid host ID"))?;
-            let mut file_prompt = "Full path to the downloaded invitation file (or /quit) >";
-            for _ in 0..ATTEMPTS {
-                let file = prompt(file_prompt, 4096).at_stage(INVALID_SELECTION)?;
+            let mut label = "Invitation file path or RC6 host ID (or /quit) >";
+            let mut legacy_id = None;
+            let mut attempts = ATTEMPTS;
+            while attempts > 0 {
+                attempts -= 1;
+                let file = prompt(label, 4096).at_stage(INVALID_SELECTION)?;
                 if file == "/quit" {
                     return Ok(Choice::Cancel);
+                }
+                if legacy_id.is_none()
+                    && let Ok(id) = FastEndpointId::parse(&file)
+                {
+                    legacy_id = Some(id);
+                    attempts = ATTEMPTS;
+                    label = "Full path to the downloaded invitation file (or /quit) >";
+                    continue;
                 }
                 // Windows Copy as path encloses the full path in quotes.
                 let path = file
@@ -100,14 +97,19 @@ pub(super) fn menu(
                     .and_then(|s| s.strip_suffix('"'))
                     .unwrap_or(&file);
                 let mut root = ProcessRoot::new()?;
-                if import_network_invitation(Path::new(path), &direct_invitation_path(root.path()))
-                    .is_ok()
+                if let Ok(bound) =
+                    import_chat_invitation(Path::new(path), &direct_invitation_path(root.path()))
+                    && let Some(host) = bound.or(legacy_id)
+                    && legacy_id.is_none_or(|id| id == host)
                 {
-                    return Ok(Choice::Join(host, root));
+                    return Ok(Choice::Join(host.as_text(), root));
                 }
                 root.cleanup()?;
-                file_prompt =
-                    "Could not import. Check the full chat invitation path or type /quit >";
+                label = if legacy_id.is_some() {
+                    "Could not import. Check the full chat invitation path or type /quit >"
+                } else {
+                    "Invalid invitation or host ID. Try again or type /quit >"
+                };
             }
             Err(stage("unable to import chat invitation"))
         }

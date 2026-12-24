@@ -35,12 +35,18 @@ if role == "H":
     source.parent.parent.rmdir()
 else:
     assert role == "J"
-    take_host = input("Host ID (or /quit) > ")
-    if take_host == "invalid":
-        assert input("Invalid host ID. Try again or type /quit > ") == "/quit"
+    legacy = False
+    prompt = "Host ID" if legacy else "Invitation file path or RC6 host ID"
+    path = input(prompt + " (or /quit) > ")
+    if path == "invalid":
+        field = "host ID" if legacy else "invitation or host ID"
+        assert input("Invalid " + field + ". Try again or type /quit > ") == "/quit"
         sys.exit(0)
-    assert take_host == "f"*64
-    path = input("Full path to the downloaded invitation file (or /quit) > ")
+    if legacy:
+        assert path == "f"*64
+        path = input("Full path to the downloaded invitation file (or /quit) > ")
+    else:
+        assert path.startswith('"')
     assert Path(path.strip('"')).read_bytes() == b"temporary fixture"
     print("Compare 23456789abcd with your host separately.")
 print("Connected. Type a message")
@@ -74,6 +80,10 @@ class TerminalTests(unittest.TestCase):
         with patch.dict(os.environ, DIGITALOCEAN_TOKEN="must not inherit"):
             driver.check(self.program(FAKE))
             driver.run_local(self.binary)
+
+    def test_rc6_still_gets_the_id_before_the_file(self):
+        driver.check(self.program(FAKE.replace("legacy = False", "legacy = True")))
+        driver.run_local(self.binary)
 
     def test_new_client_must_redisplay_menu_and_accept_quit(self):
         prompt = 'print("[H] Host   [J] Import and join   [Q] Quit  > ", end="", flush=True)'

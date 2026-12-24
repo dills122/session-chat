@@ -12,14 +12,41 @@ Use the existing [offline import](0037-import-fast-handoffs-offline.md),
 capability verification, SQLCipher transaction and Welcome delivery path.
 There is no new admission method, membership factory or persistent chat log.
 
-The **Import and join** menu selection asks for the host ID and one explicit
-download path. It uses the same offline invitation import as the command
-line, targeting a fresh private process directory. Each prompt allows three
-attempts and `/quit`. Only a valid ID and a successful import can dispatch
-Join. The ordinary join reader still checks the protected copy. The menu
-removes its directory on return, including connection failure. It never
-removes the chosen source. The direct `join` command still requires a
-previously imported file.
+### Single-file handoff (RC7)
+
+The host publishes one private `.v2` file. **Import and join** accepts
+the quoted or unquoted path. Keep the ID visible for direct commands.
+For RC6, enter the separate host ID first, then the original signed v2
+invitation path. RC6 readers cannot import the new wrapper.
+
+The local file is the following concatenation, capped at 616 bytes.
+
+| Bytes | Content |
+| --- | --- |
+| 8 | ASCII `SCINV001` |
+| 32 | Host endpoint public key in binary form |
+| 64 | Ed25519 host binding signature |
+| 1–512 | Exact canonical signed capability invitation v2 |
+
+During issuance the invitation signer also signs
+`session-chat/invitation-host/v1` followed by one NUL byte, the 32-byte
+host key and the 64-byte signature of that exact signed invitation. The
+signing key stays inside the provider and is discarded after issuance.
+The outer binding is disposable. The stored descriptor, HPKE contexts,
+MLS membership rules and network frames are unchanged.
+
+Verify the canonical descriptor, scripted validity, endpoint and binding
+offline at import and again on protected-file join. Reject an explicit ID
+mismatch. Only the original canonical v2 format accepts an unbound ID
+supplied separately. Never retry a failed wrapper as a raw invitation.
+Use a trusted, confidential handoff. A replacement file can carry its own
+valid invitation and host key.
+
+Each prompt allows three attempts and `/quit`. The menu cleans up its
+private copy on return and leaves the original untouched. Direct `join`
+still requires an imported file and explicit ID.
+
+### Host approval
 
 The joining terminal displays the first six bytes of its KeyPackage reference
 as twelve lowercase hex digits. The host displays the same field from the

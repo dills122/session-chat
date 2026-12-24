@@ -13,7 +13,7 @@ python3 -B scripts/chat_driver.py --check ./sessionctl-chat
 ```
 
 The first command uses synthetic fixtures. The second opens the real menu,
-chooses Join, checks the retry prompt after an invalid ID and cancels.
+chooses Join, checks the retry prompt after invalid input and cancels.
 If the client announces a repeating menu, the driver requires it to return
 and sends **Q** before checking the exit status. RC6 exits directly.
 Expect `chat_driver=check status=pass`. No public network is needed.
@@ -29,7 +29,8 @@ timing and volume. Use only disposable tests. The driver controls both
 terminals. It copies a fresh invitation, uses **Import and join**, compares
 the codes before sending `/approve`, checks `/status` and both message
 directions, then verifies guest quit, both exits and invitation cleanup.
-Expect `chat_driver=live status=pass`.
+For the single-file menu it supplies only the path. With RC6 it pastes
+the host ID first. Expect `chat_driver=live status=pass`.
 
 The driver limits captured output to 64 KiB per terminal and prints only
 fixed outcomes or failure stages. Keep handoffs and any crash residue

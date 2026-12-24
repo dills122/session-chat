@@ -69,6 +69,9 @@ fn join_retries_offline_and_cleans_only_its_own_copy_after_dispatch() {
         .unwrap();
     fs::write(&download, &bytes).unwrap();
     fs::write(&invalid, b"private garbage").unwrap();
+    // A legacy descriptor alone cannot supply the host ID.
+    let raw = format!("J\n{}\n/quit\n", download.display());
+    run_terminal_menu(raw.as_bytes(), io::sink(), |_| panic!("unexpected start")).unwrap();
     let mut output = Vec::new();
     let input = format!(
         "Join\r\n\r\nbad-id\r\n{HOST}\r\n\r\n{}\r\n\"{}\"\r\n",
@@ -82,8 +85,7 @@ fn join_retries_offline_and_cleans_only_its_own_copy_after_dispatch() {
         };
         assert!(id == HOST && file != download);
         assert!(fs::read(file).unwrap() == bytes);
-        // The real Join reader checks file protection before parsing the ID.
-        // An invalid ID stops the session before public endpoint creation.
+        // An invalid host ID must never reach a public endpoint.
         assert_eq!(
             sessionctl::run_terminal_chat(ChatRole::Join("invalid", file), io::empty(), |_| {}),
             Err(SessionCtlError::Stage("invalid host ID"))
@@ -96,7 +98,9 @@ fn join_retries_offline_and_cleans_only_its_own_copy_after_dispatch() {
         Err(SessionCtlError::Stage("test connection failure"))
     );
     let prompts = String::from_utf8(output).unwrap();
-    assert!(prompts.contains("Invalid host ID") && prompts.contains("Could not import"));
+    assert!(
+        prompts.contains("Invalid invitation or host ID") && prompts.contains("Could not import")
+    );
     for private in [
         "bad-id",
         HOST,

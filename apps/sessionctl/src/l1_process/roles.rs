@@ -96,6 +96,7 @@ pub(super) fn run_alice_init_with_receiver(
 ) -> Result<PrivateState, SessionCtlError> {
     let state = init_host(
         root,
+        None,
         &mut (),
         |_, invitation, validate| {
             crate::handoff::publish_invitation(&direct_invitation_path(root), invitation)?;
@@ -109,6 +110,7 @@ pub(super) fn run_alice_init_with_receiver(
 
 pub(super) fn init_host<T>(
     root: &Path,
+    host: Option<transport_iroh::FastEndpointId>,
     context: &mut T,
     receive: impl FnOnce(&mut T, &[u8], &dyn Fn(&[u8]) -> bool) -> Result<Vec<u8>, SessionCtlError>,
     decide: impl FnOnce(&mut T, &[u8; 32]) -> ManualApprovalDecision,
@@ -119,23 +121,36 @@ pub(super) fn init_host<T>(
         VaultKey::new(*database_key).at_stage("process owner key")?,
     )
     .at_stage("process owner store")?;
-    let protector = AwsLcInvitationJoinProtector::new();
+    let protector = host.map_or_else(AwsLcInvitationJoinProtector::new, |id| {
+        AwsLcInvitationJoinProtector::for_handoff(*id.as_bytes())
+    });
     let generated = storage
         .issue_capability_invitation(&protector, NOW, INVITATION_EXPIRES_AT, NOW)
         .at_stage("process invitation generation")?;
+    let signature = generated.host_signature();
     let mut registry = InvitationRegistry::new(
         InvitationPolicy::new(3_600, 5, 8).at_stage("process invitation policy")?,
     );
     let issued = registry
         .issue_v2(generated, NOW)
         .at_stage("process invitation issue")?;
-    let encoded_invitation = issued
-        .encode_canonical()
-        .at_stage("process invitation encoding")?;
+    let encoded_invitation = Zeroizing::new(
+        issued
+            .encode_canonical()
+            .at_stage("process invitation encoding")?,
+    );
     let validated_invitation = registry
         .validate_descriptor_v2(&encoded_invitation, NOW)
         .at_stage("process invitation validation")?;
-    let encoded_join = receive(context, &encoded_invitation, &|bytes| {
+    let handoff = match host {
+        Some(id) => super::chat_invitation::encode(
+            id,
+            signature.ok_or_else(|| stage("missing host binding"))?,
+            &encoded_invitation,
+        ),
+        None => encoded_invitation,
+    };
+    let encoded_join = receive(context, &handoff, &|bytes| {
         let Ok(frame) = IpcFrame::decode(bytes) else {
             return false;
         };
