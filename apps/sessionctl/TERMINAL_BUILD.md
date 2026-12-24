@@ -79,6 +79,7 @@ invitation and import destination.
 Type a line and press Enter to send. Use `/help` for commands, `/status`
 to check the session or `/quit` to close it. If you see the idle warning,
 send a message to keep chatting. Help and status stay local. The
-30-minute limit still applies.
+30-minute limit still applies. Choose **H** or **J** to start again
+from the menu or **Q** to exit. RC6 and direct commands exit after one session.
 Remove downloaded, sent and imported invitation copies separately.
 Use a fresh invitation for each new session.

@@ -4,6 +4,7 @@ use super::ipc::{IpcFrame, read_bounded_regular_file};
 use super::network::read_network_invitation;
 use super::resources::{ProcessRoot, direct_invitation_path, relay_in};
 use super::roles::{init_host, join_guest, resume_host};
+use super::terminal_menu::{Choice, INVALID_SELECTION, menu};
 use super::{MAX_IPC_FRAME_BYTES, NETWORK_OPERATION_WAIT as IO_WAIT, OPERATOR_HANDOFF_WAIT};
 use crate::{MAILBOX_EXPIRES_AT, SessionCtlError, StageResult, random_nonzero, stage};
 use admission_capability::ManualApprovalDecision;
@@ -74,10 +75,96 @@ pub fn run_terminal_chat(
     reader: impl BufRead + Send + 'static,
     mut show: impl FnMut(&str),
 ) -> Result<()> {
+    let mut ui = Terminal {
+        input: input_reader(reader, false)?,
+        show: &mut show,
+    };
+    session(role, &mut ui)
+}
+
+/// Drive a trusted terminal until the user quits the menu. Each selection
+/// owns a new endpoint, invitation, temporary root and chat state.
+pub fn run_terminal_app(
+    reader: impl BufRead + Send + 'static,
+    mut show: impl FnMut(&str),
+) -> Result<()> {
+    let mut ui = Terminal {
+        input: input_reader(reader, true)?,
+        show: &mut show,
+    };
+    app(&mut ui, session)
+}
+
+fn app(
+    ui: &mut Terminal<'_>,
+    mut start: impl FnMut(ChatRole<'_>, &mut Terminal<'_>) -> Result<()>,
+) -> Result<()> {
+    (ui.show)("After each session, you return to this menu. Q exits the app.");
+    loop {
+        let choice = menu(|label, _| {
+            let prompt = Instant::now();
+            (ui.show)(label);
+            while let Some(line) = ui.input.blocking_recv() {
+                if let Some(value) = line.since(prompt) {
+                    return Ok(value.to_owned());
+                }
+            }
+            Err(std::io::ErrorKind::UnexpectedEof.into())
+        });
+        let choice = match choice {
+            Ok(Choice::Quit) => return Ok(()),
+            Err(SessionCtlError::Stage(INVALID_SELECTION)) if ui.input.is_closed() => return Ok(()),
+            Err(SessionCtlError::Stage(
+                INVALID_SELECTION | "invalid host ID" | "unable to import chat invitation",
+            )) => {
+                (ui.show)("Could not start. Choose H, J or Q.");
+                continue;
+            }
+            other => other?,
+        };
+        if ui.input.is_closed() {
+            return Ok(());
+        }
+        // Only resume for known session outcomes. Cleanup failures are fatal.
+        match choice.dispatch(|role| start(role, ui)) {
+            Ok(()) => {}
+            Err(SessionCtlError::Stage("join declined")) => (ui.show)("Join declined."),
+            Err(SessionCtlError::Stage(
+                reason @ ("hosting cancelled"
+                | "join cancelled"
+                | "invitation timed out"
+                | "no valid join request"
+                | "timed out waiting for the host's response"
+                | "connection closed before approval completed. Check the host terminal"
+                | "idle timeout or disconnect"
+                | "session expired"
+                | "close timed out"
+                | "disconnect during close"
+                | "peer disconnected"
+                | "Fast offline"
+                | "host unavailable"),
+            )) => {
+                (ui.show)(&format!("Session ended ({reason})."));
+                if !matches!(reason, "hosting cancelled" | "join cancelled") {
+                    (ui.show)("To chat again, start a new session with a fresh invitation.");
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn session(role: ChatRole<'_>, ui: &mut Terminal<'_>) -> Result<()> {
     let mut root = ProcessRoot::new()?;
+    let result = run_role(role, ui, root.path());
+    root.cleanup()?;
+    result
+}
+
+fn run_role(role: ChatRole<'_>, ui: &mut Terminal<'_>, root: &Path) -> Result<()> {
     if let ChatRole::Join(_, path) | ChatRole::LoopbackJoin(_, path) = &role {
         let invitation = read_network_invitation(path)?;
-        crate::handoff::publish_invitation(&direct_invitation_path(root.path()), &invitation)?;
+        crate::handoff::publish_invitation(&direct_invitation_path(root), &invitation)?;
     }
     let runtime = Runtime::new().at_stage("runtime")?;
     let rt = runtime.handle();
@@ -93,49 +180,52 @@ pub fn run_terminal_chat(
         rt.block_on(IrohFastEndpoint::bind_loopback())
             .at_stage("loopback endpoint")
     };
-    let (tx, input) = mpsc::channel(4);
-    // A blocked terminal read must never hold runtime shutdown open.
-    std::thread::Builder::new()
-        .spawn(move || read_lines(reader, tx))
-        .at_stage("terminal input")?;
-    let mut ui = Terminal {
-        input,
-        show: &mut show,
-    };
-    let result = match role {
-        ChatRole::Host => host_session(rt, root.path(), public()?, &mut ui),
+    match role {
+        ChatRole::Host => host_session(rt, root, public()?, ui),
         ChatRole::Join(id, _) => {
             let id = FastEndpointId::parse(id).at_stage("invalid host ID")?;
             let link = rt
                 .block_on(public()?.connect_public(id, IO_WAIT, FRAME_LIMIT))
                 .at_stage("host unavailable")?;
-            guest_session(rt, root.path(), link, &mut ui)
+            guest_session(rt, root, link, ui)
         }
         ChatRole::LoopbackHost(address) => {
             let endpoint = local()?;
             address
                 .send(endpoint.address())
                 .at_stage("loopback address")?;
-            host_session(rt, root.path(), endpoint, &mut ui)
+            host_session(rt, root, endpoint, ui)
         }
         ChatRole::LoopbackJoin(address, _) => {
             let link = rt
                 .block_on(local()?.connect_address(address, IO_WAIT, FRAME_LIMIT))
                 .at_stage("loopback connection")?;
-            guest_session(rt, root.path(), link, &mut ui)
+            guest_session(rt, root, link, ui)
         }
-    };
-    root.cleanup()?;
-    result
+    }
 }
 
-fn read_lines(mut reader: impl BufRead, tx: mpsc::Sender<InputLine>) {
+fn input_reader(
+    reader: impl BufRead + Send + 'static,
+    repeat: bool,
+) -> Result<mpsc::Receiver<InputLine>> {
+    let (tx, input) = mpsc::channel(4);
+    // One owner for the whole app. A blocked read must never hold a
+    // session open or race another reader for the next menu command.
+    std::thread::Builder::new()
+        .spawn(move || read_lines(reader, tx, repeat))
+        .at_stage("terminal input")?;
+    Ok(input)
+}
+
+fn read_lines(mut reader: impl BufRead, tx: mpsc::Sender<InputLine>, repeat: bool) {
+    let limit = if repeat { 4096 } else { MAX_TEXT };
     loop {
         let mut line = Zeroizing::new(String::with_capacity(MAX_TEXT + 2));
         // Include room for CRLF. Never reinterpret a long line's tail as a command.
         if reader
             .by_ref()
-            .take((MAX_TEXT + 2) as u64)
+            .take((limit + 2) as u64)
             .read_line(&mut line)
             .is_err()
             || !line.ends_with('\n')
@@ -150,10 +240,28 @@ fn read_lines(mut reader: impl BufRead, tx: mpsc::Sender<InputLine>) {
             completed: Instant::now(),
             text: line,
         };
-        if input.text.len() > MAX_TEXT || tx.blocking_send(input).is_err() {
+        // Never block with a backlog of un-timestamped input across
+        // sessions. Stop on overflow rather than replaying pasted commands.
+        if input.text.len() > limit {
+            return;
+        }
+        let sent = if repeat {
+            tx.try_send(input).is_ok()
+        } else {
+            tx.blocking_send(input).is_ok()
+        };
+        if !sent {
             return;
         }
     }
+}
+
+// Menu file paths may be longer than any allowed chat input.
+async fn session_line(input: &mut mpsc::Receiver<InputLine>) -> Option<InputLine> {
+    input
+        .recv()
+        .await
+        .filter(|line| line.text.len() <= MAX_TEXT)
 }
 
 fn code(reference: &[u8; 32]) -> String {
@@ -173,8 +281,9 @@ fn approve(
         "Join request. Compare {code} with your guest separately. Identity is unverified.\nType /approve within 60s if the codes match and you trust the guest. No need to retype the code.\nOtherwise type /reject."
     ));
     let reason = loop {
-        let response =
-            rt.block_on(async { tokio::time::timeout_at(deadline, ui.input.recv()).await });
+        let response = rt.block_on(async {
+            tokio::time::timeout_at(deadline, session_line(&mut ui.input)).await
+        });
         let line = match response {
             Err(_) => break "Approval timed out.",
             Ok(None) => break "Terminal input ended during approval.",
@@ -275,7 +384,7 @@ fn host_session(
                 loop {
                     tokio::select! {
                         result = &mut guest => break result.at_stage("invitation timed out")?,
-                        line = ui.input.recv() => match line {
+                        line = session_line(&mut ui.input) => match line {
                             Some(line) if line.text.as_str() != "/quit" =>
                                 (ui.show)("Still waiting for a guest. Input discarded. Type /quit to cancel."),
                             _ => return Err(stage("hosting cancelled")),
@@ -329,7 +438,7 @@ fn guest_session(
                         IrohFastError::ConnectionUnavailable => stage("connection closed before approval completed. Check the host terminal"),
                         _ => stage("invalid or incomplete host response"),
                     })?,
-                    line = ui.input.recv() => match line {
+                    line = session_line(&mut ui.input) => match line {
                         Some(line) if line.text.as_str() != "/quit" =>
                             (ui.show)("Still waiting for the host. Input discarded. Type /quit to cancel."),
                         _ => return Err(stage("join cancelled")),
@@ -457,7 +566,7 @@ async fn chat(
                     }
                     show_peer(ui, &payload)?;
                 }
-                line = ui.input.recv() => {
+                line = session_line(&mut ui.input) => {
                     let Some(text) = chat_input(line.as_ref(), connected) else {
                         (ui.show)("Ignored input received before chat opened.");
                         continue;
@@ -529,6 +638,109 @@ mod tests {
         assert!(notices[0].contains("One minute until idle timeout"));
     }
 
+    fn type_line(input: &mpsc::Sender<InputLine>, text: &str) {
+        assert!(
+            input
+                .try_send(InputLine {
+                    completed: Instant::now(),
+                    text: Zeroizing::new(text.to_owned()),
+                })
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn menu_hosts_two_independent_loopback_chats() {
+        let (tx, input) = mpsc::channel(4);
+        let (send, mut paths) = std::sync::mpsc::channel();
+        let mut previous = None;
+        let mut closed = 0;
+        let mut show = |line: &str| {
+            if line.starts_with("[H]") {
+                type_line(&tx, if closed == 2 { "Q" } else { "H" });
+            } else if line.starts_with("Host ID:") {
+                let mut lines = line.lines();
+                let id = lines.next().unwrap();
+                assert!(previous.replace(id.to_owned()).as_deref() != Some(id));
+                let path = lines.next().unwrap().strip_prefix("Invitation: ").unwrap();
+                send.send(path.to_owned()).unwrap();
+            } else if line.starts_with("Join request.") {
+                type_line(&tx, "/approve");
+            } else if line == "Session closed." {
+                closed += 1;
+            }
+        };
+        let mut ui = Terminal {
+            input,
+            show: &mut show,
+        };
+        app(&mut ui, |role, ui| {
+            assert!(matches!(role, ChatRole::Host));
+            let (address, endpoint) = tokio::sync::oneshot::channel();
+            let paths = &mut paths;
+            std::thread::scope(|scope| {
+                let guest = scope.spawn(move || {
+                    let path = paths.recv_timeout(Duration::from_secs(15)).unwrap();
+                    let (keys, input) = mpsc::channel(1);
+                    let mut show = |line: &str| {
+                        if line.starts_with("Connected.") {
+                            type_line(&keys, "/quit");
+                        }
+                    };
+                    session(
+                        ChatRole::LoopbackJoin(endpoint.blocking_recv().unwrap(), Path::new(&path)),
+                        &mut Terminal {
+                            input,
+                            show: &mut show,
+                        },
+                    )
+                    .unwrap();
+                    path
+                });
+                session(ChatRole::LoopbackHost(address), ui).unwrap();
+                assert!(!Path::new(&guest.join().unwrap()).exists());
+            });
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(closed, 2);
+    }
+
+    #[test]
+    fn menu_ignores_stale_commands_and_stops_on_cleanup_failure() {
+        let (tx, input) = mpsc::channel(4);
+        let mut selections = ["?", "J", "H", "H", "H"].into_iter();
+        let mut show = |line: &str| {
+            if line.starts_with("[H]") {
+                type_line(&tx, selections.next().unwrap());
+            } else if line.ends_with('>') {
+                type_line(&tx, "/quit");
+            }
+        };
+        let mut failures =
+            ["join declined", "hosting cancelled", "process root removal"].into_iter();
+        let result = app(
+            &mut Terminal {
+                input,
+                show: &mut show,
+            },
+            |role, _| {
+                assert!(matches!(role, ChatRole::Host));
+                assert!(
+                    tx.try_send(InputLine {
+                        completed: Instant::now() - Duration::from_secs(1),
+                        text: Zeroizing::new("Q".to_owned()),
+                    })
+                    .is_ok()
+                );
+                Err(stage(failures.next().unwrap()))
+            },
+        );
+        assert_eq!(result, Err(stage("process root removal")));
+        assert!(selections.next().is_none());
+        assert!(run_terminal_app(std::io::empty(), |_| {}).is_ok());
+    }
+
     #[test]
     fn chat_v1_fixtures_and_terminal_boundaries() {
         assert_eq!(MAGIC, b"SCCHAT01");
@@ -555,10 +767,30 @@ mod tests {
         read_lines(
             format!("{line}\r\nok\n{line}x\n/approve abc\n").as_bytes(),
             tx,
+            false,
         );
         assert_eq!(rx.blocking_recv().unwrap().text.as_str(), line);
         assert_eq!(rx.blocking_recv().unwrap().text.as_str(), "ok");
         assert!(rx.blocking_recv().is_none());
+    }
+
+    #[test]
+    fn long_menu_paths_never_become_messages_or_commands() {
+        let (tx, mut input) = mpsc::channel(4);
+        let line = "x".repeat(4096);
+        read_lines(
+            format!("{line}\n{line}\n{line}x\n/approve\n").as_bytes(),
+            tx,
+            true,
+        );
+        assert_eq!(input.blocking_recv().unwrap().text.len(), 4096);
+        assert!(
+            Runtime::new()
+                .unwrap()
+                .block_on(session_line(&mut input))
+                .is_none()
+        );
+        assert!(input.blocking_recv().is_none());
     }
 
     #[test]
@@ -670,7 +902,7 @@ mod tests {
             let mut feedback = None;
             let mut show = |message: &str| {
                 if let Some(sender) = tx.take() {
-                    read_lines(line.as_bytes(), sender);
+                    read_lines(line.as_bytes(), sender, false);
                 } else {
                     feedback = Some(message.to_owned());
                 }

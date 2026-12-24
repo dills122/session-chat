@@ -11,7 +11,7 @@ def _closed(terminal, outcome, status, role):
     code = terminal.wait(timeout=30)
     if terminal.connected:
         raise Failure(role + " unexpectedly connected")
-    if code != status:
+    if code != (0 if terminal.repeats else status):
         raise Failure(role + " exit")
     terminal.expect(outcome, role + " outcome")
 

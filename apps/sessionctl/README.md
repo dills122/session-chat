@@ -55,9 +55,11 @@ you must import the download separately before joining.
    shows one warning after four idle minutes unless the 30-minute session
    limit comes first. Send a message to keep both sides active. Local
    commands leave your peer's five-minute idle timer unchanged.
-4. Start a fresh host for another chat. The client cleans up its temporary
-   directory on normal exit. Remove your downloaded and imported files
-   separately. Forced termination may leave files behind.
+4. In the repeating menu, closing, cancelling or declining a session returns
+   you to **H**, **J** or **Q** after cleanup. Start again with a fresh
+   invitation or choose **Q** to exit. Direct commands and RC6 still exit
+   after one session. Remove downloaded and imported files separately.
+   Forced termination may leave files behind.
 
 This [experiment](../../docs/adr/0038-interactive-fast-terminal.md) has no
 history, reconnect or offline inbox. The [RC3 two-computer check](../../docs/evidence/sessionctl-chat-rc3.md)
