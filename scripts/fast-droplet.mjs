@@ -10,7 +10,8 @@ import { basename, join, relative, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const program = 'sessionctl-fast-adapter';
+const chatDriver = fileURLToPath(new URL('./chat_driver.py', import.meta.url));
+const chatBridge = fileURLToPath(new URL('./chat_droplet.py', import.meta.url));
 const env = { PATH: process.env.PATH, HOME: process.env.HOME };
 const stop = new AbortController();
 const { signal } = stop;
@@ -103,7 +104,7 @@ function run(stage, file, args, { input, ready, ...options } = {}) {
 
 const binaryLimit = 128 * 1024 * 1024;
 
-function loadPackage(dir, target) {
+function loadPackage(dir, target, program) {
   const path = resolve(dir, program);
   const metadata = name => readRegularFile(join(dir, name), 4096, 'package metadata').toString().trim();
   const [platform, revision] = metadata('BUILD.txt').split('\n');
@@ -199,13 +200,14 @@ async function matrix(dir, client, server, ip, marker) {
   const pins = join(dir, 'known_hosts');
   writeFileSync(pins, '', fresh);
   // All shell fragments use fixed words or locally generated file names.
-  const connect = (policy, stage, command, options) => run(stage, 'ssh', [
-    '-T', '-F', '/dev/null', '-i', key, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
+  const sshArgs = policy => [
+    '-F', '/dev/null', '-i', key, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
     '-o', 'ForwardAgent=no', '-o', 'UpdateHostKeys=no', '-o', 'HostKeyAlgorithms=ssh-ed25519',
     '-o', 'StrictHostKeyChecking=' + policy, '-o', 'GlobalKnownHostsFile=/dev/null',
     '-o', 'UserKnownHostsFile=' + pins, '-o', 'ConnectTimeout=15', 'smoke@' + ip,
-    'umask 077; ' + command,
-  ], options);
+  ];
+  const connect = (policy, stage, command, options) => run(stage, 'ssh',
+    ['-T', ...sshArgs(policy), 'umask 077; ' + command], options);
   // Trust the first key only for a read-only boot probe. The host must
   // return the independent cloud-init marker before any upload or handoff.
   console.log('Waiting for SSH and cloud-init');
@@ -224,10 +226,22 @@ async function matrix(dir, client, server, ip, marker) {
     break;
   }
   const ssh = connect.bind(null, 'yes');
-  console.log('Droplet verified, deploying Fast adapter');
+  console.log('Droplet verified, deploying ' + client.program);
   const upload = await ssh('deploy', 'set -C; cat > ./adapter && chmod 700 ./adapter && sha256sum ./adapter',
     { input: server.bytes });
   check(upload.toString().trim() === server.hash + '  ./adapter', 'deployed checksum');
+  if (client.program === 'sessionctl-chat') {
+    for (const side of ['local', 'droplet']) {
+      const stage = 'chat host=' + side;
+      console.log(stage + ' starting');
+      // Use the same pinned SSH options for interactive PTYs and binary copies.
+      const result = await run(stage, 'python3', ['-Bs', chatBridge, side, ...sshArgs('yes')],
+        { cwd: dir, timeout: 360000 });
+      check(result.toString().trim() === 'chat=pass', stage + ' evidence');
+      console.log(stage + ' status=pass');
+    }
+    return;
+  }
   const local = (args, options) => run('local ' + args[0], client.path,
     args.map((arg, i) => i < 2 ? arg : join(dir, arg)), { cwd: dir, ...options });
   const remote = (args, options) => ssh('droplet ' + args[0], 'exec timeout 350 ./adapter ' +
@@ -292,12 +306,14 @@ async function main(args) {
     console.log('loopback=pass');
     return;
   }
-  check(args.length === 4 && args[0] === '--live' && isIPv4(args[1]) && process.env.DIGITALOCEAN_TOKEN,
-    'usage: --loopback BINARY or --live OPERATOR_IPV4 LOCAL_PACKAGE LINUX_PACKAGE with DIGITALOCEAN_TOKEN');
+  const chat = args[0] === '--live-chat';
+  const program = chat ? 'sessionctl-chat' : 'sessionctl-fast-adapter';
+  check(args.length === 4 && (chat || args[0] === '--live') && isIPv4(args[1]) && process.env.DIGITALOCEAN_TOKEN,
+    'usage: --loopback BINARY or --live[-chat] OPERATOR_IPV4 LOCAL_PACKAGE LINUX_PACKAGE with DIGITALOCEAN_TOKEN');
   const target = { darwin: 'macos', linux: 'linux' }[process.platform];
   check(target, 'unsupported local platform');
-  const client = loadPackage(args[2], target + '-' + process.arch);
-  const server = loadPackage(args[3], 'linux-x64');
+  const client = loadPackage(args[2], target + '-' + process.arch, program);
+  const server = loadPackage(args[3], 'linux-x64', program);
   check(client.revision === server.revision, 'mixed revisions');
   console.log('revision=' + client.revision + ' local=' + target + '-' + process.arch + ' remote=linux-x64');
   console.log('Billable Droplet. Public Fast uses plaintext test fixtures. Peers and N0 services can observe addresses, IDs, timing and volume.');
@@ -308,8 +324,13 @@ async function main(args) {
     const path = join(dir, program);
     await run('stage local adapter', '/bin/cp', ['-P', client.path, path]);
     check(digest(readRegularFile(path, binaryLimit, 'staged binary')) === client.hash, 'staged checksum');
-    loopback(await run('local loopback', path, ['loopback'], { cwd: dir }));
-    await provision(dir, args[1], { path }, server);
+    if (chat) {
+      const result = await run('chat preflight', 'python3', ['-Bs', chatDriver, '--check', path], { cwd: dir });
+      check(result.toString().trim() === 'chat_driver=check status=pass', 'chat preflight');
+    } else {
+      loopback(await run('local loopback', path, ['loopback'], { cwd: dir }));
+    }
+    await provision(dir, args[1], { path, program }, server);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
