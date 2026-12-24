@@ -6,79 +6,54 @@ Date: 2026-08-16
 
 ## Context
 
-Session Chat signs, persists, and transports attacker-controlled protocol
-objects. Those objects need one stable byte representation so signatures,
-fixtures, replay identifiers, and cross-implementation tests do not depend on
-serializer behavior or accept equivalent but differently encoded inputs.
-
-The first implementation increment only needs the opaque transport envelope.
-Invitation signatures, HPKE suites, and MLS objects remain separate P0
-decisions. Choosing their algorithms is outside this ADR.
+Attacker-controlled objects need unique bytes across signatures, storage, replay
+IDs, transport and cross-implementation fixtures. Start with opaque envelopes.
+Invitation signatures, HPKE and MLS remain separate P0 decisions.
 
 ## Decision
 
-Version 1 wire objects use the core deterministic encoding requirements from
-[RFC 8949 section 4.2.1](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2.1).
-The Rust implementation begins with `minicbor` 2.3.0 and its type-directed
-encoder and decoder.
+Implement version 1 using [RFC 8949 section
+4.2.1](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2.1) core
+deterministic encoding with the type-directed `minicbor` encoder/decoder pinned
+to 2.3.0.
 
-Session Chat further restricts the version 1 profile:
+- Use fixed positional top-level arrays, definite arrays and byte strings,
+  shortest integers and explicit allowlisted version and object type.
+- Exclude maps, tags, floats, indefinite items and generic extensions.
+- Bound input before decoding. Reject trailing bytes, incorrect field
+  counts/types, oversized variable fields and any byte mismatch after decoding
+  and re-encoding.
 
-- top-level protocol objects are fixed-length arrays with positions defined by
-  the object schema
-- arrays and byte strings always use definite lengths
-- integers use their shortest preferred representation
-- maps, tags, floating-point values, indefinite-length items, and generic
-  extension fields are not present in version 1 schemas
-- protocol version and object type are explicit and allowlisted
-- decoders reject trailing bytes, incorrect field counts or types, oversized
-  input, and oversized variable-length fields
-- accepted bytes are decoded, re-encoded, and compared byte-for-byte so a
-  non-deterministic representation is rejected
+Signatures and content-derived identifiers must cover validated deterministic
+bytes. Never sign diagnostic JSON. Ordinary and pretty Debug redact every
+`OpaqueEnvelope` and transport `ReceivedEnvelope` field, including ciphertext,
+IDs and expiry. Explicit encoding and byte access remain unchanged.
 
-Future signatures and content-derived identifiers cover these validated
-deterministic bytes. Diagnostic JSON, if added, is never a signature boundary.
-
-Ordinary and pretty Debug for `OpaqueEnvelope` and transport `ReceivedEnvelope`
-redact all fields, including ciphertext, identifiers, and expiry. Explicit wire
-encoding and byte access remain unchanged; diagnostic formatting is not a wire
-representation.
-
-The dependency is pinned exactly for the first protocol milestone. Upgrades
-must retain the committed wire fixtures and negative tests.
+Upgrades must preserve wire fixtures and negative tests.
 
 ## Alternatives considered
 
 ### Postcard
 
-Postcard has a stable and compact wire format, but its specification explicitly
-does not enforce canonicalization and treats schema evolution as an application
-concern. A decode-and-re-encode check could narrow it, but standardized CBOR is
-a better cross-language contract for the intended protocol.
+Compact and stable but leaves canonicalization and schema evolution to
+applications. Re-encoding checks help, yet standardized CBOR supports
+cross-language implementations better.
 
 ### Ad hoc JSON
 
-JSON is useful for diagnostics but has too many representation choices to use
-as the signed wire boundary without an additional canonicalization standard and
-more text-processing surface.
+Diagnostics only. Signing requires additional canonicalization and
+text-processing surface.
 
 ### Unrestricted CBOR
 
-RFC 8949 allows multiple representations for the same data model value. Using
-CBOR without a deterministic application profile would leave signed objects
-malleable at the serialization layer.
+RFC 8949 representation choices permit serialization malleability.
 
 ## Consequences
 
-- Wire bytes are compact, standardized, and independently implementable.
-- Fixed array positions make version 1 schemas simple but require a new version
-  for incompatible layout changes.
-- Re-encoding every decoded object adds bounded work. Input-size checks happen
-  before decoding so an attacker cannot make that work unbounded.
-- The first crate can prove transport opacity and parser limits without
-  prematurely selecting signature, HPKE, or MLS algorithms.
-- A future implementation in another language must reproduce the committed
-  fixtures exactly and enforce the same restricted profile.
+Compact standard schemas require new versions for incompatible layouts. Bounded
+re-encoding costs extra work but lets the first crate test opacity and parser
+limits independently of crypto choices. Every language must enforce this
+restricted profile and reproduce fixtures exactly.
 
 ## Sources reviewed
 

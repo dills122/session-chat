@@ -75,18 +75,15 @@ The inviter records the join-request replay identifier separately. A valid
 request reserves locally issued invitation state; only the successful durable
 membership transaction consumes it under ADR 0008.
 
-The current `admission-capability` laboratory accepts HPKE-authenticated
-provenance, retains the exact signed-invitation signature, validates and owns
-the exact provider KeyPackage, compares the reference/credential/leaf tuple,
-and reserves both request ID and nonce in bounded in-memory state. It binds that
-value to the exact local v2 invitation reservation and consumes an explicit
-simulated `Approve` or `Reject` decision. Only the approved one-shot value can
-enter MLS preparation. Rejection, expiry, failed preparation, or abandonment
-releases invitation and replay reservations; success applies MLS then consumes
-the invitation. This is not human UI evidence and does not persist replay, MLS,
-approval, or invitation state atomically.
+`admission-capability` retains the HPKE-opened signature, owns the validated
+KeyPackage and binds request ID, nonce and local v2 reservation. Only the
+approved one-shot value reaches MLS preparation. In memory, rejection,
+expiry, failed preparation or abandonment releases both reservations.
+Success applies MLS then consumes the invitation. These steps lack crash
+atomicity. Headless runs simulate the decision. Terminal chat requires host
+approval after independent code comparison (ADR 0038).
 
-ADR 0023 specifies the replacement durable boundary. Before publication, the
+Both SQLCipher headless paths implement ADR 0023. Before publication, the
 owner retains the exact canonical signed invitation and its matching HPKE
 private key. After automated verification it retains only a non-authorizing
 shadow of the exact generation, request ID/nonce/fingerprint, verifier, complete
@@ -289,16 +286,9 @@ values. No API exposes a path to reconstruct, substitute, or separately pair a
 KeyPackage after verification, and no membership API accepts an additional
 KeyPackage or invitation/request context beside this value.
 
-The inviter-owned registry supports provider-generated invitation v2 issue,
-read-only descriptor validation, reservation, release, and consumption. The
-capability adapter connects those transitions to its exact admission value and
-simulated approval decision in memory. The SQLCipher-backed headless paths now
-keep one durable owner across invitation opening state, authorization shadows,
-replay, MLS, invitation consumption, and Welcome outbox state while the live
-provider value remains linear through Add. The
-membership transition remains one atomic transaction; earlier authorization
-states use the exact restart transitions from ADR 0023 rather than pretending a
-lost provider-owned value can be resumed.
+One SQLCipher owner commits MLS, authorization, replay, invitation
+consumption and the Welcome outbox atomically. Earlier authorization
+shadows follow ADR 0023 restart rules.
 
 ADR 0022's shared `ApprovalContext` is display-only metadata for that decision.
 It does not replace `VerifiedAdmission`, erase evidence provenance, or grant

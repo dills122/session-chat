@@ -13,25 +13,11 @@ Related material:
 
 ## Viability conclusion
 
-The provider is viable if its promise stays narrow:
-
-> Deliver a bounded, sealed first-contact invitation to a rotating recipient
-> inbox without becoming the conversation server or MLS membership authority.
-
-Content-confidential first contact is practical with reviewed HPKE, strict
-mailbox bounds, and a recipient receive bundle authenticated independently of
-the directory.
-
-Metadata-private first contact is also architecturally possible, but only under
-explicit deployment assumptions. A single operator serving ordinary HTTPS
-directory lookup, deposit, and polling can correlate a social graph even though
-it cannot decrypt invitations. OHTTP, separate operators, caching, delay, and a
-mixnet reduce different portions of that exposure; none should be collapsed
-into an unqualified claim of anonymity.
-
-The hardest unresolved product case is a publicly discoverable inbox that
-accepts anonymous senders while remaining resistant to targeted queue
-exhaustion. The first release should not claim to solve that case.
+Bounded sealed first contact appears feasible with reviewed HPKE,
+independently authenticated receive bundles and rotating inboxes. Ordinary
+HTTPS under one operator exposes the social graph. OHTTP, split operators,
+caching, delay and mixing address different exposures. Avoid anonymity claims
+and leave targeted starvation of public anonymous inboxes unresolved.
 
 ## Goals
 
@@ -60,56 +46,45 @@ exhaustion. The first release should not claim to solve that case.
 
 ### Recipient
 
-Creates the invitation receive key, distinct mailbox read and acknowledgement
-capabilities, bundle generation, and optional continuity signature. Polls the
-mailbox, decrypts invitation knocks, validates their inner protocol objects,
-and decides whether to respond.
+Creates receive key, distinct read and acknowledgement capabilities,
+bundle generation and optional continuity signature. Polls, decrypts,
+validates inner objects and decides whether to respond.
 
 ### Sender
 
-Resolves the intended recipient address, validates the receive-bundle
-attestation and continuity, creates a signed Session Chat invitation, seals it
-to the receive key, and deposits the resulting fixed-size envelope.
+Resolves address, validates attestation and continuity, signs invitation,
+seals to receive key and deposits a fixed-size envelope.
 
 ### Address attestor
 
-Verifies control of an external address and signs the complete receive-bundle
-binding. This can be the GitHub identity bridge, a trusted credential issuer or
-verifier, or a realm authority. It is an authentication service, not a
-directory or mailbox.
+GitHub bridge, trusted credential issuer/verifier or realm authority verifies
+address control and signs the full bundle binding independently of storage.
 
 ### Invitation directory
 
-Distributes current receive bundles and freshness information. It can refuse,
-delay, replay, or fork responses, but it must not be able to substitute a
-receive key without invalidating the address attestation.
+Distributes current bundles and freshness. Can refuse, delay, replay or fork.
+Key substitution must invalidate attestation.
 
 ### Sealed mailbox
 
-Stores opaque fixed-size envelopes under random mailbox identifiers. It knows
-mailbox access metadata but not the external address, invitation plaintext, or
-MLS group state.
+Stores fixed ciphertexts by random ID. Knows access metadata only. Exclude
+external addresses, invitation plaintext and MLS state.
 
 ### Privacy relay or mixnet
 
-Reduces the ability of the directory or mailbox to associate requests with a
-client network address. OHTTP provides relay/gateway privacy partitioning; the
-mixnet provides a different, higher-latency traffic-analysis threat model.
+Reduce network address correlation via OHTTP role partitioning or a distinct
+higher-latency mixnet traffic model.
 
 ### Deposit authorization issuer
 
-Optionally issues one-use or bounded-use deposit stamps. It is separate from
-invitation identity: a stamp authorizes a small amount of mailbox work but is
-not proof that the recipient should trust or admit the sender.
+Optional one-use or bounded stamps authorize mailbox work only. They imply
+no sender identity, trust or admission.
 
 ## Trust reduction through signed receive bundles
 
-The directory must not be the sole authority for the recipient's encryption
-key. Otherwise a compromised directory can replace Bob's key with its own,
-receive Alice's sealed invitation, and learn its plaintext.
-
-A receive bundle therefore carries an address attestation over the complete
-security context:
+A directory controlling key selection could substitute its own key and
+decrypt invitations. Require independent attestation covering all of the
+following.
 
 ```text
 external address type and stable subject
@@ -125,27 +100,16 @@ not-before and expiration
 protocol and serialization versions
 ```
 
-Alice verifies the attestation using a configured address-attestor key. A
-directory signature can additionally authenticate freshness and the response
-shape, but it is not the identity-to-key security foundation.
-
-Consequences:
-
-- A directory-only compromise can deny service or return stale data but cannot
-  silently substitute an unattested receive key.
-- A compromised address attestor can still issue a false binding.
-- First contact still depends on trusting the selected attestor or receive
-  code.
-- Key transparency can later make targeted attestor or service equivocation
-  detectable; it is not required to validate the basic directory split.
+Alice verifies with a configured attestor key. Directory signatures bind
+freshness and response shape. First contact relies on the selected attestor
+or receive code. A compromised attestor can issue false bindings. Transparency
+can help detect targeted equivocation later.
 
 ## Address modes
 
 ### GitHub address
 
-The user-facing address may be a mutable login such as `@bob`, but the signed
-binding contains GitHub's stable provider subject identifier. The lookup flow
-must resolve the alias and show both values:
+Sign GitHub's stable subject. Resolve mutable login aliases such as `@bob` and show both.
 
 ```text
 Requested: @bob
@@ -154,39 +118,30 @@ Receive bundle generation: 4
 Attestation age: 12 minutes
 ```
 
-If Alice previously contacted the stable subject, a changed subject behind the
-same login is an identity change, not a transparent rename.
+Treat changed subject behind a known login as an identity change.
 
 ### Credential address
 
-A realm can identify a recipient using an organization-local subject or a
-credential-derived address. The accepted issuer and claim policy remain realm
-configuration. A self-issued DID alone does not establish the semantic
-identity.
+Configure accepted issuers and claims per realm for organizational subjects
+or credential-derived addresses. Self-issued DIDs alone cannot establish
+semantic identity.
 
 ### Receive code
 
-A receive code contains or derives an unguessable directory lookup key and an
-expected bundle or continuity-key commitment. It creates a pseudonymous
-capability address without a public identity.
-
-The code still needs an initial exchange, but Session Chat can carry all later
-invitations without another platform. A human-readable short code with low
-entropy is not sufficient unless paired interactively with rate limits and a
-second verification step.
+Exchange a pseudonymous code once to carry subsequent invitations internally.
+Include or derive an unguessable directory key and expected bundle or continuity
+key commitment. Low-entropy short codes require interactive pairing, rate
+limits and second verification.
 
 ### No permanent Session Chat handle
 
-A global human-readable handle would require enumeration protection,
-impersonation handling, namespace policy, recovery, moderation, and durable
-account state. It also recreates the permanent social directory that the
-product is trying to avoid. It remains out of scope.
+Exclude global handles and their durable social directory, account state,
+enumeration, impersonation, namespace, recovery and moderation burdens.
 
 ## Protocol objects
 
-The following structures are illustrative. Final objects require canonical
-binary serialization, explicit suite registries, strict bounds, and test
-vectors.
+Illustrative only. Require canonical binary encoding, explicit suite
+registries, strict bounds and vectors before finalization.
 
 ### `ReceiveBundleBodyV1`
 
@@ -232,11 +187,9 @@ claims:
 signature
 ```
 
-This object is intentionally similar in spirit to join admission attestations,
-but its audience and purpose are different. A receive-bundle attestation only
-says that an address authorized an invitation receive key. It does not admit
-that key to an MLS session. Its signature covers the canonical `claims` object
-and never covers the `signature` field itself.
+Sign canonical `claims` excluding `signature`. This authenticates only
+address authorization of a receive key. MLS admission has a separate purpose
+and audience.
 
 ### `AttestedReceiveBundleV1`
 
@@ -397,13 +350,9 @@ simple fetch-to-ack timing signal.
 
 ### Invitation response
 
-Bob does not reply through the receive inbox. The decrypted invitation contains
-an invitation-scoped response rendezvous descriptor. Bob submits the normal
-encrypted join request there. After approval, MLS and the selected session
-transport take over.
-
-This boundary prevents the post office from becoming the ongoing conversation
-server.
+Use the decrypted invitation's scoped response rendezvous for the ordinary
+encrypted join request. Never reply through the receive inbox. After approval
+use MLS and selected session transport.
 
 ## State machines
 
@@ -464,31 +413,21 @@ Each new bundle contains:
 - A fresh address attestation
 - Optionally, a signature from the prior continuity key
 
-The directory rejects non-successors according to its stored state. Clients
-with cached state independently reject rollback or a non-chained generation.
-The simulator exercises this local rule and rechecks the predecessor after
-asynchronous authorization so only one in-process competing successor commits.
-
-Directory enforcement is not sufficient against a malicious directory that
-maintains different histories for different users. Cached continuity detects
-some rollback; an out-of-band fingerprint detects some substitution; complete
-fork detection requires a transparency or multi-party design.
+Directory rejects non-successors. Cached clients independently reject
+rollback and broken chains. The simulator rechecks the predecessor after
+asynchronous authorization so only one competing successor commits in-process.
+Cached history and out-of-band fingerprints detect some attacks. Complete
+fork detection requires transparency or multiple parties.
 
 ### Durable registration transaction
 
-The in-memory simulator's generation check is feasibility evidence only. A
-production directory must update one address record through a durable
-compare-and-swap transaction whose precondition includes both the current
-generation and complete previous-bundle digest. Authorization may be verified
-before the transaction, but the precondition must be rechecked inside it.
+Production requires durable compare-and-swap per address. Even if authorization
+precedes the transaction, recheck current generation and complete previous-bundle
+digest inside it. Commit highest generation, current digest, continuity/reset
+status, expiry and bounded drain history. Require rollback detection across
+restart and restore alongside atomicity before continuity claims.
 
-The committed record contains the highest accepted generation, current bundle
-digest, continuity/reset status, expiry, and the bounded rotation history needed
-for draining. A restart or restored snapshot must not lower that monotonic state.
-If the backing store cannot provide compare-and-swap plus rollback detection,
-the deployment cannot claim safe receive-bundle continuity.
-
-Required production evidence includes:
+Required production evidence includes these checks.
 
 - two concurrent successors for generation `N + 1` cannot both commit;
 - multiple directory processes produce the same result;
@@ -500,32 +439,21 @@ Required production evidence includes:
 
 ### Recovery
 
-Loss of all continuity keys requires a new address-control proof. The resulting
-record must be marked as a continuity reset rather than pretending to be an
-ordinary rotation.
-
-Previously contacting clients display a high-visibility key-change warning and
-may require manual or out-of-band confirmation. First-contact clients can only
-rely on the current address attestation and any transparency proof.
+After losing all continuity keys, require fresh address-control proof and
+mark an explicit reset. Prior contacts display prominent key-change warnings
+and may require manual or out-of-band confirmation. New contacts rely on
+current attestation and any transparency proof.
 
 ### Revocation
 
-Short bundle and mailbox lifetimes are the baseline revocation mechanism.
-Explicit revocation can stop new lookup and deposit sooner, but cannot erase a
-sealed envelope already copied by an attacker or prevent decryption by someone
-who retained the old receive private key.
+Use short bundle/mailbox lifetimes. Explicit revocation can stop new lookup
+and deposit earlier. Copies survive and retained private keys can decrypt them.
 
 ## Key transparency
 
-Key transparency directly addresses a malicious service associating an
-attacker-controlled public key with a user's address or showing forked histories
-to different contacts. The IETF KEYTRANS architecture and protocol are highly
-relevant to receive-bundle distribution.
-
-As of this review, the architecture and protocol are active Internet-Drafts,
-not final RFCs. They should inform the data model and monitoring hooks, but the
-first prototype should not invent a custom transparency tree or make production
-claims based on unfinished drafts.
+IETF KEYTRANS targets false bindings and inconsistent histories. At review
+both architecture and protocol remained Internet-Drafts. Use for modeling
+and monitoring only. Avoid custom trees or premature production claims.
 
 MVP protections:
 
@@ -550,33 +478,27 @@ The receive bundle declares one deposit policy. A sender cannot downgrade it.
 
 ### `PrivateCapability`
 
-The high-entropy receive code or private bundle is itself the ability to locate
-the deposit mailbox. This is the best anonymous MVP because it avoids an open
-public inbox. Queue and lifetime limits still apply after capability leakage.
+Prefer unguessable private bundles or receive codes for anonymous MVP.
+Possession locates the mailbox. Keep queue and lifetime limits after leaks.
 
 ### `AuthenticatedFast`
 
-The mailbox requires a short-lived provider authorization obtained after a
-sender signs in or satisfies realm policy. This is implementable now and useful
-for GitHub Fast, but the provider can learn more of the contact graph. Product
-copy must say so.
-
-The sender identity included inside the sealed invitation remains separately
-verified by Bob. Provider authorization is only an abuse-control decision.
+Require short-lived provider authorization after login or realm checks.
+Useful for GitHub Fast. Disclose increased contact-graph exposure. This
+controls abuse only. Bob independently verifies sealed sender identity.
 
 ### `AnonymousStamp`
 
-The mailbox requires a one-use anonymous token issued before the deposit. Basic
-Privacy Pass protocols are standardized, and batched issuance is progressing,
-but privacy depends on issuance/redemption separation, challenge scope,
-configuration consistency, attester behavior, and anonymity-set size.
+Require a pre-issued one-use anonymous token. Basic Privacy Pass is standardized.
+Batched issuance remained in progress. Privacy depends on issuance/redemption
+separation, challenge scope, consistent configuration, attesters and anonymity
+set size.
 
-The older per-origin rate-limited token draft expired. New Anonymous
-Rate-Limited Credential work is active but remains draft-stage as of this
-review. Session Chat should not implement novel ARC cryptography or claim a
-mature anonymous per-sender quota yet.
+The per-origin rate-limited token draft expired. Anonymous Rate-Limited
+Credential work remained draft. Avoid novel ARC cryptography or claims of
+mature anonymous per-sender quotas.
 
-Pragmatic research sequence:
+Follow this research sequence.
 
 1. Strict mailbox limits under every policy.
 2. Authenticated Fast deposits for public verified addresses.
@@ -614,15 +536,11 @@ Client -> independent OHTTP relay -> directory gateway
 Client -> independent OHTTP relay -> mailbox gateway
 ```
 
-The relay sees the client network address and encrypted request boundaries. The
-gateway sees the directory or mailbox operation but not the original client
-address, assuming the relay does not forward identifying metadata and the roles
-do not collude.
-
-Lookup followed immediately by deposit can still be correlated by timing at a
-shared gateway or colluding services. Caching receive bundles, fixed sizes,
-randomized delay, shared configurations, and operator separation improve but do
-not eliminate this.
+The relay observes client address and encrypted request boundaries. Gateways
+see operations without original address only under non-collusion and absent
+identifying relay metadata. Shared gateways or colluding services may correlate
+immediate lookup/deposit despite caching, fixed sizes, randomized delays,
+shared configurations and operator separation.
 
 ### Mixnet Private
 

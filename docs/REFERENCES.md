@@ -1,6 +1,7 @@
 # Reference ledger
 
-Last reviewed: 2026-08-20
+External research snapshot from 2026-08-20. For current workspace versions
+check [Cargo.toml](../Cargo.toml) and [Cargo.lock](../Cargo.lock).
 
 This is a research starting point, not a dependency manifest. Standards and
 project maturity must be rechecked when an implementation decision is made.
@@ -39,16 +40,13 @@ changes, forward secrecy, and post-compromise security. Its architecture
 separates the Authentication Service from the Delivery Service, matching the
 proposed identity/admission and transport split.
 
-Decision: ADR 0012 selects exact `mls-rs` 0.56.0 and its AWS-LC 0.25.0 provider
-for the bounded in-memory Phase 1 laboratory now retained under
-`session-crypto-mls`; ADR 0009 defines the still-unimplemented initial
-credential/KeyPackage binding. The
-[comparison](research/MLS_IMPLEMENTATION_COMPARISON.md) records exact graph and
-API evidence. ADR 0011 and the
-[OpenMLS applicability map](research/OPENMLS_0_8_1_APPLICABILITY.md) retain the
-rejected OpenMLS evidence. Durable cross-layer transactions, crash recovery,
-concurrent Commit handling, storage migration, independent protocol/provider
-review, and interoperability evidence remain open gates.
+ADR 0012 selects `mls-rs` 0.56.0 and its AWS-LC 0.25.0 provider
+(see ADR 0036 for the manifest patch). Capability admission implements
+ADR 0009 binding. See the [comparison](research/MLS_IMPLEMENTATION_COMPARISON.md)
+and ADR 0011's rejected [OpenMLS graph](research/OPENMLS_0_8_1_APPLICABILITY.md).
+The [laboratory](evidence/phase1-closeout.md) demonstrates bounded atomic
+transactions and process recovery. Concurrent Commits, broader migration,
+independent review, physical faults and interoperability remain open.
 
 ### Pre-membership encryption
 
@@ -75,8 +73,8 @@ token and resource-audience guidance uses RFC 6750 and RFC 8707 by analogy only;
 it does not adopt OAuth. RFC 4086 supports the requirement that capabilities
 come from a reviewed CSPRNG rather than merely having the right length. ADR 0014
 and the [normative specification](specs/PROTECTED_CAPABILITY_JOIN_V1.md) accept
-the local contract without changing current wire behavior. Hosted realm
-context, implementation, key lifecycle, retained vectors, and durable replay
+the local contract. The laboratory implements typed contexts, test vectors
+and restartable replay. Hosted verifier context and production key lifecycle
 remain open.
 
 ## Identity and credentials
@@ -208,8 +206,9 @@ fallback.
 Caveat: direct peers learn network addresses; relays and discovery services can
 observe connection metadata. A relay is not automatically an offline mailbox.
 
-Open questions: exact Iroh services, production relay operation, endpoint
-identity, mailbox separation, and current project maturity.
+[Connected FastV1](evidence/transport-iroh-fast.md) uses authenticated
+endpoints. Evaluate production services, relay operation, mailbox separation
+and project maturity separately.
 
 ## Mixnets and routed privacy transports
 

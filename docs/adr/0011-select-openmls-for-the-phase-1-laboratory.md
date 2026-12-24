@@ -4,120 +4,80 @@ Status: superseded by ADR 0012
 
 Date: 2026-08-16
 
-ADR 0012 supersedes the implementation and provider selection in this record.
-This record remains the retained explanation of why OpenMLS 0.8.1 was evaluated
-and rejected under the repository dependency policy.
-
 ## Context
 
-Phase 1 needs a maintained RFC 9420 implementation for a two-person group,
-KeyPackages, Add/Commit/Welcome, application messages, removal, and epoch
-advancement. Implementing MLS primitives or the protocol locally is outside the
-project's competence and security policy.
+Phase 1 needed maintained RFC 9420 support for two-party KeyPackages,
+Add/Commit/Welcome, messages, removal and epoch advancement. Local MLS
+implementation was prohibited. Rust OpenMLS 0.8 supported target desktops,
+mandatory X25519/AES-GCM/SHA-256/Ed25519 and separate crypto, randomness and
+storage providers. Version 0.8.1 addressed `libcrux` and `hpke-rs` advisories.
 
-OpenMLS is a Rust RFC 9420 implementation with provider boundaries for
-cryptography, randomness, and storage. Its current stable 0.8 line supports the
-mandatory-to-implement X25519/AES-GCM/SHA-256/Ed25519 ciphersuite and the target
-desktop platforms. Version 0.8.1 includes dependency updates made in response to
-published `libcrux` and `hpke-rs` security advisories.
-
-An SRLabs audit published in May 2026 reported eight OpenMLS findings. Upstream
-states that seven, including the High-severity finding, were remediated in the
-0.8.1/0.7.3 releases and that one Low-severity issue remained unresolved when
-the audit notice was published. The unresolved issue's applicability to Session
-Chat has not yet been established. This ADR accepts that uncertainty only for
-the isolated laboratory: the integration slice must review the full report,
-map every finding to the enabled feature set, and either document the remaining
-risk or move to a fixed release before any networked, durable, or product claim.
-The audit explicitly excluded cryptographic and storage providers from scope,
-including the selected `openmls_rust_crypto` provider. It therefore supports
-review of the OpenMLS protocol implementation only; Session Chat must separately
-review provider dependencies and its storage adapter and cannot cite this audit
-as evidence for either boundary.
-
-OpenMLS persistence is not an application transaction manager. Group operations
-write sensitive material through `StorageProvider`, and forward-secrecy deletion
-depends on the provider irreversibly deleting old values. Session Chat also
-needs atomicity across MLS state, invitation consumption, request replay state,
-and outbound Welcome work.
+Upstream reported seven of eight May 2026 SRLabs findings (including High) fixed
+in 0.8.1/0.7.3. One Low remained unresolved at publication. Accept uncertain
+applicability only in isolation. Before network, durability or product claims,
+review the full report, map every finding to enabled features and document
+residual risk or upgrade. Review excluded providers separately, including
+`openmls_rust_crypto` and storage. Sensitive `StorageProvider` writes require
+application transactions and irreversible deletion for forward secrecy.
 
 ## Decision
 
-Use these exact dependencies for the first `session-crypto-mls` laboratory
-increment:
+The original decision reserved these pins for `session-crypto-mls` integration.
 
 ```toml
 openmls = "=0.8.1"
 openmls_rust_crypto = "=0.5.1"
 ```
 
-Use `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`, the RFC 9420
-mandatory-to-implement ciphersuite. Use fresh session-scoped BasicCredential
-identity bytes and bind the credential and leaf signature key through ADR 0009.
+Use mandatory `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` with fresh session
+BasicCredential bytes and ADR 0009 leaf binding. Enable only Rust crypto.
+Exclude drafts, JavaScript, fork resolution, SQLite convenience, backtrace,
+production test utilities, `content-debug` and `crypto-debug`.
 
-Enable only the Rust crypto provider needed by the laboratory. Do not enable
-draft extensions, JavaScript, fork-resolution, SQLite-provider convenience,
-backtrace, test utilities in production targets, `content-debug`, or
-`crypto-debug`. Dependency addition occurs in the dedicated MLS integration
-slice, not in this architecture-only selection record.
+Start deterministic tests with isolated memory providers. Before durability or
+product claims, require adapter evidence covering all of the following.
 
-The first increment uses isolated in-memory providers for deterministic
-protocol tests. Before any durable or product claim, implement a Session Chat
-storage adapter and prove:
+- Atomic MLS, consumption, replay, approval/result and Welcome outbox with
+  idempotency key. Require recoverable delivery exactly for committed
+  membership.
+- Crash recovery around every write, retries without repeated Add/Commit and no
+  invitation release or reopening on delivery failure.
+- Monotonic epoch restoration, stale-snapshot rejection, irreversible
+  forward-secret deletion, pending-Commit cleanup, duplicate idempotency and
+  upgrade migration/rollback.
 
-- atomic commit of MLS state, invitation consumption, replay state, and queued
-  Welcome delivery, including approval/result state and an outbox idempotency key;
-- crash recovery before and after every write boundary;
-- no committed membership without recoverable Welcome work and no visible
-  Welcome job for uncommitted membership;
-- retry that never repeats Add/Commit and delivery failure that never releases
-  or reopens the invitation;
-- monotonic epoch restoration and stale-snapshot rejection;
-- irreversible deletion behavior consistent with forward secrecy;
-- pending-Commit cleanup and idempotent duplicate processing; and
-- storage-format migration and rollback behavior across dependency upgrades.
-
-If OpenMLS cannot support those tests without unsafe cross-layer gaps, stop the
-integration and revisit this ADR. Do not work around the limitation by treating
-in-memory success as durable correctness.
+Stop and reconsider if these tests require unsafe compromises. Memory cannot
+establish durability.
 
 ## Applicability gate result
 
 The [OpenMLS applicability map](../research/OPENMLS_0_8_1_APPLICABILITY.md)
-records all eight published audit findings and the separately scoped provider
-review. A disposable local implementation established that the exact API can
-exercise the intended two-person flow and enforce the KeyPackage ownership
-seam. It was not retained in the workspace.
+covers all eight findings and separate provider review. A discarded prototype
+confirmed two-party API and KeyPackage ownership feasibility.
 
-The resolved `openmls_rust_crypto` graph introduces RustSec-advised HPKE and
-libcrux packages. The affected functions in the compiled SHA-3 and secret
-dependencies are not reachable from the selected X25519 suite. The advised
-AES-GCM and ChaCha packages belong to an unused optional backend. Nevertheless,
-the repository's advisory and GitHub dependency-review gates evaluate the added
-locked packages and reject the graph. This ADR does not authorize weakening
-those gates or adding broad advisory exceptions. Integration remains blocked
-until a reviewed, API-compatible resolution passes them.
+`openmls_rust_crypto` locked RustSec-advised HPKE and libcrux packages. X25519
+couldn't reach affected compiled SHA-3 and secret functions. Advised AES-GCM and
+ChaCha belonged to an unused optional backend. Repository advisory and GitHub
+dependency reviews still rejected locked packages. Require a reviewed
+API-compatible resolution without weaker gates or broad exceptions.
 
-The acknowledged storage-desynchronization finding also remains applicable,
-and the memory provider supplies no failure injection, rollback resistance,
-secure deletion, or application transaction.
+Storage desynchronization still applies. Memory lacks fault injection, rollback
+resistance, secure deletion and application transactions.
 
 ## Alternatives considered
 
 ### Implement MLS directly
 
-Rejected. It would create a new cryptographic protocol implementation without
-the review, interoperability, or maintenance base required by the threat model.
+Rejected for inadequate review, interoperability and maintenance.
 
 ### Select an unreleased OpenMLS revision
 
-Rejected. Phase 1 values reproducibility and reviewable upgrades over early API
-access.
+Rejected to preserve reproducibility and reviewable upgrades.
 
 ### Enable draft extensions immediately
 
-Rejected. The two-person proof needs only RFC 9420 behavior. Draft surface area
-would add interoperability and migration risk without validating the core flow.
+Rejected. Only RFC 9420 behavior is needed. Drafts risk incompatibility and
+migration.
 
 ## Upgrade and removal conditions
 

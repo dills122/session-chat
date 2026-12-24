@@ -1,148 +1,90 @@
 # Transport dispatch and mailbox semantics decision research
 
-Status: decision applied to the internal Phase 1 contract; network-provider
-behavior, durable cursor state, and mailbox lifecycle implementation remain open
+Status: historical Phase 1 decision. The remaining work list reflects this
+increment only. See `crates/session-transport/README.md` for later contracts.
 
 Date: 2026-08-24
 
 ## Question
 
-What is the smallest cross-platform Rust dispatch boundary that preserves
-right-specific mailbox authority, supports bounded asynchronous providers, and
-does not select one runtime or provider protocol? Which acknowledgement, cursor,
-and rotation semantics must be portable before a network adapter is attempted?
+Which runtime-neutral dispatch, acknowledgement, cursor and rotation rules
+must precede network providers?
 
 ## Local constraints
 
-- The workspace is pinned to Rust 1.97.1 and edition 2024.
-- `session-transport` has no executor, channel, or async-runtime dependency.
-- The narrow `EnvelopeTransport` compatibility trait and deterministic memory
-  adapter already preserve three provider-specific authority types.
-- The owner-local transaction store remains authoritative for outbox truth,
-  idempotency, leases, and ambiguous completion recovery.
-- A provider is selected from reviewed compiled code; arbitrary network-loaded
-  transport plugins are not a requirement.
+At review, Rust 1.97.1 edition 2024 `session-transport` had no channels,
+executor or async runtime. `EnvelopeTransport` and deterministic memory
+already separated three provider rights. Select reviewed compiled providers
+only. Keep outbox truth, idempotency, leases and ambiguous recovery owner-local.
 
 ## Dispatch decision
 
-Use a static `EnvelopeDelivery` trait whose methods return explicit
-`std::future::Future + Send` values. Keep provider material in associated types,
-but place it inside distinct provider-neutral `DepositRight`, `ReceiveRight`,
-and `AcknowledgementRight` outer wrappers. Use `&mut self` for the first
-single-operation-at-a-time adapter boundary.
+Use static `EnvelopeDelivery` with explicit `std::future::Future + Send`,
+`&mut self` for one operation at a time and provider-owned associated
+material inside `DepositRight`, `ReceiveRight` and `AcknowledgementRight`.
+This supports generic fakes, memory and eventual closed enum selection
+without new dependencies or dyn compatibility. Keep `Send` explicit.
 
-This shape:
+Boxed futures allocate per call without resolving heterogeneous rights.
+Actors add bounded channels, identities, lifecycle, shutdown, cancellation
+acknowledgement and executor/process decisions. Neither cost was justified.
 
-- adds no runtime or dependency;
-- makes the future's `Send` requirement explicit;
-- keeps provider secrets in provider-owned types;
-- prevents an already-issued outer wrapper from direct cross-position
-  substitution even if an implementation aliases its inner associated types;
-- supports deterministic generic fakes and the existing memory adapter; and
-- allows later runtime selection through a closed reviewed enum without making
-  the trait dyn-compatible.
+Reviewers compiled a counterexample aliasing all three associated types.
+Outer wrappers prevent direct positional substitution. Public construction
+cannot stop derivation from underlying material. Require conformance checks
+for non-derivation, exact scope and right-specific cloning/serialization.
+Allow controlled deposit transfer. Default to non-cloneable receive and
+acknowledgement. Memory's distinct private types and domain-separated
+commitments demonstrate only that provider.
 
-Object-safe boxed futures remain possible but would add an allocation per call
-without solving heterogeneous provider authority by themselves. An actor
-boundary would additionally require channel bounds, request identity, worker
-lifecycle, shutdown, cancellation acknowledgement, and executor/process
-decisions. Neither cost is justified by current evidence.
-
-Rust's Reference confirms that methods returning opaque futures are not
-dyn-compatible. Rust's async guidance also distinguishes inert, owned futures
-from separately spawned work. A returned future therefore must not detach
-adapter-owned work. Dropping it stops further local progress and runs ordinary
-destructors, but cannot prove that a remote deposit sent before cancellation did
-not commit.
-
-A fresh-context security review compiled a counterexample against the initial
-associated-type-only shape: Rust permits all three associated types to name the
-same concrete type. A subsequent review also showed that public wrapper
-construction cannot repair provider material that can derive another right. The outer
-wrappers are therefore retained as positional tags, while adapter conformance
-must separately prevent cross-right derivation, validate exact scope, and review
-cloning/serialization policy per right. A deposit endpoint may support
-controlled transfer; receive and acknowledgement authority should be
-non-cloneable by default. The memory adapter supplies three distinct private provider
-types and domain-separated scope commitments; this is provider-specific
-evidence, not a universal property of the wrapper.
-
-`RetryAdvice::Never` terminates attempts under one current budget. It is not a
-negative commit receipt. For an ambiguous deposit, a coordinator may reconcile
-only the exact same idempotency identity under a fresh budget while owner-local
-state still considers the operation eligible. This distinction is required for
-post-commit cancellation, deadline, and clock-failure recovery.
+Never detach adapter work. Dropping futures stops local progress and runs
+destructors without disproving remote commit. `RetryAdvice::Never` ends
+only the current budget. After ambiguous deposit (including cancellation,
+deadline or clock failure after commit), reconcile only the exact idempotency
+identity with fresh budget and continued owner eligibility.
 
 ## Clock and cancellation decision
 
-`DispatchControl` exposes three separate observations:
+`DispatchControl` separates live monotonic `Instant` deadline, fallible Unix
+`SystemTime` for expiry/rights and cooperative cancellation. Never persist
+`Instant` or substitute zero on clock failure. Trusted or maximum-seen time
+against rollback remains coordinator/storage work.
 
-- monotonic `Instant` for a live operation deadline only;
-- fallible Unix wall time for canonical expiry and authority lifetime; and
-- cooperative cancellation state.
-
-`Instant` is opaque, platform-dependent, and not persisted. `SystemTime` is not
-monotonic and conversion relative to the Unix epoch can fail, so clock failure
-must fail closed instead of substituting zero. This interface does not solve
-wall-clock rollback; trusted-time or max-seen-time policy belongs to later
-coordinator/storage work.
-
-A boolean cancellation probe cannot wake a pending future. The composition
-runtime must race timer/cancellation signals with the adapter future and drop the
-future. The adapter checks control before provider entry and after every await
-or provider boundary. Observed cancellation has its own normalized `Cancelled`
-code; caller-side drop produces no adapter result.
+Boolean probes cannot wake pending futures. Race timer/cancellation against
+the future and drop unfinished work. Check before provider entry and after
+every await or provider boundary. Return `Cancelled` when observed. Caller
+drop yields no adapter result.
 
 ## Mailbox authority decision
 
-A cursor or `DeliveryId` is always a bounded opaque identifier, never
-acknowledgement, deletion, or rotation authority. Every destructive
-acknowledgement requires a separately typed capability.
+Bounded opaque cursors and `DeliveryId` grant no acknowledgement, deletion
+or rotation. Require typed acknowledgement authority scoped by operation,
+mailbox generation, expiry and provider policy. Keep optional batch/attempt
+conditions inside rights or protected adapter state.
 
-The portable acknowledgement baseline is:
-
-- authority scoped to operation right, mailbox continuity generation, expiry,
-  and provider-defined permitted scope;
-- an exact bounded set of distinct delivery IDs;
-- no cumulative, range, prefix, or cursor-based deletion; and
-- an identifier-free accepted receipt so unknown, expired, already-acknowledged,
-  and newly acknowledged IDs need not create an existence oracle.
-
-Mailbox-generation-scoped acknowledgement authority is the first common shape.
-A provider may additionally require a batch- or delivery-attempt condition, but
-that receipt handle stays inside the right-specific capability or protected
-adapter state. It must not be exposed as a logical `DeliveryId`.
+Accept exact bounded distinct ID sets only. Forbid cumulative, range, prefix
+and cursor deletion. Use identifier-free accepted receipts to avoid revealing
+unknown, expired, previously acknowledged or newly acknowledged IDs.
 
 ## Cursor decision
 
-`None` means the earliest currently eligible item in the authorized mailbox
-generation. A cursor is a continuation hint whose replay may overlap or return
-duplicates. Corrupt, expired, wrong-mailbox, wrong-binding, or wrong-generation
-cursors fail with normalized `InvalidCursor` and cannot roll durable processing
-state backward.
-
-After an invalid cursor, only the coordinator may explicitly restart from
-`None`, and only once durable receive-side deduplication exists. A restart may
-resume a cursor only when its schema, adapter binding, mailbox generation, and
-provider persistence contract still match. Rotation invalidates old cursors for
-the successor generation.
-
-The current memory profile has no persisted cursor state and therefore rejects
-every supplied cursor. This is a truthful bounded profile, not evidence for
-restart recovery.
+`None` selects earliest eligible work in the authorized generation. Replay
+may overlap. Corrupt, expired, wrong-mailbox, wrong-binding or wrong-generation
+hints yield `InvalidCursor` without durable regression. Only the coordinator
+with durable dedup may explicitly reset to `None`. Resume after restart only
+with matching schema, adapter binding, generation and provider persistence
+contract. Rotation invalidates predecessor cursors in successors. Memory
+rejects supplied cursors and proves no restart behavior.
 
 ## Rotation decision
 
-Reusable mailboxes will use monotonically non-reused continuity generations and
-fresh independent authority for deposit, receive, acknowledgement, and
-rotation. Rotation is compare-and-swap bound to the predecessor generation and
-consumes or transactionally replaces its one-shot rotation authority. An exact
-retry returns the same successor; competing or stale requests fail closed.
-
-Routine rotation may create a successor and then drain an old generation under
-bounded explicit policy. Compromise revocation permits no convenience overlap.
-Active-session endpoint changes must be authenticated by session-member state;
-realm redirects, DNS, or hosting migration never grant continuity authority.
+Require increasing unreused generations and fresh independent deposit,
+receive, acknowledgement and rotation rights. Compare-and-swap predecessor
+generation while consuming or transactionally replacing one-shot rotation
+authority. Exact retry returns identical successor. Reject stale or competing
+requests. Bound routine drains explicitly. Forbid compromise overlap.
+Authenticate active changes through session members. DNS, realm redirects
+and host migration cannot grant continuity.
 
 ## Protocol and platform evidence
 

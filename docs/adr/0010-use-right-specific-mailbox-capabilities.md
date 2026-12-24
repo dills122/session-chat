@@ -6,12 +6,11 @@ Date: 2026-08-16
 
 ## Context
 
-The original illustrative `EnvelopeTransport` accepted one `MailboxId` for both
-send and receive and acknowledged by `DeliveryId` alone. Real rendezvous and
-first-contact mailboxes require distinct authority to deposit, read,
-acknowledge/delete, and rotate. A shared identifier forces adapters either to
-hide ambient credentials or to overload an identifier with secrets that can
-leak into logs and send paths.
+The illustrative `EnvelopeTransport` reused `MailboxId` for send/receive and
+acknowledged by `DeliveryId` alone. First-contact and rendezvous mailboxes need
+distinct deposit, read, acknowledge/delete and rotation rights. Sharing
+identifiers encourages ambient credentials or secrets leaking through logs and
+sends.
 
 ## Decision
 
@@ -44,55 +43,43 @@ trait EnvelopeTransport {
 }
 ```
 
-The final types may separate public routing data from secret bytes further, but
-they must preserve these authority boundaries. Secret-bearing types do not
-implement `Debug` or `Display`, are not included in generic error context or
-telemetry, and are zeroized when ownership permits. Deposit endpoints can be
-shared with senders; receive, acknowledgement, and rotation authority cannot.
-
-Adapters must not obtain mailbox rights from ambient global credentials. A
-transport profile selects routing and privacy behavior; it does not grant
-mailbox authority. Invitation publication remains outside this interface.
+Routing and secrets may separate further. Preserve typed rights. Share only
+deposit endpoints with senders. Never derive rights from ambient credentials or
+transport profiles, which select routing and privacy. Exclude secret-bearing
+types from `Debug`, `Display`, generic error context and telemetry. Zeroize
+where ownership permits. Publish invitations separately.
 
 ## Implemented evidence
 
-`session-transport` implements the local one-use Welcome profile with three
-separately typed, provider-generated authorities. It stores domain-separated
-commitments rather than raw authority secrets, bounds mailbox count and
-lifetime, accepts one bounded opaque envelope, makes exact deposit and
-acknowledgement retries idempotent, and rejects foreign, expired, or competing
-authority without replacement. `DeliveryId` remains untrusted.
+`session-transport` generates three independent local Welcome authorities and
+retains domain-separated commitments. Bound mailbox count, lifetime and one
+opaque envelope. Retry exact deposits and acknowledgements idempotently. Reject
+foreign, expired or competing authority without replacement. Approved joins
+expose only authenticated deposit endpoints. Joiners keep receive and
+acknowledgement rights. No rotation, durability, networking, anonymity or
+production guarantee. Reusable and network schemas require separately typed
+rotation and revocation.
 
-The local profile deliberately exposes no rotation operation. The committed
-approved-join result carries only its authenticated deposit endpoint; receive
-and acknowledgement authority remain with the joiner. This is not a durable,
-network, anonymous, or production transport. Reusable and network profiles must
-add separately typed rotation and revocation under their own schemas.
-
-`session-transport` now retains the provider-neutral trait with associated
-right-specific types. `transport-memory` implements it for bounded headless
-tests using provider-generated capability secrets and retained commitments. Its
-explicit delivery plan models drop, hold/release reordering, duplicates, exact
-retry, and acknowledgement without claiming networking or privacy. The fault
-controls are adapter-specific test inputs, not part of the production trait.
+The provider-neutral trait has right-specific associated types.
+`transport-memory` uses generated secrets and retained commitments for bounded
+headless tests. Its adapter-only delivery plan exercises drop, hold/release
+reordering, duplicates, exact retry and acknowledgement without network or
+privacy claims.
 
 ## Alternatives considered
 
 ### One mailbox URL or identifier for every operation
 
-Rejected. It creates a bearer super-capability and makes least-authority use and
-secret-redaction difficult.
+Rejected. A bearer super-capability impairs least authority and redaction.
 
 ### Adapter-owned ambient credentials
 
-Rejected. Call sites cannot review which operation is authorized, tests cannot
-substitute transports cleanly, and credential leakage becomes adapter-specific.
+Rejected. They obscure authorization, hinder substitution and fragment leakage
+controls.
 
 ### A generic capability byte string plus runtime permission enum
 
-Rejected for the core interface. Compile-time right-specific types make
-authority confusion harder and keep forbidden operations out of an adapter's
-available inputs.
+Rejected. Distinct types exclude unauthorized inputs at compile time.
 
 ## Consequences
 

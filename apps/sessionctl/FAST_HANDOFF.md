@@ -14,7 +14,9 @@ both use the .v2 suffix.
 
 ### Download a test build
 
-Open **Actions → Terminal builds**. Choose the same successful run for a trusted
+For [RC5](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.5), use
+the [build summary](https://github.com/dills122/session-chat/actions/runs/49217334579) for verification.
+For other builds open **Actions → Terminal builds**. Choose the same successful run for a trusted
 revision on both computers. Pull requests can contain unreviewed code. Download
 and extract `sessionctl-fast-adapter-<platform>-<revision>.zip` for each computer.
 Open a terminal in the extracted folder. No Rust or Node installation is needed.

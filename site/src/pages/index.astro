@@ -11,7 +11,7 @@ import { sitePath } from '../lib/paths';
   <div class="status-rail">
     <aside class="status-note" aria-label="Current project status">
       <strong>Phase 1 laboratory complete</strong>
-      <p>The encrypted join and messaging flow runs in tests and a command-line demo. There is no installable app or online service yet. Do not use it for real conversations.</p>
+      <p>Two people can try live terminal chat. Online tests use public Iroh services that may observe addresses and timing. Use test messages only.</p>
     </aside>
   </div>
 
@@ -38,7 +38,7 @@ import { sitePath } from '../lib/paths';
         <div><dt>Encryption</dt><dd>MLS 1.0</dd></div>
         <div><dt>Join proof</dt><dd>one-shot HPKE</dd></div>
         <div><dt>Delivery</dt><dd>local test + experimental Iroh</dd></div>
-        <div><dt>Interface</dt><dd>command-line demo</dd></div>
+        <div><dt>Interface</dt><dd>interactive terminal</dd></div>
       </dl>
     </aside>
   </section>
@@ -73,7 +73,7 @@ import { sitePath } from '../lib/paths';
           <span class="stage-number">3.0 · approve</span>
           <div class="stage-copy">
             <h3>Alice reviews the request and chooses.</h3>
-            <p>A valid proof shows that the request matches the invitation and device key. It does not prove Bob is trustworthy or add him to the group. The prototype simulates Alice’s decision because the approval screen is not built yet.</p>
+            <p>A valid proof shows that the request matches the invitation and device key. It does not prove Bob is trustworthy or add him to the group. In terminal chat, Alice compares codes with Bob over a trusted channel, then approves or rejects the request. The headless demo simulates this step.</p>
           </div>
           <div class="stage-proof"><span class="proof-label">Authority</span><code>ApprovalContext ≠ membership</code></div>
         </li>
