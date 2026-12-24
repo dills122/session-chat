@@ -43,6 +43,13 @@ runs:
       shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo test --workspace --all-features --locked --offline
 
+    - name: Exercise the chat menu in a local terminal without connecting
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        python3 -B -m unittest discover -s scripts -p 'test_chat*.py'
+        python3 -B scripts/chat_driver.py --check target/debug/sessionctl-chat
+
     - name: Build warning-free documentation
       if: runner.os == 'Linux'
       env:
