@@ -2,9 +2,11 @@ name: Rust checks
 description: Check the pinned toolchain, lint and test the workspace.
 runs:
   using: composite
+  # Git Bash puts its bundled Perl ahead of the Windows runner's Perl,
+  # which breaks vendored OpenSSL configuration on a cold build.
   steps:
     - name: Verify repository-pinned Rust toolchain
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: |
         rustc --version --verbose
         node -e 'const { execFileSync } = require("node:child_process"); const version = execFileSync("rustc", ["--version"], { encoding: "utf8" }).trim().split(/\s+/)[1]; if (version !== "1.97.1") throw new Error("expected Rust 1.97.1, received " + version);'
@@ -15,7 +17,7 @@ runs:
         node-version-file: .node-version
 
     - name: Verify AI Central source and link boundaries on every platform
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: node --test scripts/setup-codex-links.test.mjs
 
     - name: Restore Rust dependency build cache
@@ -25,25 +27,25 @@ runs:
         cache-workspace-crates: false
 
     - name: Fetch the locked dependency graph
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo fetch --locked
 
     - name: Check formatting
       if: runner.os == 'Linux'
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo fmt --all --check
 
     - name: Lint every target and feature
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings --no-deps
 
     - name: Test every feature
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo test --workspace --all-features --locked --offline
 
     - name: Build warning-free documentation
       if: runner.os == 'Linux'
       env:
         RUSTDOCFLAGS: -D warnings
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo doc --workspace --all-features --no-deps --locked --offline
