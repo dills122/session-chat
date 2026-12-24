@@ -17,7 +17,7 @@ class Failure(Exception):
 
 
 MENU = r"\[J\]\s*Import and join\s*\[Q\]\s*Quit\s*>"
-ID = r"Host ID \(or /quit\) >"
+JOIN = r"(?:(?P<legacy>Host ID)|Invitation file path or RC6 host ID) \(or /quit\) >"
 ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 WINDOWS = os.name == "nt"
 LIMIT = 65536
@@ -180,9 +180,9 @@ def run_pair(host, guest, transfer, scenario=None):
     download = transfer(invitation)
     guest.expect(MENU, "guest menu")
     guest.send("J")
-    guest.expect(ID, "guest id")
-    guest.send(identifier)
-    guest.expect(r"Full path to the downloaded invitation file \(or /quit\) >", "guest path")
+    if guest.expect(JOIN, "join prompt")["legacy"]:
+        guest.send(identifier)
+        guest.expect(r"Full path to the downloaded invitation file \(or /quit\) >", "guest path")
     guest.send(f'"{download}"')
     their_code = guest.expect(r"Compare ([0-9a-f]{12}) with your host separately\.", "guest compare")[1]
     our_code = host.expect(r"Join request\. Compare ([0-9a-f]{12}) with your guest separately\.", "host compare")[1]
@@ -226,9 +226,10 @@ def check(binary):
         with Terminal([str(Path(binary).resolve(strict=True))], directory) as peer:
             peer.expect(MENU, "menu")
             peer.send("J")
-            peer.expect(ID, "join prompt")
+            legacy = peer.expect(JOIN, "join prompt")["legacy"]
             peer.send("invalid")
-            peer.expect(r"Invalid host ID\. Try again or type /quit >", "invalid id")
+            field = "host ID" if legacy else "invitation or host ID"
+            peer.expect(rf"Invalid {field}\. Try again or type /quit >", "invalid invitation")
             peer.send("/quit")
             if peer.wait() != 0:
                 raise Failure("menu exit")
