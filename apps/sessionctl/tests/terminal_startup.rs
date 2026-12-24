@@ -20,6 +20,7 @@ fn help_is_available_offline_with_redirected_input() {
             "Import and join",
             "N0",
             "type /approve",
+            "/help",
             "/status",
             "/quit",
         ] {

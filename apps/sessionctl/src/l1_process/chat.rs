@@ -145,6 +145,9 @@ fn app(
                 | "host unavailable"),
             )) => {
                 (ui.show)(&format!("Session ended ({reason})."));
+                if !matches!(reason, "hosting cancelled" | "join cancelled") {
+                    (ui.show)("To chat again, start a new session with a fresh invitation.");
+                }
             }
             Err(error) => return Err(error),
         }
@@ -370,7 +373,7 @@ fn host_session(
         ui,
         |ui, invitation, validate| with_host_invitation(root, invitation, |path| {
             (ui.show)(&format!(
-                "Host ID: {}\nInvitation: {}\nShare both over an authenticated confidential channel. Waiting up to 5 minutes. /quit to cancel.",
+                "Host ID: {}\nInvitation: {}\nShare both over an authenticated confidential channel. Waiting up to 5 minutes for a guest. /quit to cancel.",
                 endpoint.id().as_text(),
                 path.display()
             ));
@@ -423,7 +426,7 @@ fn guest_session(
             link.send_frame(&[MAGIC, &request.encode()?].concat(), IO_WAIT)
                 .await
                 .at_stage("sending join request")?;
-            (ui.show)(&format!("Compare {} with your host separately. Only the host approves. Wait for Connected or type /quit to cancel.", code(reference)));
+            (ui.show)(&format!("Compare {} with your host separately. Waiting for the host to approve. Type /quit to cancel.", code(reference)));
             // Keep one receive and deadline alive. Restarting a partially read
             // frame after a keystroke would poison the ordered link.
             let welcome = link.receive_frame(APPROVAL_WAIT + IO_WAIT);
@@ -521,20 +524,39 @@ fn show_peer(ui: &mut Terminal<'_>, payload: &[u8]) -> Result<()> {
     Ok(())
 }
 
+async fn with_idle_warning<T>(
+    ready: impl Future<Output = T>,
+    idle_limit: Duration,
+    session_end: Instant,
+    show: &mut dyn FnMut(&str),
+) -> T {
+    // Keep the original frame wait and deadline alive across the notice.
+    tokio::pin!(ready);
+    if Instant::now() + idle_limit < session_end {
+        let warn_after = idle_limit.saturating_sub(Duration::from_secs(60));
+        match timeout(warn_after, &mut ready).await {
+            Ok(result) => return result,
+            Err(_) => show("One minute until idle timeout. Send a message to keep chatting."),
+        }
+    }
+    ready.await
+}
+
 async fn chat(
     group: &mut impl MessageSession,
     mut link: IrohFastLink,
     ui: &mut Terminal<'_>,
 ) -> Result<()> {
     let connected = Instant::now();
-    (ui.show)(
-        "Connected. Type a message (1024 bytes max), /status or /quit. 30 minutes max, 5 minutes idle.",
-    );
+    (ui.show)("Connected. Type a message or /help for commands. 30 minutes max, 5 minutes idle.");
     let end = connected + SESSION_LIMIT;
     tokio::time::timeout_at(end, async {
         loop {
             tokio::select! {
-                ready = link.wait_for_frame(MAX_FAST_OPERATION_DURATION) => {
+                ready = with_idle_warning(
+                    link.wait_for_frame(MAX_FAST_OPERATION_DURATION),
+                    MAX_FAST_OPERATION_DURATION, end, ui.show,
+                ) => {
                     ready.at_stage("idle timeout or disconnect")?;
                     let payload = receive(group, &mut link).await?;
                     if payload.as_slice() == CLOSE {
@@ -562,12 +584,17 @@ async fn chat(
                             }).await.at_stage("close timed out")??;
                             break;
                         }
+                        "/help" => (ui.show)(
+                            "Type a message (1024 bytes max) and press Enter.\n\
+                             /status shows members and time left. /quit ends chat for both people.\n\
+                             Help and status stay local.",
+                        ),
                         "/status" => {
                             let seconds = end.saturating_duration_since(Instant::now()).as_secs();
                             (ui.show)(&format!("Connected · {} members · {seconds}s remaining", group.member_count()));
                         }
                         "" => (),
-                        text if text.starts_with('/') || !valid_text(text) => (ui.show)("Use /status, /quit or plain text up to 1024 bytes."),
+                        text if text.starts_with('/') || !valid_text(text) => (ui.show)("Use /status, /quit, /help or plain text up to 1024 bytes."),
                         text => {
                             let payload = Zeroizing::new([TEXT, text.as_bytes()].concat());
                             send(group, &mut link, &payload).await?;
@@ -585,6 +612,31 @@ async fn chat(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn idle_warning_is_local_and_preserves_the_pending_wait() {
+        let end = Instant::now() + SESSION_LIMIT;
+        let minute = Duration::from_secs(60);
+        let (tx, mut rx) = mpsc::channel(1);
+        let mut notices = Vec::new();
+        let mut show = |line: &str| {
+            notices.push(line.to_owned());
+            tx.try_send("peer message").unwrap();
+        };
+        // An active peer or an earlier session deadline needs no idle warning.
+        with_idle_warning(async {}, MAX_FAST_OPERATION_DURATION, end, &mut show).await;
+        with_idle_warning(async {}, minute, Instant::now(), &mut show).await;
+        // Make the warning due immediately. Receiving still has to finish.
+        let received = timeout(
+            Duration::from_secs(1),
+            with_idle_warning(rx.recv(), minute, end, &mut show),
+        )
+        .await
+        .unwrap();
+        assert_eq!(received, Some("peer message"));
+        assert_eq!(notices.len(), 1);
+        assert!(notices[0].contains("One minute until idle timeout"));
+    }
 
     fn type_line(input: &mpsc::Sender<InputLine>, text: &str) {
         assert!(
