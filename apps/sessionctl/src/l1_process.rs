@@ -50,7 +50,7 @@ mod network;
 mod resources;
 mod roles;
 mod terminal_menu;
-pub use terminal_menu::run_terminal_menu;
+pub use terminal_menu::{run_terminal_menu, run_terminal_open};
 #[cfg(test)]
 mod tests;
 

@@ -382,6 +382,15 @@ fn concurrent_quit_and_eof_drain_in_flight_text_in_order() {
 
 #[test]
 fn menu_import_can_join_and_close_over_loopback() {
+    join_and_close_over_loopback(false);
+}
+
+#[test]
+fn confirmed_open_can_join_and_close_over_loopback() {
+    join_and_close_over_loopback(true);
+}
+
+fn join_and_close_over_loopback(open: bool) {
     let dir = test_private_dir::PrivateDir::new().unwrap();
     let download = dir.path().join("chat download.v2");
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -394,7 +403,7 @@ fn menu_import_can_join_and_close_over_loopback() {
         std::fs::copy(source, &download).unwrap();
         let menu = format!("J\n\"{}\"\n", download.display());
         let mut imported = None;
-        sessionctl::run_terminal_menu(menu.as_bytes(), std::io::sink(), |role| {
+        let join = |role: ChatRole<'_>| {
             let ChatRole::Join(parsed, path) = role else {
                 panic!("expected join");
             };
@@ -414,7 +423,12 @@ fn menu_import_can_join_and_close_over_loopback() {
                 guest.type_line("/quit");
                 guest.task.join().unwrap()
             })
-        })
+        };
+        if open {
+            sessionctl::run_terminal_open(&download, &b"/join\r\n"[..], std::io::sink(), join)
+        } else {
+            sessionctl::run_terminal_menu(menu.as_bytes(), std::io::sink(), join)
+        }
         .unwrap();
         host.task.join().unwrap().unwrap();
         assert!(download.is_file() && !imported.unwrap().exists());
@@ -426,6 +440,8 @@ fn cli_refuses_redirects_and_invalid_arguments_before_network_use() {
     for args in [
         vec![],
         vec!["host"],
+        vec!["open", "file"],
+        vec!["open"],
         vec!["join", "invalid", "file"],
         vec!["import", "a", "b"],
     ] {

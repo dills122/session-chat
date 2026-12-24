@@ -16,6 +16,8 @@ fn help_is_available_offline_with_redirected_input() {
         for expected in [
             "sessionctl-chat host",
             "sessionctl-chat import",
+            "sessionctl-chat open <file>",
+            "/join",
             "sessionctl-chat join",
             "Import and join",
             "N0",

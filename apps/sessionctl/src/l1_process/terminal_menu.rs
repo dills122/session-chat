@@ -32,6 +32,48 @@ pub fn run_terminal_menu(
     choice.dispatch(start)
 }
 
+/// Verify a signed single-file invitation offline and ask before connecting.
+/// The caller must check for a trusted terminal and display the network notice.
+/// A missing or unrecognized answer cancels the request.
+pub fn run_terminal_open(
+    source: &Path,
+    input: impl BufRead,
+    mut output: impl Write,
+    start: impl FnOnce(ChatRole<'_>) -> Result<(), SessionCtlError>,
+) -> Result<(), SessionCtlError> {
+    let choice = import_choice(source, None)?.ok_or_else(|| {
+        stage("cannot open invitation. Use the full path to an RC7 or newer chat file")
+    })?;
+    choice.dispatch(|role| {
+        writeln!(output, "Invitation checked offline. If you trust the sender, type /join to connect. Otherwise press Enter to cancel.")
+            .and_then(|()| output.flush())
+            .at_stage("terminal output")?;
+        let mut answer = zeroize::Zeroizing::new(Vec::new());
+        input.take(7).read_until(b'\n', &mut answer).at_stage("terminal input")?;
+        if !matches!(answer.as_slice(), b"/join\n" | b"/join\r\n") {
+            writeln!(output, "Cancelled.").at_stage("terminal output")?;
+            return Ok(());
+        }
+        drop(output);
+        start(role)
+    })
+}
+
+fn import_choice(
+    path: &Path,
+    legacy_id: Option<FastEndpointId>,
+) -> Result<Option<Choice>, SessionCtlError> {
+    let mut root = ProcessRoot::new()?;
+    if let Ok(bound) = import_chat_invitation(path, &direct_invitation_path(root.path()))
+        && let Some(host) = bound.or(legacy_id)
+        && legacy_id.is_none_or(|id| id == host)
+    {
+        return Ok(Some(Choice::Join(host.as_text(), root)));
+    }
+    root.cleanup()?;
+    Ok(None)
+}
+
 pub(super) enum Choice {
     Host,
     Join(String, ProcessRoot),
@@ -96,15 +138,9 @@ pub(super) fn menu(
                     .strip_prefix('"')
                     .and_then(|s| s.strip_suffix('"'))
                     .unwrap_or(&file);
-                let mut root = ProcessRoot::new()?;
-                if let Ok(bound) =
-                    import_chat_invitation(Path::new(path), &direct_invitation_path(root.path()))
-                    && let Some(host) = bound.or(legacy_id)
-                    && legacy_id.is_none_or(|id| id == host)
-                {
-                    return Ok(Choice::Join(host.as_text(), root));
+                if let Some(choice) = import_choice(Path::new(path), legacy_id)? {
+                    return Ok(choice);
                 }
-                root.cleanup()?;
                 label = if legacy_id.is_some() {
                     "Could not import. Check the full chat invitation path or type /quit >"
                 } else {
