@@ -33,3 +33,22 @@ The driver limits captured output to 64 KiB per terminal and prints only
 fixed outcomes or failure stages. Keep handoffs and any crash residue
 private. The run exercises the same-machine workflow. Human trust decisions,
 Explorer behavior and separate networks still need other checks.
+
+## Hosted Windows tests
+
+Windows CI exercises the real chat menu in ConPTY without connecting to N0.
+The packaging job repeats this with the staged Windows executable. For a
+local Windows x64 check with Python 3.12, run these commands in PowerShell.
+
+```powershell
+py -3.12 -m pip install --only-binary=:all: --require-hashes --no-deps -r scripts/chat-windows-requirements.txt
+py -3.12 -B scripts/chat_driver.py --check .\sessionctl-chat.exe
+```
+
+For an unattended live conversation, open **Actions → Terminal builds →
+Run workflow**, choose a trusted revision containing this driver and enable
+the Windows chat option. Only a manual run with this option starts two
+clients on the same Windows runner over public N0. The job uses temporary
+test files and needs no cloud token or second computer. It checks the
+invitation file disappears and its Windows folder remains. It does not
+open Explorer or test a Windows-to-Linux connection.
