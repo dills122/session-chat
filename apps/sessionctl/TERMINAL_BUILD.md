@@ -76,6 +76,9 @@ lets you try again within the original 60 seconds. If you use the older
 alone cannot tell you why the connection ended. Retry with a fresh host,
 invitation and import destination.
 
-Type a line and press Enter to send. Use `/status` to check the session and
-`/quit` to close it. Remove downloaded, sent and imported invitation copies
-separately. Use a fresh invitation for each new session.
+Type a line and press Enter to send. Use `/help` for commands, `/status`
+to check the session or `/quit` to close it. If you see the idle warning,
+send a message to keep chatting. Help and status stay local. The
+30-minute limit still applies.
+Remove downloaded, sent and imported invitation copies separately.
+Use a fresh invitation for each new session.
