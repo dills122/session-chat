@@ -107,7 +107,7 @@ master pushes and scheduled checks. Dependency review compares PR base and head.
 The root and SQLCipher spike enable release overflow checks to catch wrapped
 lengths, counters and epochs. The separate [Terminal builds workflow](../.github/workflows/terminal-builds.yml)
 builds chat and Fast adapter in release mode, smoke tests offline and records
-SHA-256. [RC5](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.5)
+SHA-256. [RC7](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.7)
 provides unsigned test archives. Checksums alone cannot authenticate a publisher.
 
 ## GitHub settings that complete the gate

@@ -255,7 +255,7 @@ Current project status
 Try a live conversation or test connected Iroh FastV1 delivery separately. Both experiments use public network services and disposable test data. Product key custody, desktop packaging, offline delivery and production transports remain open.
 ## What you can run today.
 The
-RC5 test builds
+RC7 test builds
 include separate downloads for interactive chat and Fast delivery. Use the same tool on both computers. The invitation and mailbox files are secret and serve different purposes.
 Terminal chat
 lets the host compare codes and approve a guest. The
@@ -284,7 +284,9 @@ Phase 1
 Protocol prototype — Capability invitation access, two-party MLS, hostile input handling, deterministic delivery faults, and process recovery passed the three-platform laboratory gate.
 complete
 Validation track
-Product understanding — Check chat and delivery on two computers. Test whether people understand the difference between account proof and trust, verification and approval, device changes, and Fast versus Private network metadata.
+Product understanding —
+All six Mac/Linux runs passed.
+Next, check whether people understand the difference between account proof and trust, verification and approval, device changes, and Fast versus Private network metadata.
 before UI selection
 Phase 2
 Identity independence — Add GitHub control evidence through a minimal bridge while the capability path continues to work unchanged.

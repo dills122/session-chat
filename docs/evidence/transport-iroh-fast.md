@@ -1,6 +1,6 @@
 # Iroh Fast adapter evidence
 
-Status: Task 10 in progress; two-computer common-adapter harness ready for external runs
+Task 10 remains in progress. See the [RC7 live results](rc7-mac-droplet.md#fast-adapter).
 
 Date: 2026-09-06
 
@@ -131,7 +131,8 @@ and responses. The production coverage gate records 93.61% line coverage for
 `sessionctl-fast-adapter` now composes that shared case as explicit host and
 join commands suitable for two computers. The retained local test proves the
 harness completes over a classified direct loopback path. The
-[RC5 Droplet matrix](#rc5-mac-and-droplet) covers public N0 in both directions.
+[RC5](#rc5-mac-and-droplet) and [RC7](rc7-mac-droplet.md#fast-adapter)
+Droplet runs cover public N0 in both directions.
 
 An operator-driven single-computer public N0 check on merged revision
 `3e752f4189916ea2d8306ef15ab980a1e93adca5` exercised the path-bound v2

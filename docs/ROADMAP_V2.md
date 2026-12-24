@@ -7,54 +7,57 @@ own claims. A release candidate is a test build.
 
 ## Current target
 
-**Run the [RC5 Windows/Mac checklist](releases/v0.1.0-rc.5.md) while
-checking Windows recovery.** RC5 is the published test build. The four RC6
-changes are drafts. Keep RC5 results separate from any later build.
+**RC8 should make invitations easier to use and keep chats open after a typing mistake.**
+Keep the two-person terminal app and the RC7 invitation format. The
+[published RC7 build](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.7)
+adds one-file joining, a repeating menu, help and an idle warning. All
+[six Mac/Linux runs](evidence/rc7-mac-droplet.md) passed. Hosted macOS
+Rust and L2 checks were unavailable at publication.
 
 ### Build queue
 
-[#450](https://github.com/dills122/session-chat/pull/450) merged at `9cbad8f`
-with [RC5 Mac/Linux evidence](evidence/transport-iroh-fast.md#rc5-mac-and-droplet)
-and [advisory macOS PR checks](SECURE_DEVELOPMENT.md). It pins `git2`
-[0.22.0](https://rustsec.org/advisories/RUSTSEC-2026-0706.html) and preserves
-[local-only Git provenance](adr/0034-bind-evidence-to-in-process-git-and-build-compiler.md).
-The install-action [#448](https://github.com/dills122/session-chat/pull/448)
-and parse5 [#449](https://github.com/dills122/session-chat/pull/449) branches
-now include that revision. Review these and the separate domutils fix
-[#451](https://github.com/dills122/session-chat/pull/451) independently of RC6.
+Proposed order for three small PRs. Each should work on Windows, macOS
+and Linux with the existing approval flow and focused tests.
 
-1. **Investigate Windows recovery.** On [#448](https://github.com/dills122/session-chat/pull/448)
-   the [joiner retry probe](https://github.com/dills122/session-chat/actions/runs/50177449724/job/154741205265)
-   reached `L2 child timeout` on the third attempt while waiting for the
-   fresh verifier to exit. The writer was already reaped. Use the
-   [timeout stages](plans/L2_PROCESS_FAULT_TESTING.md) to narrow any recurrence
-   on Windows. Require all eight probes to confirm the conflict without mutation.
-2. **Integrate RC6.** Check each refreshed draft against current master. Review
-   [#443](https://github.com/dills122/session-chat/pull/443) for test
-   diagnostics and [#444](https://github.com/dills122/session-chat/pull/444)
-   for menu import independently. The original intermittent disconnect
-   remains unexplained. Merge [#445](https://github.com/dills122/session-chat/pull/445)
-   first in the Fast pair, then rebase and retarget
-   [#446](https://github.com/dills122/session-chat/pull/446) to master.
-3. **Validate the combined revision.** Triage RC5 failures before release.
-   Require portable CI and both packages on all three platforms. Repeat
-   affected live checks on the candidate, especially menu import, approval
-   and connected delivery. Closing chat does not exercise MLS removal.
+1. **Keep chat open after a long paste.** Today an oversized line
+   [ends the session](../apps/sessionctl/README.md#interactive-terminal-chat).
+   In connected chat, reject lines of 1,025 to 4,096 bytes locally,
+   explain the 1,024-byte UTF-8 limit and accept the next message.
+   Send nothing from the rejected line, never interpret its tail as a
+   command and keep the idle deadline. Stop reading beyond 4,096 bytes
+   or on queue overflow. Leave approval input and wire limits unchanged.
+2. **Open an invitation directly.** Let a guest run
+   `sessionctl-chat open <file>` with a downloaded RC7 file. Reuse the
+   menu's bounded offline validation and private copy. Show the Fast
+   network notice and require confirmation before connecting. On invalid
+   input or cancellation, stay offline and leave the source untouched.
+   Keep **J** and the existing direct commands working.
+3. **Help the host find a waiting invitation.** Add `/invite` while
+   waiting for a guest. Show the current file location and time left
+   without creating another copy, restarting the wait or extending the
+   five-minute limit. Stop offering it when approval begins. After expiry,
+   return menu users to **H** for a fresh session once cleanup succeeds.
 
-Track NAT, route changes, offline peers, outages, lifecycle and packet
-captures under [Task 10](evidence/transport-iroh-fast.md#open-task-10-evidence).
-[Chat](adr/0038-interactive-fast-terminal.md) uses one live link. The
-experimental FastV1 mailbox is volatile. Offline delivery, durable recovery
-and anonymity remain open.
+Use the [existing terminal driver](../scripts/CHAT_DRIVER.md) and
+[Droplet runner](../infra/do-smoke/README.md) for regression checks.
+Exercise the new actions directly as well. The current automation only
+joins from the menu. Keep [Windows and human checks](evidence/rc7-mac-droplet.md#limits-and-follow-up)
+separate. If the Windows retry probe times out again, use the
+[stage diagnostics](plans/L2_PROCESS_FAULT_TESTING.md) added in
+[#453](https://github.com/dills122/session-chat/pull/453).
 
 ## Guiding approach
 
-Keep the terminal small while testing approval and failure handling.
-After RC6, start [Phase 2](#phase-2-prove-identity-independence) with offline
-GitHub proof fixtures. In parallel, resolve key custody, migration recovery
-and rollback before relying on persistent inboxes. Choose a desktop shell
-after usability evidence. Private transport and wallet experiments remain
-separate from the first Fast client.
+The next admission milestone is [Phase 2](#phase-2-prove-identity-independence).
+Start with offline GitHub proof fixtures while keeping capability chat
+independent. Defer live OAuth until bridge trust is specified. Choose a
+desktop shell after usability evidence. Persistent inboxes need key custody,
+migration recovery and rollback protection. Keep Private transport and
+wallet experiments separate.
+
+[Chat](adr/0038-interactive-fast-terminal.md) uses one live link. The Fast
+mailbox is volatile. Track NAT, outages, lifecycle and packet captures under
+[Task 10](evidence/transport-iroh-fast.md#open-task-10-evidence).
 
 ## Phase 0: freeze the design baseline
 

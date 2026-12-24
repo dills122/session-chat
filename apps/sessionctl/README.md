@@ -65,7 +65,8 @@ you must import the download separately before joining.
    Forced termination may leave files behind.
 
 This [experiment](../../docs/adr/0038-interactive-fast-terminal.md) has no
-history, reconnect or offline inbox. The [RC3 two-computer check](../../docs/evidence/sessionctl-chat-rc3.md)
+history, reconnect or offline inbox. [RC7 chat](../../docs/evidence/rc7-mac-droplet.md#chat)
+passed with Mac and Linux each hosting. The [RC3 two-computer check](../../docs/evidence/sessionctl-chat-rc3.md)
 covered a Windows host and a Mac guest.
 
 ## Scripted client
