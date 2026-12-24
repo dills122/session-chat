@@ -10,6 +10,9 @@ deployment and recovery remain future work.
 
 ## Two-computer test
 
+Use the [RC5 checklist](docs/releases/v0.1.0-rc.5.md) to record each host
+direction. See the [build queue](docs/ROADMAP_V2.md#current-target) for RC6.
+
 [Download RC5](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.5) on both computers.
 Choose Windows x64, macOS arm64 or Linux x64. These are unsigned experiments.
 Verify the builds, use test data only and share fresh handoffs through an

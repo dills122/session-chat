@@ -18,17 +18,16 @@ concurrency:
 
 jobs:
   rust:
-    name: Rust (${{ matrix.name }})
+    name: Rust (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Linux x64
-            os: ubuntu-24.04
-          - name: macOS arm64
-            os: macos-15
-          - name: Windows x64
-            os: windows-2025
+        # PRs run the same macOS checks separately so Gate never waits for a Mac.
+        os: [ubuntu-24.04, windows-2025, macos-15]
+        pr: ["${{ github.event_name == 'pull_request' }}"]
+        exclude:
+          - os: macos-15
+            pr: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -37,146 +36,36 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify repository-pinned Rust toolchain
-        run: |
-          rustc --version --verbose
-          node -e 'const { execFileSync } = require("node:child_process"); const version = execFileSync("rustc", ["--version"], { encoding: "utf8" }).trim().split(/\s+/)[1]; if (version !== "1.97.1") throw new Error("expected Rust 1.97.1, received " + version);'
-
-      - name: Install repository-pinned Node.js for setup verification
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-
-      - name: Verify AI Central source and link boundaries on every platform
-        run: node --test scripts/setup-codex-links.test.mjs
-
-      - name: Restore Rust dependency build cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-bin: false
-          cache-workspace-crates: false
-
-      - name: Fetch the locked dependency graph
-        run: cargo fetch --locked
-
-      - name: Check formatting
-        if: runner.os == 'Linux'
-        run: cargo fmt --all --check
-
-      - name: Lint every target and feature
-        run: cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings --no-deps
-
-      - name: Test every feature
-        run: cargo test --workspace --all-features --locked --offline
-
-      - name: Build warning-free documentation
-        if: runner.os == 'Linux'
-        env:
-          RUSTDOCFLAGS: -D warnings
-        run: cargo doc --workspace --all-features --no-deps --locked --offline
+      - uses: ./.github/actions/rust
 
   l2-evidence:
     permissions:
       contents: read
       id-token: write
       attestations: write
-    name: L2 evidence (${{ matrix.name }})
+    name: L2 evidence (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Linux x64
-            os: ubuntu-24.04
-            image: ubuntu-24.04
-            timeout: 25
-          - name: macOS arm64
-            os: macos-15
-            image: macos-15
-            timeout: 25
-          - name: Windows x64
-            os: windows-2025
-            image: windows-2025
-            # A cold checked-cfg build links the sessionctl and fault-VFS
-            # dependency graphs separately and exceeded 24 minutes in CI.
-            timeout: 45
+        # PRs run the same macOS checks separately so Gate never waits for a Mac.
+        os: [ubuntu-24.04, windows-2025, macos-15]
+        pr: ["${{ github.event_name == 'pull_request' }}"]
+        exclude:
+          - os: macos-15
+            pr: true
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.timeout }}
+    # Windows cold builds link sessionctl and fault-VFS separately.
+    timeout-minutes: ${{ matrix.os == 'windows-2025' && 45 || 25 }}
     env:
       RUSTFLAGS: --cfg session_chat_storage_fault_testing
-      SESSION_CHAT_L2_RUNNER_IMAGE: ${{ matrix.image }}
+      SESSION_CHAT_L2_RUNNER_IMAGE: ${{ matrix.os }}
     steps:
       - name: Check out source without retained credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Install repository-pinned Node.js for candidate collection
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-
-      - name: Restore Rust dependency build cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-bin: false
-          cache-workspace-crates: false
-          shared-key: l2-evidence
-
-      - name: Fetch the locked dependency graph
-        run: cargo fetch --locked
-
-      - name: Verify build-bound compiler provenance
-        run: cargo test -p sessionctl --lib provenance::tests::compiler_provenance_rejects_runtime_selection_and_digest_substitution --locked --offline -- --exact
-
-      # Keep one Cargo command per step: Windows' default shell propagates
-      # the final native exit code, so a later command must not overwrite it.
-      - name: Prove repeated joiner retry conflicts in pull-request smoke
-        if: github.event_name == 'pull_request'
-        run: cargo test -p sessionctl --test l2_crash_restart_joiner checked::changed_committed_joiner_retry_is_rejected_without_mutation --locked --offline -- --exact --test-threads=1
-
-      - name: Verify complete Welcome process and engine recovery
-        run: node scripts/collect-l2-evidence.mjs l2_outbox_crash_restart
-
-      - name: Reject public evidence forgery
-        env:
-          RUSTDOCFLAGS: --cfg session_chat_storage_fault_testing
-        run: cargo test -p sessionctl --doc l2_process --locked --offline
-
-      - name: Verify evidence provenance and bounded secret scans
-        run: cargo test -p sessionctl --lib l2_process --locked --offline -- --test-threads=1
-
-      # Select both roots to reuse the sessionctl-unified native dependency graph.
-      - name: Reject defective persistent fault coverage in pull-request smoke
-        if: github.event_name == 'pull_request'
-        run: cargo test -p sessionctl -p storage-sqlcipher-fault-vfs --lib controller::tests::defective_persistent_gap_after_target_is_rejected --locked --offline -- --exact
-
-      - name: Reject defective frames and diagnostics in pull-request smoke
-        if: github.event_name == 'pull_request'
-        run: cargo test -p sessionctl --test l2_process checked::defective_frames_diagnostics_and_semantics_fail_closed --locked --offline -- --exact --test-threads=1
-
-      - name: Verify one-shot FULL recovery in pull-request smoke
-        if: github.event_name == 'pull_request'
-        run: cargo test -p sessionctl --test l2_io_faults checked::one_shot_full_reopens_as_one_complete_inviter_state --locked --offline -- --exact --test-threads=1
-
-      - name: Verify committed inviter unlock recovery in pull-request smoke
-        if: github.event_name == 'pull_request'
-        run: cargo test -p sessionctl --test l2_io_faults checked::persistent_unlock_after_commit_reopens_complete_inviter_state --locked --offline -- --exact --test-threads=1
-
-      - name: Reject pause-child canaries in pull-request smoke
-        if: github.event_name == 'pull_request'
-        run: cargo test -p sessionctl --test l2_io_faults checked::pause_child_canary_is_captured_and_rejected_before_public_evidence --locked --offline -- --exact --test-threads=1
-
-      # Cheap application-checkpoint sweeps also cover PRs, including commit-return.
-      - name: Verify complete inviter process recovery
-        run: node scripts/collect-l2-evidence.mjs l2_crash_restart_inviter
-
-      - name: Verify complete joiner process recovery
-        run: node scripts/collect-l2-evidence.mjs l2_crash_restart_joiner
-
-      # Full ordinal sweeps remain on master, nightly, and manual runs.
-      - name: Verify complete SQLite fault and engine recovery
-        if: github.event_name != 'pull_request'
-        run: node scripts/collect-l2-evidence.mjs l2_io_faults
+      - uses: ./.github/actions/l2-evidence
 
       - name: Attest exact L2 candidate bundles from the trusted source workflow
         if: github.event_name != 'pull_request'
@@ -187,7 +76,46 @@ jobs:
       - name: Retain candidate bytes for independent attestation verification
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: l2-candidates-${{ matrix.image }}
+          name: l2-candidates-${{ matrix.os }}
+          path: target/l2-candidates/*.json
+          if-no-files-found: error
+          retention-days: 14
+
+  # Keep advisory jobs outside Gate's needs, even when runners stay queued.
+  # L2 candidate provenance requires this workflow path on every platform.
+  rust-macos-pr:
+    if: github.event_name == 'pull_request'
+    name: Rust (macOS arm64, advisory)
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Check out source without retained credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/rust
+
+  l2-evidence-macos-pr:
+    if: github.event_name == 'pull_request'
+    name: L2 evidence (macOS arm64, advisory)
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      RUSTFLAGS: --cfg session_chat_storage_fault_testing
+      SESSION_CHAT_L2_RUNNER_IMAGE: macos-15
+    steps:
+      - name: Check out source without retained credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/l2-evidence
+
+      - name: Retain candidate bytes for independent attestation verification
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: l2-candidates-macos-15
           path: target/l2-candidates/*.json
           if-no-files-found: error
           retention-days: 14
@@ -288,7 +216,7 @@ jobs:
 
       - name: Test and run repository policy checks
         run: |
-          node --test scripts/check-repository.test.mjs scripts/l2-candidate.test.mjs
+          node --test scripts/check-repository.test.mjs scripts/l2-candidate.test.mjs scripts/fast-droplet.test.mjs
           node scripts/check-repository.mjs
 
   dependency-policy:
