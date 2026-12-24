@@ -25,7 +25,9 @@ After confirming the comparison codes match, the driver tests two cases.
   after the guest reports cancellation and exits does the host decline the
   pending request.
 
-Both peers must exit with the expected messages and codes without connecting.
+Both peers must report the expected outcome without connecting. RC6 guests
+exit with status 1. Clients with a repeating menu must return to it and
+exit successfully on **Q**.
 The driver checks invitation and temporary-file cleanup for each pair before
 reporting `status=pass`. The first failure stops the run. Share only the
 scenario name and result. These checks cover orderly interruption. They do

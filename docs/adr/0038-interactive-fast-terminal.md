@@ -50,6 +50,19 @@ Neither wait extends its deadline. In either role, `/quit` or loss of input
 cancels the wait. The host explains local approval failures without
 echoing input. No refusal reason is sent to the guest.
 
+## Repeating menu
+
+The no-argument app may run several independent conversations in sequence.
+After a normal close, cancellation, refusal or expected connection failure,
+return to the menu only after checked cleanup. A cleanup error ends the app.
+Each conversation creates its own endpoint, invitation context, runtime and
+private root. Nothing resumes. Direct commands remain single-use.
+
+One bounded reader stays with the terminal so a blocked session reader
+cannot consume the next menu command. Discard lines completed before each
+new menu prompt. Stop the reader on queue overflow. File paths may use
+4,096 bytes in the menu. The 1,024-byte session limit still applies.
+
 ## Windows invitation folder
 
 The Windows host in RC3 displayed a file inside the disposable session tree.

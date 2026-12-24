@@ -15,6 +15,7 @@ class Peer:
         self.status = status
         self.events = events
         self.connected = False
+        self.repeats = False
 
     def send(self, line):
         self.events.append(line)
@@ -39,6 +40,14 @@ class AdverseTests(unittest.TestCase):
     def test_reject(self):
         chat.reject(self.host, self.guest)
         self.assertEqual(self.events, ["/reject", 0, 1])
+
+    def test_repeat_menu_exits_successfully_after_rejection(self):
+        self.guest.repeats = self.host.repeats = True
+        self.guest.status = 0
+        chat.reject(self.host, self.guest)
+        self.guest.status = 1
+        with self.assertRaisesRegex(chat.Failure, "^guest exit$"):
+            chat.reject(self.host, self.guest)
 
     def test_withdraw_requires_guest_exit_before_host_decides(self):
         self.guest.output = "Session ended (join cancelled)."

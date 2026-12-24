@@ -39,7 +39,7 @@ const OPERATOR_HANDOFF_WAIT: Duration = Duration::from_secs(5 * 60);
 const _: () = assert!(MAX_IPC_FRAME_BYTES <= MAX_FAST_FRAME_BYTES);
 
 mod chat;
-pub use chat::{ChatRole, run_terminal_chat};
+pub use chat::{ChatRole, run_terminal_app, run_terminal_chat};
 mod controller;
 mod hostile;
 mod ipc;

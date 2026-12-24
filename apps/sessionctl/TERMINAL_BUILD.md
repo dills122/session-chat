@@ -77,5 +77,7 @@ alone cannot tell you why the connection ended. Retry with a fresh host,
 invitation and import destination.
 
 Type a line and press Enter to send. Use `/status` to check the session and
-`/quit` to close it. Remove downloaded, sent and imported invitation copies
-separately. Use a fresh invitation for each new session.
+`/quit` to close it. If the menu returns, choose **H** or **J** for a new
+session or **Q** to exit. RC6 and direct commands exit after one session.
+Remove downloaded, sent and imported invitation copies separately. Use a
+fresh invitation for each new session.
