@@ -23,7 +23,8 @@ class Peer:
         if not re.search(pattern, self.output):
             raise chat.Failure(stage)
 
-    def wait(self):
+    def wait(self, timeout):
+        assert timeout == 30
         self.events.append(self.status)
         return self.status
 
@@ -56,6 +57,12 @@ class AdverseTests(unittest.TestCase):
                 chat.reject(self.host, self.guest)
             with patch.object(peer, "connected", True), self.assertRaises(chat.Failure):
                 chat.reject(self.host, self.guest)
+
+    def test_abnormal_exit_without_output_is_identified_separately(self):
+        self.guest.status = -1
+        self.guest.output = ""
+        with self.assertRaisesRegex(chat.Failure, "^guest exit$"):
+            chat.reject(self.host, self.guest)
 
     @patch("chat_adverse.run_local")
     def test_live_is_explicit_and_uses_fresh_pairs(self, run):

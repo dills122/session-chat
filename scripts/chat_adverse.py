@@ -6,9 +6,14 @@ from chat_driver import Failure, run_local
 
 
 def _closed(terminal, outcome, status, role):
-    terminal.expect(outcome, role + " outcome")
-    if terminal.wait() != status or terminal.connected:
+    # Drain the terminal first so a crashed peer cannot look like a normal
+    # rejection, and check for a late connection before accepting the result.
+    code = terminal.wait(timeout=30)
+    if terminal.connected:
+        raise Failure(role + " unexpectedly connected")
+    if code != status:
         raise Failure(role + " exit")
+    terminal.expect(outcome, role + " outcome")
 
 
 def _decline(host):
@@ -36,7 +41,7 @@ def main(args):
     if len(args) != 2 or args[0] != "--live":
         print("Usage: chat_adverse.py --live BINARY", file=sys.stderr)
         return 2
-    print("Live Fast test. Public N0 services may observe addresses and timing.")
+    print("Live Fast test. Public N0 services may observe addresses and timing.", flush=True)
     for name, scenario in (("reject", reject), ("withdraw", withdraw)):
         try:
             run_local(args[1], scenario=scenario)
