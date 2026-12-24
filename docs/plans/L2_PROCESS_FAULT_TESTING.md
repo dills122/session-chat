@@ -1,222 +1,114 @@
 # L2 process and storage fault testing plan
 
-Status: L2-0 through L2-5 and L2-8 retained; Phase 1 portable gate passed on
-`5a220bd9376d51b9b3943e997fc5c93ddcfa91ca`; each later behavior revision still
-requires a green three-OS Checkpoint C result; no production durability claim
-
-Date: 2026-08-26
+Plan dated 2026-08-26. L2-0 through L2-6 and L2-8 retained. The
+[Phase 1 matrix](../evidence/phase1-closeout.md) records all case counts
+and Linux, macOS and Windows jobs for `5a220bd9376d51b9b3943e997fc5c93ddcfa91ca`.
+Every subsequent behavior revision needs its own green Checkpoint C.
 
 ## Active execution index
 
-| Work item | Delivery unit and owned path | Dependencies | Acceptance | Status |
-| --- | --- | --- | --- | --- |
-| L2-2 inviter crash/restart atomicity | Lead-owned integration; `apps/sessionctl/tests/l2_crash_restart_inviter.rs` | Retained L2-0/L2-1 | Every baseline-observed inviter checkpoint is exactly I0 or I1 as specified; missing/duplicate coverage, mixed state, and conflicting retry are rejected | Phase 1 portable gate passed; later revisions require their own three-OS L2 job |
-| L2-3 joiner crash/restart atomicity | Lead-owned integration; `apps/sessionctl/tests/l2_crash_restart_joiner.rs` | Retained L2-0/L2-1 | Every baseline-observed joiner checkpoint is exactly J0 or J1 as specified; missing/duplicate coverage, retained KeyPackage, and conflicting retry are rejected | Phase 1 portable gate passed; later revisions require their own three-OS L2 job |
-| L2-8 portable evidence gate | Lead-owned integration; `apps/sessionctl/src/l2_process/evidence.rs`, checked suite promotion seams, `.github/workflows/ci.yml`, canonical claims | Retained L2-2/L2-3/L2-5 | Complete recovery matrices emit canonical per-case v4 candidates bound to in-process Git state, build-time compiler identity/digest, GitHub run/workflow, engine, binary, and artifact diagnostics; known case surfaces pass seeded-canary and actual-secret scans; capture completeness and redaction remain unproved | Passed for the exact Phase 1 revision; portability remains CI-owned per revision |
-
-The lead task owns shared controller changes, canonical documentation,
-integration verification, commits, and the eventual pull request. Both lanes
-must reuse the retained L2-1 controller/oracle and must not duplicate process
-supervision or edit `storage-sqlcipher`.
+- **L2-2 and L2-3** cover inviter and joiner process kills. L2-5 covers
+  engine faults. All use the L2-1 controller and state oracle.
+- **L2-8** promotes complete matrices to self-reported v4 candidates.
+- **L2-6** covers Welcome recovery separately under P1-8. **L2-7** remains
+  planned. See [ownership and acceptance](#wave-2-implementation-tasks).
 
 ## Objective
 
-Retain bounded, deterministic evidence for `E2E-TXN-001` against the real
-SQLCipher inviter and joiner transactions. A fresh verifier process must see
-either the exact old complete owner state or the exact new complete owner state
-after an explicitly supervised application-process kill or SQLite-visible
-storage failure. It must never see partial membership, a Welcome without the
-matching membership commit, a consumed invitation without that commit, or a
-joined group while its one-time KeyPackage remains usable.
+For `E2E-TXN-001`, a fresh verifier after supervised application termination,
+SQLite-visible full/I/O faults or lost commit results must observe the exact
+old or new complete owner state. Test both real SQLCipher transactions,
+including reopen and exact retry. Never count graceful L1, Welcome lease
+or migration cases toward this verdict.
 
-This plan froze the implementation contract before runtime work began. The
-retained L2 implementation does not relabel graceful L1 evidence, and it does
-not authorize production, power-loss, rollback-resistance, secure-deletion, or
-platform-key-custody claims.
-
-The checked harness retains its two-second child-exit deadline so a stalled
-verifier is killed promptly. Once a child has exited or been reaped, its bounded
-stdout and stderr readers have a separate ten-second EOF deadline. This
-accommodates intermittent Windows pipe-drain delays without accepting a
-lingering child or unbounded output.
-
-The negative inviter and joiner retry-conflict probes run a fresh executable
-snapshot. They allow two seconds for the writer to start each checkpoint
-frame, including startup and storage work before the first frame and
-transaction work between acknowledgements. Silence reports
-`L2 retry writer startup timeout` or `L2 retry writer checkpoint timeout`.
-The first chunk stays in the bounded reader. Completing a partial frame
-retains the one-second limit and reports `L2 frame timeout`. Both waits share
-the original case deadline. No new bytes, acknowledgements or retries are
-introduced. The eight joiner attempts must each confirm a conflict without
-mutation. Evidence-producing sweeps keep their original frame deadlines.
-
-The canonical scenario and layer definitions remain in
-[`REAL_WORLD_E2E_TESTING.md`](REAL_WORLD_E2E_TESTING.md). ADR 0017 retains the
-SQLCipher laboratory decision, and ADR 0021 retains the existing graceful L1
-process topology. This document defines the retained fault-testing increment.
-
-The plan was reconciled against the current implementations in
-[`storage-sqlcipher/src/lib.rs`](../../crates/storage-sqlcipher/src/lib.rs) and
-[`sessionctl/src/l1_process.rs`](../../apps/sessionctl/src/l1_process.rs), the
-retained inviter, joiner, capability-composition, and durable-outbox tests under
-[`storage-sqlcipher/tests`](../../crates/storage-sqlcipher/tests), the
-[`inviter join transaction v1`](../specs/INVITER_JOIN_TRANSACTION_V1.md)
-contract, and the retained
-[`SQLCipher durable-outbox fault decision packet`](../research/SQLCIPHER_DURABLE_OUTBOX_FAULTS_2026-08-25.md).
-The requested `SQLCIPHER_DURABILITY_FAULT_RECONCILIATION_2026-08-25.md` source
-does not exist in this checkout; this plan does not imply that it was reviewed.
-
-The exact Phase 1 portable result, including the Linux, macOS, and Windows job
-links and complete public case counts, is retained in the
-[Phase 1 evidence matrix](../evidence/phase1-closeout.md). That result applies to
-immutable code revision `5a220bd9376d51b9b3943e997fc5c93ddcfa91ca`.
+[Scenario definitions](REAL_WORLD_E2E_TESTING.md), ADRs 0017 and 0021,
+the [inviter contract](../specs/INVITER_JOIN_TRANSACTION_V1.md),
+[SQLCipher](../../crates/storage-sqlcipher/src/lib.rs),
+[inviter, joiner, capability and outbox tests](../../crates/storage-sqlcipher/tests),
+[L1](../../apps/sessionctl/src/l1_process.rs) and the
+[fault packet](../research/SQLCIPHER_DURABLE_OUTBOX_FAULTS_2026-08-25.md)
+informed this pre-runtime contract. The requested
+`SQLCIPHER_DURABILITY_FAULT_RECONCILIATION_2026-08-25.md` was absent and unreviewed.
 
 ## Retained baseline and exact scope
 
-The implementation must exercise the current adapter rather than reproduce its
-behavior in a model:
+SQLCipher uses one mutex-protected keyed connection, rollback journal
+`DELETE` and `synchronous=FULL`. Both transactions use `BEGIN IMMEDIATE`.
 
-- `storage-sqlcipher` uses SQLCipher with rollback-journal `DELETE`,
-  `synchronous=FULL`, and one keyed connection behind a mutex. Ordinary opens
-  still use `Connection::open_with_flags`; only the checked L2 entry point can
-  select the closed non-default fault-VFS name.
-- The inviter transaction starts with one already committed `Reserved`
-  reservation. One `BEGIN IMMEDIATE` transaction writes MLS group/epoch state,
-  inserts the `inviter_joins` row, and marks the reservation `Consumed` before
-  one commit. The `inviter_joins` insert also creates the authoritative pending
-  Welcome state; there is no separate outbox-table write in schema version 4.
-- The joiner transaction starts with one already committed one-time KeyPackage.
-  It begins one immediate transaction, writes group/epoch state and the
-  `joiner_commits` row, then holds that transaction across the MLS provider's
-  exact KeyPackage deletion. The deletion and commit occur in the subsequent
-  `KeyPackageStorage::delete` call.
-- Existing `PersistenceFault::BeforeCommit` and `AfterCommit` tests prove
-  deterministic in-process rollback and ambiguous-result recovery. They do not
-  terminate a process or inject SQLite-visible I/O errors.
-- The current independent-process L1 runner proves graceful Alice exit and
-  exact close/reopen only. L2 reuses its bounded-supervision principles, not its
-  positive result as crash evidence.
-
-The first required L2 gate covers:
-
-1. the initial inviter membership/Welcome commit;
-2. the joiner's group/KeyPackage-consumption commit;
-3. exact retry and recovery after the result of either commit is lost; and
-4. SQLite-visible full/I/O failures during those transactions and their reopen.
-
-Welcome lease/result crash cases are retained by P1-8 under `E2E-MSG-002`,
-`E2E-AUTH-001`, and `E2E-RETENTION-001`. Schema-migration crash cases remain
-`E2E-UPGRADE-001`. They share this scheduler and evidence format but cannot be
-used to mark `E2E-TXN-001` complete unless both inviter and joiner gates pass.
+- Inviter starts with a committed `Reserved` reservation. Write group and
+  epoch, insert `inviter_joins` (also the pending Welcome ledger in schema
+  v4), mark `Consumed` and commit once.
+- Joiner starts with a committed one-time KeyPackage. Write group, epoch
+  and `joiner_commits`, holding the transaction through the MLS provider
+  callback. `KeyPackageStorage::delete` performs exact deletion and commit.
+- `PersistenceFault::BeforeCommit` and `AfterCommit` cover in-process
+  rollback and ambiguous recovery only. L1 covers graceful Alice exit
+  and exact close/reopen. Reuse its supervision principles.
 
 ## Fault taxonomy and claim boundary
 
-| Event | Required mechanism | What green evidence means | What it does not mean |
-| --- | --- | --- | --- |
-| Graceful exit | Child closes handles and exits normally | Existing close/reopen behavior remains intact | Crash recovery |
-| Application-process kill | Child reaches a named barrier; parent invokes the portable Rust child-termination API, waits for confirmed exit, then starts a fresh verifier | Recovery after termination of the exact tested application process | OS crash, kernel failure, or power loss |
-| OS crash | Future disposable-VM reset with a separately reviewed oracle | Nothing in this plan until such a lab exists | Process-kill evidence cannot be relabeled as OS-crash evidence |
-| `SQLITE_FULL` | Test-only quota VFS returns the real SQLite primary code at an observed file operation | Recovery from SQLite-visible full conditions for the exact bundled graph and delegated VFS behavior | A physically full consumer device or truthful persistence below the VFS |
-| `SQLITE_IOERR_*` | Test-only VFS returns named extended read/write/sync/truncate/delete/lock failures in one-shot and persistent modes | Fail-closed behavior and clean-reopen classification for the injected operation | Firmware, filesystem, or hardware correctness |
-| Real finite filesystem / block I/O | Optional dedicated Linux lab using only newly created disposable devices | Supplemental evidence for the recorded kernel/filesystem setup | Portable three-OS or power-loss evidence |
-| Power loss | Future hardware/VM cut with explicit cache/flush assumptions | Nothing in this plan | `synchronous=FULL` plus process kill is not power-loss proof |
-| SQL transaction rollback | Application checkpoint or SQLite-visible fault before a successful commit | Exact old complete state | Stale-snapshot rollback resistance |
-| Valid stale snapshot | Restore a previously closed disposable copy | The current expected result is that the old valid state can reopen; the run records the missing rollback anchor | Rollback detection or resistance |
-
-The terms `rollback` and `rollback detection` must not be conflated. This plan
-tests SQLite transaction rollback. A valid older encrypted database copies its
-store identifier and remains indistinguishable without a trusted monotonic
-anchor; that remains a known failed security gate.
+| Event | Mechanism and evidence limit |
+| --- | --- |
+| Graceful exit | Normal handle closure and reopen only |
+| Application kill | At a named barrier terminate the exact writer with Rust's portable child API, confirm exit, then verify afresh |
+| `SQLITE_FULL` | Test quota VFS returns the actual primary code at observed writes on the bundled graph. No physical exhaustion or persistence claim |
+| `SQLITE_IOERR_*` | Inject named extended codes below, verify fail-closed behavior and classify clean reopen |
+| Transaction rollback | Before successful commit, application checkpoints require exact old state. Engine windows allow either complete state |
+| Valid stale snapshot | A closed copy preserves its store ID and can reopen. Rollback detection fails without a trusted monotonic anchor |
+| Finite filesystem or block I/O | Optional disposable Linux devices, evidence specific to that kernel and filesystem |
+| OS crash or power loss | Deferred disposable VM reset or hardware/VM cut with reviewed oracle and explicit cache/flush assumptions |
 
 ## State oracle
 
-Each case starts from a freshly created, gracefully closed baseline under a
-controller-owned marked directory. Test-only fixture values are deterministic
-or controller generated, but cryptographic production randomness is not
-weakened. Secret values may enter only the disposable child/verifier channels.
-The evidence manifest receives assertion results and digests, never the values.
+Start each case with a fresh, gracefully closed baseline in a marked
+controller root. Use deterministic or controller-generated fixtures without
+weakening production randomness. Keep secret values inside disposable test
+channels. The verifier compares private fixtures locally.
 
 ### Inviter old state `I0`
 
-- The exact group-bound client identity exists and validates.
-- The exact invitation generation is `Reserved` by the expected join request.
-- No row exists for the inviter transaction ID.
-- No durable MLS group snapshot or epoch row exists for the new group.
-- No pending, leased, delivered, exhausted, or expired Welcome work exists for
-  the transaction.
-- The verifier observes no second or conflicting transaction under the same
-  invitation or request identifiers.
+Exact valid group-bound client identity and exact invitation generation
+`Reserved` by the expected request. No transaction row, new group snapshot,
+epoch or Welcome work in any state. Reject duplicate or conflicting
+transactions under either invitation or request ID.
 
 ### Inviter new state `I1`
 
-- The same client identity remains bound to the same group.
-- The exact invitation generation is `Consumed`.
-- The exact inviter transaction exists at epoch 1.
-- The exact MLS snapshot reloads as the intended two-member epoch-1 group.
-- The authoritative Welcome state is `Pending`, with attempts `0`, lease
-  generation `0`, and no lease identity/expiry.
-- Approval, request fingerprint, invitation generation, canonical Welcome,
-  endpoint, and expiry compare byte-for-byte with the private fixture inside
-  the verifier.
-- Exact transaction recovery/retry returns the committed state without another
-  MLS Add and without changing any durable digest.
+Same identity and group binding. Exact generation `Consumed`, exact transaction
+at epoch 1, reloadable two-member epoch-1 snapshot. Welcome `Pending` with
+attempts and lease generation both zero, no lease ID or expiry. Compare
+approval, request fingerprint, generation, canonical Welcome, endpoint and
+expiry byte-for-byte. Exact recovery must preserve every durable digest
+without another MLS Add or Welcome.
 
 ### Joiner old state `J0`
 
-- The exact one-time KeyPackage exists.
-- No joined MLS group/epoch state exists for the target group.
-- No `joiner_commits` row exists for the transaction ID.
+Exact one-time KeyPackage present. No target group, epoch or transaction
+`joiner_commits` row.
 
 ### Joiner new state `J1`
 
-- The exact one-time KeyPackage no longer exists.
-- The exact joined group and its epoch state exist.
-- The exact `joiner_commits` row binds the transaction, group, and KeyPackage
-  reference.
-- Exact transaction recovery/retry succeeds without a second join or a second
-  deletion and leaves the complete-state digest unchanged.
+Exact KeyPackage absent. Exact group and epoch present. `joiner_commits`
+binds transaction, group and KeyPackage reference. Retry preserves the
+complete-state digest without another join or deletion.
 
 ### Unacceptable mixed states
 
-Any of the following is a hard test failure, even when SQLCipher's page-HMAC or
-SQLite's structural checks pass:
-
-- MLS state without the matching inviter transaction, consumed reservation,
-  and pending Welcome;
-- an inviter transaction or pending Welcome while the reservation remains
-  `Reserved`;
-- `Consumed` without the exact membership/outbox commit;
-- a joined group without `joiner_commits`, or `joiner_commits` without the
-  group;
-- a joined group while the consumed one-time KeyPackage remains present;
-- loss or substitution of the group-bound durable identity;
-- a second membership transition, a changed transaction digest, an invented
-  lease, or any secret-bearing diagnostic output; or
-- a schema/user-version mismatch, failed integrity gate, orphaned relation, or
-  state outside the schema's closed enums.
-
-The fresh verifier must run SQLCipher `cipher_integrity_check`, SQLite
-`quick_check`, `foreign_key_check`, exact schema/user-version validation, and
-the semantic oracle. Integrity checks alone are insufficient.
+Require `cipher_integrity_check`, `quick_check`, `foreign_key_check`, exact
+schema/user-version and semantic verification. Reject any missing or
+substituted identity, orphaned relation, unknown enum, inconsistent membership,
+reservation, outbox, commit or KeyPackage, repeated transition, changed
+transaction digest, invented lease or secret-bearing diagnostic, even if
+page HMACs and structural checks pass.
 
 ## Named application checkpoints
 
-The fault protocol uses a closed enum, not caller-supplied checkpoint strings.
-Each frame contains only protocol version, scenario, role, checkpoint code,
-bounded occurrence index, and case ID. It contains no database path, authority,
-key, MLS bytes, Welcome bytes, endpoint, identity, invitation generation,
-approval record, or request fingerprint.
-
-At a checkpoint the child must flush the bounded control frame and block
-without beginning the next storage action. An acknowledgement is exclusively
-a continue command: the parent sends it only for a confirmed non-target
-checkpoint, and the child validates it before proceeding. At the target
-checkpoint the parent sends no acknowledgement; it terminates and reaps the
-still-blocked child, confirms termination, and only then launches the verifier.
-The controller must fail if a targeted writer reports or reaches any later
-checkpoint before confirmed termination. Sleeps are outer watchdogs, never the
-scheduler.
+Closed frames carry only version, scenario, role, checkpoint code, bounded
+occurrence and case ID. Flush and block before further work. Validate an
+exact continue acknowledgement only for confirmed non-targets. At the target,
+withhold acknowledgement, terminate and reap the blocked writer, then verify.
+Fail on any later checkpoint before confirmed death. Sleeps serve only as
+outer watchdogs.
 
 ### Inviter transaction checkpoints
 
@@ -254,55 +146,25 @@ The current `begin_joiner`/`KeyPackageStorage::delete` split defines:
 | `JOINER_BEFORE_COMMIT` | Before invoking the explicit `COMMIT` batch | `J0` |
 | `JOINER_AFTER_COMMIT_RETURN` | Commit returned before the caller observes success | `J1` |
 
-For application checkpoints before commit, confirmed process termination must
-reopen as the exact old state. The SQLite/VFS commit-window sweep below permits
-either old or new complete state because the process cannot reliably observe
-the engine's durable commit point. It never permits a mixed state.
+Application kills before commit require old state. During SQLite commit
+the durable point is uncertain, so accept either complete state.
 
 ### Bootstrap checkpoints
 
-Identity insertion, reservation seeding, and one-time KeyPackage insertion are
-autocommit writes that precede `E2E-TXN-001`. A separate bootstrap slice must
-classify each as absent or exact-present after an engine-window kill and prove
-that no partial or substituted row is accepted. These cases are required before
-the process harness is reused as product bootstrap evidence, but they do not
-replace the inviter/joiner atomicity gate above.
-
-The L2 controller must generate or retain the disposable database key and
-expected public identifiers before starting a killable child. It must not rely
-on the L1 pattern where Alice creates the key and writes its private pipe only
-after commit; killing that child earlier would make the test database
-unverifiable. This test-only controller channel has the same-account limitation
-as ADR 0021 and is not a vault or process-isolation claim.
+Before claiming product bootstrap, separately kill around each autocommit
+identity insert, reservation seed and one-time KeyPackage insert. Require
+absence or exact presence. Retain the disposable key and expected public
+IDs before launching a killable child. L1's post-commit Alice pipe would
+lose that key on early termination. ADR 0021's same-account limitation applies.
 
 ## SQLite-visible fault sweep
 
-Application checkpoints cover Session Chat statement boundaries. Engine
-boundaries require a test-only named VFS that delegates to the selected default
-VFS and can pause, count, or return actual SQLite codes for one disposable
-connection. It must not be registered as the process default and must not
-weaken `storage-sqlcipher`'s `#![forbid(unsafe_code)]`; any native/unsafe bridge
-belongs in an isolated publish-disabled test-support crate with documented
-safety invariants.
+A test-only named VFS delegates one disposable connection to the selected
+default VFS. Count, pause or inject actual SQLite codes. Recognize main DB
+and rollback journal. Detect unexpected temporary files and fail on WAL or
+shared memory under `journal_mode=DELETE`.
 
-L2-0 owns the missing connection-selection seam before the VFS lane begins. A
-private `storage-sqlcipher` open path selects either the existing default VFS or,
-only under `cfg(session_chat_storage_fault_testing)`, one closed constant name
-through `Connection::open_with_flags_and_vfs`. The cfg-only `fault_testing`
-module exposes the minimum doc-hidden create/open entry points required by the
-L2 writer and verifier; the VFS name does not come from a CLI argument,
-environment variable, fixture, or other runtime input. Ordinary `create` and
-`open` continue to use the default path. A compile-fail fixture must prove the
-fault module is absent without the custom cfg, while named-VFS tests must prove
-registration does not replace the process default and that only the explicitly
-opened disposable connection reaches the delegator.
-
-Required file roles are main database, rollback journal, and any unexpected
-temporary file. WAL and shared-memory roles are recognized only so their
-appearance fails the retained `journal_mode=DELETE` baseline; they are not a
-WAL safety test.
-
-Required operations and modes:
+Run the following sweeps.
 
 - quota exhaustion returning `SQLITE_FULL` from observed journal/main writes;
 - `SQLITE_IOERR_READ`, `WRITE`, `FSYNC`, `TRUNCATE`, `DELETE`, and lock-family
@@ -312,14 +174,10 @@ Required operations and modes:
 - a commit-window child kill at observed journal write/sync, main-file
   write/sync, and journal delete checkpoints.
 
-Each unique case starts from a fresh closed baseline. The controller disables
-the VFS fault before verification, closes or kills the writer, waits for exit,
-and opens the same database in a fresh verifier process. Inviter verification
-accepts only `I0` or `I1`; joiner verification accepts only `J0` or `J1`.
-Persistent-error cases may fail closed while the fault remains armed, but the
-subsequent clean verifier must still classify a complete state or retain a
-bounded hard-failure artifact for investigation. No automatic repair, blind
-retry, or deletion of a hot journal is allowed.
+Disable faults, close or kill the writer, confirm exit and verify the same
+database afresh. Persistent faults must fail closed while armed. On clean
+reopen classify `I0`/`I1` or `J0`/`J1`, otherwise retain bounded failure
+evidence. Forbid automatic repair, blind retry and hot-journal deletion.
 
 The first retained sweep is bounded to 4,096 observed VFS operations per case,
 192 application checkpoints, 4 KiB per control frame, 8 KiB per public
@@ -354,52 +212,49 @@ recovery, not exactly-once delivery, recipient receipt, or recipient processing.
 
 ## Schema migration, restore, and destructive-lab separation
 
-Schema versions 1 through 4 have distinct migration transactions. Migration
-kill points must be numbered around each existing DDL/data-copy/version step
-after those batches are refactored into observable statements. A fresh reopen
-may expose only the exact source schema or exact target schema for that step.
-Migration evidence belongs to `E2E-UPGRADE-001`; it must not be folded into the
-join transaction pass count.
-
-A stale-snapshot test copies only a gracefully closed disposable directory,
-commits a newer state, restores the older copy, and records that the current
-design accepts the old valid state. That is expected-gap evidence for
-`E2E-RESTORE-001`, not a passing rollback-resistance result. Selecting a trusted
-monotonic anchor or trust-reset protocol remains a prerequisite to changing
-that verdict.
-
-Finite-filesystem and device-mapper experiments are optional Linux-only
-supplemental tasks. They require an isolated self-hosted runner and a separate
-reviewed script that refuses unmarked paths, the host root volume, unresolved
-devices, and pre-existing mounts. Silent dropped writes, corruption, VM reset,
-and real power interruption remain deferred until a separate expected-state
-oracle and destructive-lab safety review exist.
+- `E2E-UPGRADE-001` requires observable, numbered barriers around every
+  DDL, copy and version step in distinct schema v1–v4 transactions.
+  After a kill require exact source or target schema for that step.
+- `E2E-RESTORE-001` copies a gracefully closed disposable directory,
+  commits newer state and restores the old copy. Record acceptance as
+  an expected gap pending a trusted monotonic anchor or trust-reset protocol.
+- Optional Linux finite-filesystem/device-mapper work needs an isolated
+  self-hosted runner and reviewed script refusing unmarked paths, host root,
+  unresolved devices and existing mounts. Defer silent write loss, corruption,
+  reset and power cuts pending separate oracle and destructive-lab review.
 
 ## Supervision, cleanup, and artifact safety
 
-The controller must:
+Use unique absolute temporary roots with exact markers. Reject symlink and
+reparse escapes before copy, open and cleanup. Own every SQLite sidecar.
+Use bounded, restrictively permissioned where possible, same-account channels
+for keys and secret fixtures. Delete them after loading. Use one supplied
+logical time and retained seed for recovery and leases.
 
-- create a unique absolute temporary directory containing an exact marker;
-- reject symlinks and reparse-point escapes before copy, open, or cleanup;
-- create each case from a gracefully closed baseline and include all observed
-  SQLite sidecars in case ownership;
-- pass keys and secret fixtures only through bounded same-account test channels
-  with best-effort restrictive permissions and delete them after load;
-- spawn direct children only, collect bounded output, use explicit barriers,
-  terminate and reap every child, and start verification only after the writer
-  is confirmed dead;
-- never delete outside the exact marked case root and treat cleanup failure as
-  a failed result;
-- prove no child, open handle, live lease, mounted image, or marked directory
-  remains before emitting `result=pass`; and
-- use one supplied logical time and retained seed rather than wall-clock sleeps
-  for lease and recovery decisions.
+Spawn only direct children. Bound output, terminate and reap every child
+with `wait`. Never delete outside the marked case root. Fail cleanup errors,
+including Windows open-handle deletion failures, without retries. Require
+fresh verification and no child, open handle, live lease, mounted image or
+marked directory before `result=pass`.
 
-The local evidence output is a canonical bundle containing one bounded
-`l2-evidence-candidate-v4` record per validated case. Unsigned v1 and candidates
-v2/v3 are retired under ADRs 0028, 0030, and 0034; v4 candidates require external attestation verification. The bundle can be constructed
-only from a complete recovery aggregate; the raw textual validator and metadata
-constructors are private. Every record contains only:
+Allow two seconds for child exit, then ten seconds for bounded stdout/stderr
+EOF after exit or reaping, accommodating Windows pipe delays. For negative
+inviter/joiner retry-conflict probes only, run a fresh executable snapshot.
+Allow two seconds to start each frame including startup, storage and
+inter-acknowledgement work. Report `L2 retry writer startup timeout` or
+`L2 retry writer checkpoint timeout` on silence. Keep the first chunk in
+the bounded reader. Partial completion still has one second (`L2 frame timeout`).
+Both waits share the case deadline. Add no bytes, retries or acknowledgements.
+All eight joiner attempts must conflict without mutation. Evidence sweeps
+retain their frame deadlines.
+
+L2-5 keeps bounded in-memory `l2-io-observation-v1` diagnostics
+(`publication=prohibited`, never `result=pass` or public integrity, schema,
+retry, provenance, artifact-binding or redaction claims). L2-8 alone renders
+`l2-evidence-candidate-v4` from complete recovery aggregates. Keep raw rendering,
+validation and metadata constructors private. Reject dirty or mixed revisions,
+missing, duplicate, reordered, contradictory or unknown claims before rendering.
+Each case shares the matrix digest and carries only the following fields.
 
 - scenario/case ID, canonical case index/count, seed, checkpoint or VFS
   operation code and ordinal;
@@ -417,346 +272,123 @@ constructors are private. Every record contains only:
 - assertion summary, integrity/schema/semantic/redaction results, child/handle/
   lease/directory cleanup results, and `coverage=complete|partial`.
 
-All case records share the exact matrix digest and declare their canonical
-index and total count. A missing, duplicated, reordered, contradictory, or
-unknown internal claim fails before any public record is created. The evidence
-record treats all `GITHUB_*`/`RUNNER_*` variables and compiler/Git outputs as
-self-reported diagnostics. Consumers verify the exact candidate subject digest
-and repository/source/workflow/run identity through an external GitHub artifact
-attestation under ADR 0028. An unsigned copied log cannot authenticate provenance.
-
-It omits raw paths, usernames, database keys, identity records, invitation
-generations, bearer capabilities, approval records, request fingerprints, MLS
-state, KeyPackages, Welcome bytes, endpoints, plaintext, raw SQL parameters,
-and crash dumps. Known synthetic canaries for every forbidden fixture class
-must be scanned across stdout, stderr, SQLite diagnostics, control frames,
-manifests, and retained artifacts. Hashes of authority-bearing protocol values
-remain omitted rather than becoming reusable confirmation or correlation
-artifacts.
-
-Task L2-5 does not yet emit that public manifest. Its checked tests retain only
-`l2-io-observation-v1`: a bounded, closed-field, non-public diagnostic record
-used in memory by the exhaustive-matrix constructors. It must say
-`publication=prohibited`, cannot say `result=pass`, and cannot assert public
-integrity, schema, retry, provenance, artifact-binding, or redaction results.
-Task L2-8 owns candidate-v4 rendering after it binds the observations to the
-exact build/platform/artifact metadata above and scans known case surfaces and
-actual secrets. Candidate v4 marks capture completeness unproved and redaction
-unverified under ADR 0030. Until that rendering passes, L2-5 observations are test diagnostics rather than
-portable or publishable security evidence.
+Treat `GITHUB_*`, `RUNNER_*`, compiler and Git output as self-reported.
+Scan known stdout, stderr, SQLite diagnostics, frames, manifests and retained
+artifacts for actual secrets and seeded synthetic canaries for every excluded
+class. Omit raw paths, usernames, database keys, identities, invitation
+generations, bearer capabilities, approvals, request fingerprints, MLS state,
+KeyPackages, Welcome bytes, endpoints, plaintext, SQL parameters, crash dumps
+and authority hashes that could confirm or correlate values.
 
 ## Supported-platform requirements
 
-The required portable process-kill and named-VFS suites must pass the existing
-explicit CI families before the corresponding L2 gate is called implemented:
-
-- `ubuntu-24.04` x64;
-- `macos-15` arm64; and
-- `windows-2025` x64.
-
-The controller uses Rust's portable child API and confirms termination with
-`wait`; it does not require Unix signals, `/proc`, shell job control, or
-platform-specific path syntax. Windows deletion failures are treated as useful
-open-handle evidence, not retried until hidden. Platform-specific positive
-tests are additional and cannot substitute for the common matrix. Hosted image
-versions and OS/kernel details are evidence inputs; green hosted runs do not
-prove all consumer hardware, filesystems, or OS versions.
-
-Nightly is the default cadence for the complete ordinal sweep. A bounded smoke
-subset may run on affected pull requests only after it is proven to detect an
-intentionally defective adapter. Any atomicity violation, redaction failure,
-forbidden output, cleanup failure, or budget overrun blocks the gate. CI must
-not hide failures with blind retries.
+Require process kills and named VFS on `ubuntu-24.04` x64, `macos-15` arm64
+and `windows-2025` x64. Retain image, OS and kernel details. Avoid Unix
+signals, `/proc`, shell job control and platform path assumptions.
+Extra platform tests cannot replace this matrix. Fail atomicity violations,
+redaction failures, forbidden output, cleanup errors or overruns without
+blind retries. Run full ordinal suites nightly and on other non-PR runs.
+PR smoke must catch an intentionally defective adapter.
 
 ## Wave-2 implementation tasks
 
-Every task is small or medium, has one primary owner, and leaves unrelated
-paths untouched. The lead owns workspace membership, lockfile, canonical docs,
-coverage records, and CI reconciliation so parallel lanes do not edit shared
-files concurrently.
-
-All process controller, verifier, and crash-scenario integration tests live in
-the `sessionctl` package. That package already depends on `storage-sqlcipher`
-and can exercise the real adapter without reversing the dependency direction.
-`storage-sqlcipher` never depends on the application package, and no crash
-suite duplicates the controller or semantic oracle. Storage-owned tasks retain
-only the cfg-gated hooks/open seam and ordinary in-process boundary tests; the
-unsafe named-VFS implementation remains in its separate publish-disabled crate.
+One owner per task. The lead integrates L2-2/L2-3, shared controller edits,
+workspace, lockfile, check-cfg, canonical docs, ADR, threat model, roadmap,
+audit brief, execution index, coverage, CI, checks, commits and PR.
+All suites reuse L2-1 from `sessionctl` against real storage. Storage never
+imports the application. Task estimates below count files.
 
 ### Task L2-0: Freeze the fault protocol and checked build boundary
 
-**Description:** Add the closed checkpoint enum, versioned bounded control
-frames, oracle state codes, checked test-only build configuration, and the
-private connection-opening seam that selects the fixed fault VFS only in that
-build. Fault hooks and the named-VFS entry points are absent from ordinary
-production builds. The production crate retains `#![forbid(unsafe_code)]`.
+M (3–5), no dependencies. Own `crates/storage-sqlcipher/src/fault_testing.rs`,
+minimal hooks and private open path in `crates/storage-sqlcipher/src/lib.rs`,
+protocol tests and compile-fail fixtures. Preserve `#![forbid(unsafe_code)]`.
 
-Use the workspace-declared custom configuration
-`cfg(session_chat_storage_fault_testing)`, not a Cargo feature: the ordinary
-`--all-features` gate must not compile the hooks. Register that exact cfg under
-the workspace `unexpected_cfgs` lint, enable it only in the named L2 job's
-environment, reject it with `compile_error!` when `debug_assertions` are off,
-and record `fault_build=true` in L2 evidence. No runtime environment variable
-or public command-line argument may activate hooks in an ordinary binary.
+Register `cfg(session_chat_storage_fault_testing)` under `unexpected_cfgs`
+only for checked L2 builds. Require `debug_assertions` via `compile_error!`
+and record `fault_build=true`. Ordinary `--all-features` builds must exclude
+hooks. No runtime, CLI or fixture activation. Ordinary `create` and `open` use
+`Connection::open_with_flags`. Only doc-hidden `fault_testing` entry points
+select one constant via `Connection::open_with_flags_and_vfs`.
 
-**Ownership:** `crates/storage-sqlcipher/src/fault_testing.rs` (new), the
-minimal hook call sites plus private default-or-named connection open path in
-`crates/storage-sqlcipher/src/lib.rs`, one dedicated protocol/build-boundary
-test file, and compile-fail fixtures. Shared Cargo/check-cfg wiring is
-lead-owned.
-
-**Acceptance:**
-
-- Every inviter/joiner checkpoint above is emitted only from its exact current
-  statement boundary, with occurrence indices bounded below 64.
-- Unknown versions/codes, oversized frames, duplicate/out-of-order barriers,
-  and hooks in ordinary builds fail closed or are absent.
-- Hook payloads cannot carry secret bytes and an intentionally defective
-  checkpoint order is detected.
-- Ordinary `create`/`open` still select the default VFS. Only the cfg-gated,
-  doc-hidden fault entry points can select the one closed fault-VFS name, and an
-  ordinary-build compile-fail fixture proves those entry points are absent.
-
-**Verification:** focused storage protocol tests, `cargo fmt --all --check`, and
-workspace Clippy with warnings denied.
-
-**Dependencies:** none. **Estimated scope:** M (3-5 files).
+Test ordinary exclusion and exact secret-free statement barriers. Reject
+occurrences ≥64, unknown versions/codes, oversized frames and duplicate or
+misordered barriers, including deliberately faulty ordering. Run focused
+storage tests, formatting and strict workspace Clippy.
 
 ### Task L2-1: Build the bounded process controller and verifier
 
-**Description:** Add the single reusable hidden L2 writer/verifier role and
-parent controller that creates marked case roots, exchanges the closed
-protocol, kills/reaps the writer, and applies the full integrity/schema/semantic
-oracle in a fresh process. Every later process-fault suite imports this one
-cfg-gated `sessionctl` module; no storage-package test imports the application
-or duplicates its supervisor/oracle.
-
-**Ownership:** new `apps/sessionctl/src/l2_process.rs`, its cfg-gated doc-hidden
-library export, new hidden binary entry, and `apps/sessionctl/tests/l2_process.rs`.
-Do not edit the L1 module. The hidden binary must fail closed without the custom
-cfg and cannot activate fault behavior through ordinary runtime input.
-
-**Acceptance:**
-
-- A RED test proves a deliberately mixed fixture and a secret-bearing child
-  diagnostic fail the harness.
-- Graceful control, kill, timeout, oversized output, missing acknowledgement,
-  lingering handle, and directory-cleanup cases are bounded and deterministic.
-- Non-target checkpoints advance only after an exact continue acknowledgement;
-  a target checkpoint remains unacknowledged and cannot emit or execute the
-  next boundary before the controller confirms termination.
-- A passing manifest is emitted only after fresh-process verification and all
-  cleanup checks pass.
-
-**Verification:** focused `sessionctl` L2 tests plus the existing L1 process
-tests to prove no regression.
-
-**Dependencies:** L2-0 protocol frozen. **Estimated scope:** M (3-5 files).
+M (3–5), after L2-0. Own `apps/sessionctl/src/l2_process.rs`, hidden cfg-only
+export, fail-closed hidden binary role and `apps/sessionctl/tests/l2_process.rs`.
+Leave L1 unchanged. Start with failing mixed-fixture and leaking-diagnostic
+tests. Exercise graceful control, kills, timeout, excess output, missing
+acknowledgement, lingering handles and cleanup deterministically. Run focused
+L2 and L1 regression suites.
 
 ### Task L2-2: Retain inviter crash/restart atomicity
 
-**Description:** Drive every observed inviter checkpoint from a unique closed
-baseline and classify the reopen result against `I0`/`I1`, including exact
-retry after the post-commit-result-loss checkpoints.
-
-**Ownership:** new `apps/sessionctl/tests/l2_crash_restart_inviter.rs` and
-inviter-only fixtures/support under the `sessionctl` test tree. It imports the
-L2-1 controller/oracle and exercises the real `storage-sqlcipher` dependency.
-
-**Acceptance:**
-
-- Every listed inviter checkpoint is covered; each pre-commit application kill
-  is `I0`, and each post-commit-return kill is `I1`.
-- Mixed-state and repeated-Add defective cases are detected.
-- Exact retry changes no complete-state digest and emits no second Welcome
-  work item.
-
-**Verification:** `cargo test -p sessionctl --test l2_crash_restart_inviter
---all-features --locked --offline -- --test-threads=1`.
-
-**Dependencies:** L2-0 and L2-1. **Estimated scope:** S (1-2 files).
+S (1–2), after L2-0/L2-1. `apps/sessionctl/tests/l2_crash_restart_inviter.rs`
+and inviter fixtures cover every observed barrier against the table above.
+Catch mixed states, repeated Adds and conflicting retry. Verify exact recovery
+after lost results.
 
 ### Task L2-3: Retain joiner crash/restart atomicity
 
-**Description:** Drive the split group-write/KeyPackage-delete transaction at
-every observed checkpoint and classify `J0`/`J1` after fresh reopen.
-
-**Ownership:** new `apps/sessionctl/tests/l2_crash_restart_joiner.rs` and
-joiner-only fixtures/support under the `sessionctl` test tree. It imports the
-same L2-1 controller/oracle and exercises the real storage dependency.
-
-**Acceptance:**
-
-- Every listed joiner checkpoint is covered across both provider callbacks.
-- No case exposes a group with a retained KeyPackage or a commit row without
-  its exact group.
-- Post-commit recovery and exact retry perform neither a second join nor a
-  second deletion.
-
-**Verification:** `cargo test -p sessionctl --test l2_crash_restart_joiner
---all-features --locked --offline -- --test-threads=1`.
-
-**Dependencies:** L2-0 and L2-1. **Estimated scope:** S (1-2 files).
+S (1–2), same dependencies. `apps/sessionctl/tests/l2_crash_restart_joiner.rs`
+and joiner fixtures cover both provider callbacks. Reject conflicting retry,
+retained KeyPackages after join and unpaired commit rows. Both suites reject
+missing or duplicate coverage and leave storage files untouched.
 
 ### Task L2-4: Isolate the named VFS fault adapter
 
-**Description:** Implement the smallest publish-disabled VFS delegator that
-classifies file roles, counts bounded operations, pauses at commit-window
-operations, and injects actual `SQLITE_FULL`/extended `SQLITE_IOERR_*` codes.
-
-**Ownership:** new `crates/storage-sqlcipher-fault-vfs/**` only. The storage
-connection-selection seam already belongs to L2-0; this lane does not edit
-`storage-sqlcipher`. Workspace membership and lockfile changes are lead-owned.
-
-**Acceptance:**
-
-- Unsafe/native code is isolated from `storage-sqlcipher`, documented at each
-  boundary, and denied outside the minimal delegator.
-- The adapter registers under the one closed name consumed by L2-0, with
-  SQLite's make-default flag disabled. Tests record the default VFS before and
-  after registration, prove an ordinary connection bypasses the delegator, and
-  prove one explicitly named disposable connection reaches it.
-- Defective tests prove wrong file-role classification, skipped ordinals,
-  incorrect result codes, and an unexpected WAL/temp file are detected.
-
-**Verification:** focused VFS crate tests on Linux, macOS, and Windows plus
-Clippy/rustdoc for the new crate.
-
-**Dependencies:** L2-0 protocol frozen; parallel-safe with L2-1. **Estimated
-scope:** M (3-5 files).
+M (3–5), after L2-0. Confine documented unsafe/native boundaries to the
+minimal publish-disabled `crates/storage-sqlcipher-fault-vfs/**` delegator.
+Disable make-default. Compare defaults before/after registration and prove
+ordinary bypass versus explicit named access. Detect wrong roles, skipped
+ordinals, wrong codes and unexpected WAL/temp files. Run focused three-OS
+tests, Clippy and rustdoc.
 
 ### Task L2-5: Sweep full and I/O errors
 
-**Description:** Arm L2-4 only after a closed baseline is established, sweep
-one-shot and persistent failures through the inviter and joiner transactions,
-then verify `I0|I1` and `J0|J1` after disabling the fault.
-
-**Ownership:** new `apps/sessionctl/tests/l2_io_faults.rs` and I/O-only fixture
-manifests. It imports the L2-1 controller/oracle and uses L2-0's cfg-only named
-open entry point with the L2-4 delegator.
-
-**Acceptance:**
-
-- Every observed supported operation ordinal up to the bound is explored, and
-  partial exploration cannot report pass.
-- Persistent failure fails closed while armed; clean reopen never accepts a
-  mixed state or silently removes a hot journal.
-- Actual primary/extended codes and last explored ordinals appear in bounded,
-  closed-field internal observations that explicitly prohibit publication.
-
-**Verification:** `cargo test -p sessionctl --test l2_io_faults
---all-features --locked --offline -- --test-threads=1` on all three CI families.
-
-**Dependencies:** L2-0, L2-1, and L2-4. **Estimated scope:** M (2-4 files).
-
-**Retained implementation:** `apps/sessionctl/tests/l2_io_faults.rs` discovers
-the exact clean inviter/joiner operation counts, sweeps every supported ordinal
-in one-shot and persistent modes, and separately pauses/kills a direct child at
-every observed journal write/sync/delete and main-file write/sync ordinal. Each
-case uses a fresh closed baseline and the L2-1 fresh verifier. Closed aggregate
-observations reject missing or duplicate cases before reporting complete matrix
-coverage. These `l2-io-observation-v1` records are not the public
-`l2-evidence-v1` manifest and carry no public redaction or provenance verdict.
+M (2–4), after L2-0/L2-1/L2-4. `apps/sessionctl/tests/l2_io_faults.rs`
+and dedicated manifests discover exact clean counts for both roles.
+Sweep every supported ordinal and kill window above on fresh closed cases,
+record actual primary/extended codes and last explored ordinals internally.
+Reject missing, partial or duplicate cases. No public `l2-evidence-v1` verdict.
 
 ### Task L2-6: Add durable Welcome owner crash cases
 
-**Description:** Reuse the proven scheduler for lease acquisition, adapter
-acceptance ambiguity, accepted/failed result transitions, stale generations,
-and terminal attempt/expiry behavior.
-
-**Retained implementation:** `apps/sessionctl/tests/l2_outbox_crash_restart.rs`,
-`apps/sessionctl/src/l2_process/welcome.rs`, and `welcome_io.rs` reuse the bounded
-controller, private roots, named-VFS driver, keyed fresh reopen and public
-promotion infrastructure. Checked-only `WelcomeBarrier` hooks instrument the
-real owner methods; ordinary builds cannot activate them. The application
-sweep has seven workloads and 40 exact checkpoints. A separate clean named-VFS
-trace enumerates all supported engine-window ordinals per workload. Both reject
-partial coverage and render only through the shared provenance and bounded
-case-surface secret-scan gate.
+S (1–2 estimated), after L2-1/L2-2/L2-5.
+`apps/sessionctl/tests/l2_outbox_crash_restart.rs`,
+`apps/sessionctl/src/l2_process/welcome.rs` and `welcome_io.rs` reuse
+supervision, private roots, named VFS, keyed verification and promotion.
+Checked-only `WelcomeBarrier` hooks exercise real owner methods at 40
+exact checkpoints across seven workloads. Trace every supported engine
+ordinal separately per workload. Require full coverage, unchanged membership,
+approval, reservation and MLS digests, byte-identical retry and rejection
+of stale/foreign results or last-attempt resurrection. Verify alongside
+`durable_outbox` and coordinator tests.
 See [ADR 0025](../adr/0025-close-phase-one-recovery-and-conformance-evidence.md).
-
-**Acceptance:**
-
-- Every follow-on matrix row classifies one permitted complete state and leaves
-  membership/approval/reservation/MLS digests unchanged.
-- Adapter-accepted/result-lost retry is byte-identical and does not claim
-  exactly-once delivery.
-- Stale/foreign results and last-attempt resurrection are detected.
-
-**Verification:** focused outbox crash test plus existing `durable_outbox` and
-coordinator tests.
-
-**Dependencies:** L2-1, L2-2, and L2-5. **Estimated scope:** S (1-2 files).
 
 ### Task L2-7: Retain migration and stale-snapshot evidence
 
-**Description:** Number observable schema v1-to-v4 migration steps, run
-source-or-target-only crash classification, and retain a separate expected-gap
-stale-snapshot case.
-
-**Ownership:** new `apps/sessionctl/tests/l2_migration_restore.rs` plus
-migration-only fixtures/support under the `sessionctl` test tree. Minimal
-migration checkpoint refactoring in `storage-sqlcipher/src/lib.rs` is scheduled
-only after L2-2/L2-3 and cannot overlap the L2-0 storage owner.
-
-**Acceptance:**
-
-- Every killed migration reopens as the exact source or target schema, never a
-  mixed/repaired schema.
-- Immutable fixtures remain unchanged and no migration invents identity/group
-  scope.
-- A valid stale restore is recorded as `expected_gap=rollback-anchor-absent`,
-  never as a passing rollback-resistance gate.
-
-**Verification:** focused migration/stale-snapshot commands, fixture digests,
-and existing migration tests.
-
-**Dependencies:** L2-2, L2-3, and L2-5. **Estimated scope:** M (3-5 files).
+M (3–5), after L2-2/L2-3/L2-5. Planned
+`apps/sessionctl/tests/l2_migration_restore.rs` and migration fixtures plus
+minimal storage checkpoint refactoring outside L2-0. Enforce migration and
+restore rules above. Verify immutable fixture digests and existing migrations,
+reject repaired schemas and invented identity/group scope. Record
+`expected_gap=rollback-anchor-absent`.
 
 ### Task L2-8: Integrate the three-OS nightly gate
 
-**Description:** Reconcile workspace membership, commands, coverage, canonical
-status/claim documents, and the existing explicit OS matrix after all retained
-evidence is green.
-
-**Ownership:** lead-owned Cargo/lockfile, CI, coverage, ADR, threat-model,
-roadmap, audit brief, and execution-index files. No implementation lane edits
-these paths concurrently.
-
-**Acceptance:**
-
-- Inviter and joiner process-kill plus named-VFS suites pass on all three
-  required families with complete coverage manifests.
-- An intentionally defective adapter is caught in the PR smoke subset.
-- L2-5 internal observations render to a canonical public per-case
-  `l2-evidence-candidate-v4` bundle only after in-process Git state, build-bound
-  compiler identity/digest, and execution-time binary identities are attached
-  and known case surfaces pass synthetic-canary and actual-secret scans. Every
-  record marks capture completeness unproved and redaction unverified.
-- Canonical documents claim only application-process-kill and SQLite-visible
-  fault evidence and retain every prohibition below.
-
-**Verification:** focused scenario commands, complete workspace formatting,
-Clippy, tests, rustdoc, retained Node tests, repository policy, dependency
-policy where available, and an independent review.
-
-**Dependencies:** L2-2, L2-3, and L2-5; L2-6/L2-7 may land as separately named
-gates. **Estimated scope:** M (3-5 integration files per atomic commit).
-
-**Retained implementation:** `apps/sessionctl/src/l2_process/evidence.rs`
-keeps raw rendering private, rejects dirty or incomplete recovery matrices, requires
-exact in-process Git state, build-bound compiler identity/digest, GitHub
-run/workflow, closed runner tuple,
-engine, test-binary, and encrypted-artifact provenance, and scans known
-case-runner surfaces for the closed synthetic-canary and actual-secret catalogs.
-Complete checkpoint, SQLite return-code, and commit-window kill aggregates alone
-can emit canonical, key-framed per-case `l2-evidence-candidate-v4` bundles.
-These are explicitly self-reported, capture-incomplete, and redaction-unverified;
-the external attestation gate is specified by ADR 0028 and the demotion by ADR 0030. The dedicated CI matrix runs
-the failure-sensitive I/O smoke subset plus complete application-checkpoint and
-Welcome sweeps on pull requests, and complete I/O ordinal suites on non-PR runs for `ubuntu-24.04`, `macos-15`, and `windows-2025`. A portable
-passing claim remains conditional on that required job being green for the
-exact revision.
+M (3–5 integration files per atomic commit), after L2-2/L2-3/L2-5.
+The lead owns the [CI matrix](../../.github/workflows/ci.yml).
+`apps/sessionctl/src/l2_process/evidence.rs` binds complete checkpoint,
+SQLite-code and kill aggregates to exact in-process Git state, build compiler,
+execution binaries, engine, GitHub workflow/run, runner and encrypted artifacts.
+Require the scans and candidate fields below, all three OS jobs, independent
+review and full workspace, Node, repository and dependency gates. Integrate
+only bounded claims. L2-6 and L2-7 retain separate verdicts.
 
 ### CI regression rescue (2026-09-08)
 
@@ -811,7 +443,8 @@ not broaden that claim.
 
 ## Verification commands
 
-Candidate commands become required only after their named targets exist:
+Run commands for existing targets. The `l2_migration_restore` command
+is reserved for L2-7 and has no target yet.
 
 The L2 fault commands run in a CI/job environment with
 `RUSTFLAGS=--cfg session_chat_storage_fault_testing`; the workflow supplies the
@@ -872,6 +505,7 @@ cleanup completed. Complete capture and redaction remain unproved.
 
 ## Candidate v4 and independent verification
 
+ADRs 0028, 0030 and 0034 retire unsigned v1 and candidates v2/v3.
 `candidate_v2` is retired because its caller-selected channel inventory could
 not prove complete capture. `candidate_v4` retains candidate v3 recovery,
 provenance, and redaction-demotion fields, then adds mandatory build-bound

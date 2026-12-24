@@ -13,91 +13,37 @@ revision must repeat that exact-revision gate.
 
 ## Overview
 
-Session Chat is a privacy- and security-sensitive messaging project. The active
-repository contains a headless Rust protocol laboratory and design artifacts;
-it does not yet contain a deployable client or network service. The laboratory
-currently has a bounded opaque envelope, canonical domain-separated Ed25519
-secret-capability invitation v1/v2 layouts, bounded protected outer/inner join
-request and local deposit-endpoint value types, a provider-neutral one-shot HPKE
-PSK adapter with RFC/cross-provider evidence, exhaustive hostile fixtures, and
-a bounded inviter-owned invitation v1/v2 reservation/consumption state machine.
-Local v2 state can be created only from the provider-generated invitation
-wrapper; validating a remotely supplied descriptor remains read-only. The
-capability-admission adapter accepts only proven HPKE opens, owns the exact
-provider-validated KeyPackage, and performs bounded in-memory request-ID/nonce
-replay reservation for one invitation generation. It retains the exact opened
-invitation signature, binds the admission to local v2 state, and consumes an
-explicit approval decision before MLS preparation. The scripted paths simulate
-this decision. Its pending value implements a provider-neutral, display-only approval context while retaining
-the exact provider evidence, KeyPackage, and reservation authorities. Copying
-that context or its decision grants no membership authority. Rejection and
-pre-commit failure release invitation and replay state. The legacy in-memory
-apply consumes the invitation immediately; durable composition instead returns
-a one-shot applied result that preserves both reservations until SQL recovery
-proves commit or rollback. Rollback-resistant persistence remains open.
-ADR 0023 specifies the restartable successor.
-SQLCipher now commits the exact signed invitation and matching HPKE private key
-before publication, revalidates that opening context after restart, and owns
-the bounded authorization replay/conflict shadow. Loss of a live verified or
-approved KeyPackage abandons that attempt, retains replay state through the
-generation expiry, and releases the generation only when its exact opening
-context reloads successfully. The single-process and independent-process
-headless admission paths now use this owner; their provider-owned parsed
-KeyPackage remains live and non-serializable through MLS Add. A local transport adapter implements
-bounded one-Welcome deposit, receive, and acknowledgement with independent
-provider-generated authorities. The approved in-memory join result carries only
-the authenticated deposit endpoint beside its MLS outputs, and a retained test
-delivers the encrypted Welcome through that mailbox. This provides no durable
-outbox or network behavior in the sequential admission path. The generalized transport contract now has a closed
-profile set, bounded local adapter identifiers, exact canonical-envelope
-ownership without ordinary debug output, finite operation budgets, bounded
-retry advice, context-free failures, bounded operation requests and receipts,
-and post-receive batch validation. Later Phase 1 increments added the
-runtime-neutral dispatch trait, deterministic memory adapter, LocalV1 binder,
-deposit-only coordinator, and the provider-neutral four-right mailbox lifecycle
-plus receive-state owner contract. No reusable lifecycle provider or network
-authority is implemented. A separate bounded, fault-injectable model exercises
-all-or-nothing inviter state, ambiguous-result recovery, and Welcome-outbox
-leasing semantics without providing storage or connecting to that sequential
-join path. The SQLCipher laboratory now implements the same sole-owner port
-with versioned migration and close/reopen lease recovery. A retained real
-capability-admission/MLS composition crosses that boundary, including ambiguous
-commit recovery and exact post-restart Welcome delivery. Schema version 3
-retains Alice's exact MLS credential/signing identity, and version 4 binds it to
-her group. ADR 0021 now exercises that owner across graceful Alice process exit
-and a fresh reload process while Bob and an untrusted forwarding service remain
-separate. The bounded test-only IPC admits only canonical protected-join,
-exercised LocalV1 deposit, and opaque-envelope objects; the bearer invitation
-stays on a separate direct channel; the disposable raw owner key uses an
-anonymous pipe inherited only by Alice roles, or a direct in-memory move. This does
-not establish hostile local-controller isolation, platform key custody, or
-abrupt-kill recovery. A separate deterministic memory transport uses right-specific
-authorities and bounded explicit drop, duplicate, hold/release, retry, expiry,
-and capacity behavior for headless tests. It accepts structurally opaque bytes
-but neither encrypts them nor provides a network or privacy property. The MLS
-crate operates a two-party MLS 1.0 lifecycle behind the reduced-feature
-`mls-rs`/AWS-LC boundary selected by ADR 0012. Its default product path remains
-in memory; a generic persistence boundary is exercised only by the separate
-SQLCipher laboratory. Upstream's missing full independent `mls-rs` audit
-remains a release risk rather than inherited assurance. The retired v1
-Angular/NestJS application used a server-readable, server-authoritative model.
-The proposed v2 product replaces it with client-owned MLS sessions, encrypted
-pre-membership rendezvous, optional external admission evidence, and pluggable
-delivery transports.
+This model covers the [Rust laboratory](ARCHITECTURE_V2.md#current-phase-1-evidence),
+online experiments, proposed product and retired v1 trust failures. The
+[audit ledger](INDEPENDENT_AUDIT_BRIEF.md#claims-and-evidence-ledger)
+distinguishes test results from design requirements.
 
-ADR 0036 updates the locked TLS and AWS-LC graph after RUSTSEC-2026-0285.
-`rustls` 0.23.45 rejects the reported TLS 1.3 encryption-level crossing;
+- A copied capability can race the intended recipient. The signature binds
+  bytes. HPKE proves possession for one context. The admission provider
+  retains the exact validated KeyPackage, signed invitation provenance and
+  reservations. Display context carries no authority. Scripted runs simulate
+  approval. Terminal hosts compare codes independently before approving.
+- Separate transient state from SQLCipher recovery. Both headless paths
+  retain replay and opening context across restart and abandon lost live
+  authority. Bounded L2 kill tests leave power loss, platform custody and
+  stale snapshots open. The L1 runner keeps bearer material outside its
+  forwarding channel and gives only Alice the disposable raw key. A hostile
+  controller or same-account process remains a risk.
+- Opaque framing alone offers no confidentiality. Local delivery, live Iroh
+  chat and the connected FastV1 mailbox have distinct authority and exposure.
+  Public network services can observe metadata. No production offline or
+  Private transport exists.
+- ADR 0012 isolates two-party MLS behind a reduced-feature provider.
+  The lack of a full independent mls-rs audit remains a release risk.
+
+ADR 0036 records the TLS and AWS-LC remediation for RUSTSEC-2026-0285.
+The fix used `rustls` 0.23.45 for the reported TLS 1.3 encryption-level
+crossing. RC5 locks 0.23.49.
 `aws-lc-rs` 1.18.1 also replaces the earlier provider version in the MLS, HPKE,
 key-wrapper, and FastV1 laboratory graph. The local `mls-rs-crypto-awslc`
 package changes only its AWS-LC dependency pins because upstream 0.25.0 still
 pins the old pair. This remediation does not make the local provider patch an
 upstream-reviewed release or establish production cryptographic assurance.
-
-This document is repository-scoped. It covers both:
-
-- The archived v1 trust failures that future work must not reintroduce.
-- The v2 security architecture being designed in this repository, so new code
-  can be assessed against explicit invariants from its first commit.
 
 The retired application sent a `MessageFormat` containing the message body,
 room, user ID, timestamp, and token. The backend checks membership and JWT
@@ -514,9 +460,9 @@ registry state. V2 issuance accepts only the provider-generated complete
 invitation wrapper. Reservation authority is bound to the schema and exact
 signed local record,
 so it cannot cross an expiry/reissue boundary even if invitation and request IDs
-recur. Random generation quality, durable atomic consumption with MLS, rollback
-protection, deep-link leakage, fuzzing, and ADR 0014's cross-state admission
-integration remain open. Invitation v2 itself now has an independent
+recur. The provider generates invitation randomness. The SQLCipher
+laboratory commits consumption with MLS. Review entropy, rollback resistance,
+deep-link leakage and decoder fuzzing before product use. Invitation v2 itself now has an independent
 signature domain, exact fixture, closed suite/profile code points, and the same
 pre-parse size and canonical-decoding controls as v1.
 
@@ -648,13 +594,13 @@ implementation revision recorded in the closeout matrix passed the composed ADR
 0023 owner and ADR 0025 process-kill suites through bounded public-manifest and
 Linux, macOS, and Windows CI gates. Each later behavior or evidence revision must
 repeat those exact-revision gates before the completion record advances.
-Remaining product requirements include human approval UX, rollback protection,
+Remaining product requirements include validated approval UX, rollback protection,
 vault-backed confidentiality, and broader disk/power-fault evidence. The
 separate checked L2 laboratory covers baseline-derived SQLite-visible
 FULL/extended-IOERR failures, observed engine commit-window process kills, and
 every baseline-observed inviter/joiner application checkpoint. Raw observations
-remain non-public; only complete, secret-free aggregate manifests may enter the
-portable CI evidence record.
+remain non-public; only complete aggregate candidates passing bounded scans
+may enter portable CI verification. ADR 0030 leaves redaction unverified.
 
 [ADR 0029](adr/0029-split-phase-one-crash-atomicity-from-rollback-resistance.md)
 separates these claims in the normative Phase 1 ledger: application-crash
@@ -1335,8 +1281,7 @@ necessary attacker control is absent from real deployments, only test tooling
 is affected, data is already public, or independent cryptographic verification
 prevents the claimed outcome.
 
-Provenance: living repository threat model updated with ADRs 0008-0014, the
-inviter-owned invitation lifecycle, the isolated MLS lifecycle, and the
-accepted ADR 0015 transport boundary. Git history is the authoritative reviewed
-version boundary; do not copy a commit hash forward without re-reviewing the
-document against that commit.
+This living model covers the [architecture decisions](adr/) through
+[terminal approval](adr/0038-interactive-fast-terminal.md). Git history
+identifies the reviewed version. Recheck claims before carrying a commit
+reference into later evidence.

@@ -6,80 +6,64 @@ Date: 2026-09-05
 
 ## Context
 
-The Phase 1 closeout requires independent-process Welcome recovery and a
-reviewed evidence matrix. Review of the existing deterministic lifecycle model
-also found that checkpoint provenance, acknowledgement authority, and cumulative
-receive retention were weaker than the accepted ADR 0015 contract.
+Closeout requires independent-process Welcome recovery and reviewed evidence.
+Deterministic checkpoint provenance, acknowledgement authority and cumulative
+receive retention fell short of ADR 0015.
 
 ## Decision
 
-Keep this increment inside the protocol laboratory. Observe the real SQLCipher
-Welcome owner at housekeeping, selection, lease update, commit, accepted-result,
-and failed-result boundaries using checked-build, secret-free barriers. Kill a
-supervised child while it is blocked at each clean-baseline checkpoint. Separately
-derive the SQLite commit-window pause ordinals from a clean named-VFS trace and
-kill a direct child at every supported journal write/sync/delete and main-file
-write/sync ordinal for each Welcome workload.
+Use secret-free checked-build barriers in the SQLCipher Welcome owner at
+housekeeping, selection, lease update, commit, acceptance and failure. Kill
+supervised children at every clean-baseline checkpoint. Separately derive
+named-VFS pause ordinals from clean traces. Kill a direct child per workload at
+every supported journal write/sync/delete and main-file write/sync ordinal.
 
-A fresh process must open the production store and compare every immutable
-membership, reservation, approval, identity, MLS, and delivery-material field
-against the closed encrypted baseline. Only the five lease/result fields may
-change, and only by the complete transition allowed at that checkpoint. The
-coordinator uses a deterministic acceptance/failure adapter that compares the
-actual envelope and endpoint byte-for-byte; acceptance does not prove recipient
-receipt or processing. Lost acceptance is retried only after the owner lease
-expires. Attempts, generation, terminal state, foreign/open-scope authority,
-and unchanged membership remain part of the oracle.
+Fresh processes reopen production storage and compare immutable membership,
+reservation, approval, identity, MLS and delivery material against the encrypted
+baseline. Permit only complete checkpoint-specific transitions of five
+lease/result fields. Check attempts, generation, terminal status,
+foreign/open-scope authority and unchanged membership. Deterministic
+acceptance/failure compares exact envelope and endpoint bytes. Retry lost
+acceptance only after lease expiry. Acceptance proves neither receipt nor
+processing.
 
-Use the existing L2 provenance/redaction promotion gate. Raw fixtures and case
-observations remain non-public; only complete sealed sweeps may produce bounded
-`l2-evidence-v1` records bound to the compiler, Git revision, runner, GitHub run,
-test executable, and encrypted artifacts. Application control uses the closed
-24-byte `WLK1` fixture. The ordinary binary has no activation path.
+Keep fixtures and observations private. Historical `l2-evidence-v1` promotion
+required bounded sealed complete sweeps binding compiler, Git revision, runner,
+GitHub run, executable and encrypted artifacts. Use closed 24-byte `WLK1`
+control without ordinary-build activation.
 
-Correct the deterministic lifecycle reference implementation to meet ADR 0015:
+Apply ADR 0015 to the deterministic model.
 
-- Expose read-only request checkpoint binding so an external provider can compare
-  it with authenticated receive authority before constructing a batch.
-- Use model cursor schema 2: exactly 40 bytes consisting of continuity ID (16),
-  generation (8), provider-state epoch (8), and delivery sequence (8), with
-  integers in big-endian order. Reject legacy eight-byte cursor values and
-  foreign generation scope. Cursor bytes contain no receive capability.
-- Bind immediate commit evidence to its owner instance and each acknowledgement
-  lease to a distinct opaque live identity. Restart invalidates live handles;
-  recovery and terminal acceptance invalidate immediate commit authority.
-- Reject foreign/unknown IDs and mixed acknowledgement sets in the reusable
-  deterministic provider before mutation; retain exact repeated acknowledgements.
-  The existing LocalV1 memory profile retains its documented unknown-ID no-op.
-- Bound the receive owner to 64 retained unique deliveries and 4 MiB of canonical
-  bytes. Capacity rejection changes neither checkpoint nor acknowledgement
-  intent, and never evicts live deduplication history. Exact duplicates may still
-  pass at capacity.
-
-The new cursor encoding belongs only to the publish-disabled model. It selects
-no network adapter and migrates no product state. Existing laboratory cursor
-schema 1 is rejected rather than silently reinterpreted.
+- Expose read-only request checkpoint binding for comparison with authenticated
+  receive authority before batch construction.
+- Model-only cursor schema 2 spans 40 bytes covering continuity ID (16), generation (8),
+  provider-state epoch (8), delivery sequence (8), integers big-endian. No
+  receive authority. Reject eight-byte schema 1 and foreign generations. No
+  network selection or product migration.
+- Bind immediate commit evidence to owner instance and acknowledgement leases to
+  unique opaque live identities. Restart invalidates handles. Recovery and
+  terminal acceptance invalidate immediate commit authority.
+- Reusable providers reject foreign, unknown or mixed acknowledgement sets
+  before mutation while accepting exact repeats. LocalV1 keeps unknown-ID no-op.
+- Retain at most 64 unique deliveries and 4 MiB canonical bytes. Allow exact
+  duplicates at capacity. Rejection preserves checkpoint, acknowledgement intent
+  and live deduplication history.
 
 ## Consequences and limits
 
-The [Phase 1 evidence matrix](../evidence/phase1-closeout.md) is the claim index.
 [ADR 0029](0029-split-phase-one-crash-atomicity-from-rollback-resistance.md)
-later makes its acceptance ledger normative and explicitly splits passed
-application-crash atomicity from deferred stale-snapshot rollback resistance.
-Phase 1 completed its full three-platform non-PR gate on
-`5a220bd9376d51b9b3943e997fc5c93ddcfa91ca`. The later metadata-only checkpoint
-cites that immutable code revision and does not claim the same gate for its own
-subsequent hash.
-
-This evidence is application-kill and SQLite-visible laboratory evidence. It
-proves neither physical power-loss safety, stale-snapshot rollback resistance,
-secure deletion, platform key custody, a production receive owner, nor a network
-profile. Iroh feasibility remains separate from the reusable Fast adapter.
+makes the [Phase 1 evidence matrix](../evidence/phase1-closeout.md) normative.
+Three-platform non-PR passage covers `5a220bd9376d51b9b3943e997fc5c93ddcfa91ca`
+only. The later metadata checkpoint cites application-kill and SQLite-visible
+atomicity. No physical power-loss, stale-snapshot resistance, secure deletion,
+platform custody, production receive owner or network guarantees. Iroh
+feasibility remains separate from reusable Fast.
 
 ## Provenance correction
 
-[ADR 0027](0028-authenticate-l2-evidence-and-own-test-artifacts.md) supersedes
-the unsigned `l2-evidence-v1` promotion claim above. Only self-reported candidate
-v2 records can be collected locally; hosted provenance requires external
-attestation verification. Existing historical process-recovery evidence does
-not become a signed attestation retroactively.
+[ADR 0028](0028-authenticate-l2-evidence-and-own-test-artifacts.md) retired
+unsigned promotion. [ADR
+0030](0030-demote-l2-redaction-until-capture-is-owned.md) and [ADR
+0034](0034-bind-evidence-to-in-process-git-and-build-compiler.md) retired
+candidates v2 and v3. Local v4 remains self-reported. Hosted provenance requires
+external attestation verification. Historical results remain unsigned.

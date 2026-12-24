@@ -6,33 +6,27 @@ Date: 2026-09-18
 
 ## Context
 
-The master lockfile held `rustls` 0.23.43. RustSec published
-[RUSTSEC-2026-0285](https://rustsec.org/advisories/RUSTSEC-2026-0285.html) on
-2026-09-14: rustls 0.23.13 through 0.23.44 can accept TLS 1.3 handshake
-messages across an encryption-level boundary. The fixed release is 0.23.45.
-The scheduled dependency-policy job first rejected the unchanged master graph
-on 2026-09-15; the aggregate Gate then failed as designed.
+Master locked `rustls` 0.23.43.
+[RUSTSEC-2026-0285](https://rustsec.org/advisories/RUSTSEC-2026-0285.html)
+(2026-09-14) covered TLS 1.3 handshake acceptance across encryption levels in
+0.23.13–0.23.44. Scheduled dependency policy rejected unchanged master on
+2026-09-15, failing aggregate Gate.
 
-`rustls` 0.23.45 requires `aws-lc-rs` 1.18 or later when the AWS-LC TLS backend
-is enabled. Session Chat pins `aws-lc-rs` 1.16.3 for its MLS, HPKE, portable
-key-wrapper, and FastV1 laboratory graph. The latest published
-`mls-rs-crypto-awslc` 0.25.0 also pins `aws-lc-rs` 1.16.3 and `aws-lc-sys`
-0.40.0 exactly. Cargo cannot resolve that provider alongside the fixed rustls
-release and the project's AWS-LC backend selection.
+Fixed 0.23.45 required `aws-lc-rs` 1.18+ with AWS-LC TLS. MLS, HPKE, portable
+wrapping and FastV1 pinned 1.16.3. Published `mls-rs-crypto-awslc` 0.25.0 pinned
+that version and `aws-lc-sys` 0.40.0, blocking resolution.
 
 ## Decision
 
-Pin `rustls` 0.23.45, `aws-lc-rs` 1.18.1, and `aws-lc-sys` 0.45.0 in the
-locked graph. Retain `mls-rs-crypto-awslc` 0.25.0 with a local crates.io patch:
-copy the published package, preserve its source and test files byte-for-byte,
-and change only its two AWS-LC dependency pins. Include upstream license texts
-and a source checksum in the local patch directory.
+The original decision pinned `rustls` 0.23.45, `aws-lc-rs` 1.18.1 and
+`aws-lc-sys` 0.45.0. At RC5 [Cargo.lock](../../Cargo.lock) carries rustls 0.23.49. Locally patch
+published `mls-rs-crypto-awslc` 0.25.0 only at both AWS-LC pins. Preserve
+source/tests byte-for-byte, licenses and source checksum.
 
-Keep the existing non-FIPS AWS-LC provider for MLS and Iroh FastV1. Do not
-ignore the advisory, weaken cargo-deny, change TLS backend, or claim the patched
-provider has an upstream release or independent audit. The patch is limited to
-this laboratory graph and needs the existing three-OS CI gate before its
-cross-platform behavior is treated as retained evidence.
+Keep non-FIPS AWS-LC for MLS and Iroh FastV1 without advisory exceptions,
+cargo-deny relaxation or TLS backend change. This laboratory patch lacks
+upstream release or independent audit. Require three-OS CI before portability
+claims.
 
 ## Consequences and limits
 

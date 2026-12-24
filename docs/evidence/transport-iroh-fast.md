@@ -130,8 +130,8 @@ and responses. The production coverage gate records 93.61% line coverage for
 
 `sessionctl-fast-adapter` now composes that shared case as explicit host and
 join commands suitable for two computers. The retained local test proves the
-harness completes over a classified direct loopback path. External public N0
-runs remain required before recording direct or relay two-computer evidence.
+harness completes over a classified direct loopback path. The
+[RC5 Droplet matrix](#rc5-mac-and-droplet) covers public N0 in both directions.
 
 An operator-driven single-computer public N0 check on merged revision
 `3e752f4189916ea2d8306ef15ab980a1e93adca5` exercised the path-bound v2
@@ -194,12 +194,36 @@ The [operator checklist](../../apps/sessionctl/FAST_HANDOFF.md) separates this
 check from public runs. The [two-computer membership check](sessionctl-net-2026-12-12.md)
 exercised a different command and did not measure the selected route.
 
+## RC5 Mac and Droplet
+
+**Passed 2026-12-24 UTC.** A macOS arm64 workstation and an Ubuntu 24.04
+x64 Droplet in NYC3 ran the [automated matrix](../../infra/do-smoke/README.md)
+over public Iroh N0. Both [RC5 packages](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.5)
+matched the [build artifacts](https://github.com/dills122/session-chat/actions/runs/49217334579)
+for `4a1934c84244e2716b85aef15695aae122b323bb`. Both local loopbacks passed.
+
+| Host | Mode | Host initial | Joiner initial → final | Result |
+| --- | --- | --- | --- | --- |
+| Mac | auto | relay | relay → direct | Pass |
+| Droplet | auto | relay | relay → direct | Pass |
+| Mac | relay-only | relay | relay → relay | Pass |
+| Droplet | relay-only | relay | relay → relay | Pass |
+
+Each run used a fresh imported mailbox authority. Both processes exited
+successfully with `status=complete`. Every joiner reported
+`contract=connected-delivery-v1` and `byte_identity=pass`. Every relay-only
+snapshot reported `direct_available=false`. The runner destroyed the
+Droplet and firewall. Independent API checks found no matching resources.
+
+These snapshots establish observed path selection at the reported points.
+They cannot attribute each message to a route or exclude other traffic
+between snapshots. The [Windows/Mac checklist](../releases/v0.1.0-rc.5.md)
+and interactive approval checks remain separate.
+
 ## Open Task 10 evidence
 
-- real two-computer direct and relay runs through the prepared common-adapter
-  harness;
-- real NAT evidence and two-computer repetition of the retained relay-only,
-  route-change, peer-offline, and service-outage cases;
+- real NAT evidence, deliberately induced route changes, peer-offline
+  and service-outage cases across computers;
 - packet captures reconciled with the Fast observer matrix;
 - durable mailbox-service and client receive-state integration if offline
   delivery is later selected; and

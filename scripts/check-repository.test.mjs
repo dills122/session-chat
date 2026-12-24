@@ -147,7 +147,7 @@ const CURRENT_CLAIMS = [
     id: 'hpke_join',
     state: 'implemented_laboratory',
     evidence: ['crates/session-crypto-hpke/tests/capability_join_protection.rs'],
-    limitations: ['no_human_approval_ux', 'no_production_readiness'],
+    limitations: ['no_approval_ui_in_hpke', 'no_production_readiness'],
     surfaces: [
       'docs/INDEPENDENT_AUDIT_BRIEF.md',
       'site/src/pages/security.astro',
@@ -513,6 +513,19 @@ test('rejects traversing, symlinked, non-file, and malformed evidence entries', 
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 const DIGEST = 'a'.repeat(64);
 for (const extension of ['yml', 'yaml']) {
+  test(`checks pinned dependencies inside composite action.${extension}`, context => {
+    const root = fixture();
+    context.after(() => rmSync(root, { force: true, recursive: true }));
+    const directory = join(root, '.github/actions/rust');
+    mkdirSync(directory, { recursive: true });
+    const path = join(directory, `action.${extension}`);
+    const action = ref => `runs:\n  using: composite\n  steps:\n    - uses: actions/setup-node@${ref}\n`;
+    writeFileSync(path, action('v7'));
+    assert.match(checkRepository(root).failures.join('\n'), /not pinned to a full commit/);
+    writeFileSync(path, action(COMMIT));
+    assert.deepEqual(checkRepository(root).failures, []);
+  });
+
   for (const reference of [
     'docker://alpine:latest', 'docker://registry.example:5000/team/image:1.2.3',
     'docker://image', `DOCKER://image:latest@${COMMIT}`, `docker://image@sha256:${DIGEST.slice(1)}`,

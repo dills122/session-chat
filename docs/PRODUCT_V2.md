@@ -1,88 +1,62 @@
 # Session Chat 2.0 product definition
 
-Status: proposed
-
 ## Product thesis
 
-Session Chat 2.0 is an ephemeral, self-hostable secure rendezvous system for
-opening temporary conversations between externally identified, credentialed,
-pseudonymous, or anonymous participants.
+> I know someone through an existing context. We need a temporary conversation
+> without exchanging phone numbers, email addresses or permanent usernames.
 
-It is not intended to become a permanent social network or another hosted chat
-service with accounts, server-readable history, and a durable social graph.
+Build a self-hostable way for two people to meet with external identities,
+credentials, pseudonyms or no external persona. Avoid permanent accounts,
+server-readable history and a durable social graph.
 
-The defining workflow is:
-
-> I know someone through an existing context, but I need a private temporary
-> conversation without learning or exchanging their phone number, email
-> address, or permanent chat username.
-
-The invitation publishes enough information to request admission, but it does
-not publish a session key or unrestricted membership credential.
+**Available for testing.** [Terminal chat](../apps/sessionctl/TERMINAL_BUILD.md)
+uses a confidential capability invitation, host approval and one live Fast
+link. Use disposable test data. The profiles and promises below are goals.
 
 ## Product promises
 
-Session Chat should eventually be able to make the following narrow promises:
+- Encrypt between admitted devices. Keep plaintext and group keys away
+  from delivery services, including self-hosted operators.
+- Show the inviter verified evidence. Copying a public targeted invitation
+  grants neither a session key nor membership.
+- Expire sessions and encrypted envelopes automatically.
+- Let people choose identity and network privacy separately. Fail closed
+  when a Private transport is unavailable.
 
-- Conversation content is end-to-end encrypted between admitted devices.
-- Delivery infrastructure does not receive the group keys or plaintext.
-- A publicly copied targeted invitation is not sufficient for admission.
-- The inviter sees what admission evidence was actually verified.
-- Sessions and retained encrypted envelopes expire automatically.
-- The user explicitly selects the identity and network-privacy profile.
-- A private transport profile never silently falls back to a less private one.
-- Self-hosting does not require the operator to receive message plaintext.
-
-The product must not promise that a verified account is a trustworthy human,
-that recipient devices cannot retain plaintext, or that all metadata is hidden
-in every transport profile.
+Account control cannot establish trust. Recipients may save plaintext.
+Metadata exposure varies by transport.
 
 ## Primary workflows
 
 ### Targeted GitHub invitation
 
-1. Alice creates a temporary session and selects a GitHub account as the
-   expected recipient.
-2. Alice publishes a signed, expiring invitation in an issue, pull request,
-   discussion, profile, or another channel.
-3. Bob opens the invitation and proves control of the expected GitHub account.
-4. The proof is bound to this invitation and Bob's complete ADR 0009 tuple:
-   canonical KeyPackage reference, session-scoped credential identity, leaf
-   signature key, MLS version and ciphersuite, and join-request identifier.
-5. Alice reviews the verified account and device fingerprint.
-6. Alice approves the join request.
-7. Bob is added to the MLS group and receives an encrypted Welcome.
-
-The interface should say that the device proved control of a GitHub account at
-a specific time. It must not say that the account owner is inherently trusted
-or that an account cannot be compromised.
+1. Alice targets a GitHub account and posts a signed expiring invitation
+   in an issue, pull request, discussion, profile or other channel.
+2. Bob proves account control for this invitation. Bind the
+   [full ADR 0009 tuple](adr/0009-bind-admission-to-the-mls-key-package.md)
+   including the canonical KeyPackage reference, session credential, leaf
+   signature key, MLS version and suite, and join-request ID.
+3. Alice reviews the account, proof time and device fingerprint. Accounts can
+   be compromised. After approval, add Bob to MLS and send encrypted Welcome.
 
 ### Anonymous capability invitation
 
-1. Alice creates a high-entropy, expiring secret capability.
-2. Alice shares it through a channel appropriate to her threat model.
-3. Bob opens it without contacting GitHub or another identity provider.
-4. Bob creates a fresh session-scoped key and submits a capability proof.
-5. Alice optionally performs an out-of-band fingerprint comparison and
-   approves Bob.
-6. Bob joins the same MLS-based session protocol used by identified sessions.
-
-"Anonymous" means no external persona is attached. It does not mean the
-protocol operates without cryptographic member keys.
+Alice shares an expiring high-entropy secret confidentially. Bob proves
+possession with a fresh session key without contacting an identity provider.
+Alice can compare fingerprints out of band before approving. Both use the
+same MLS protocol. Anonymous here means no external persona. Members still
+need cryptographic keys.
 
 ### Credential-based invitation
 
-A session can request a verifiable presentation such as "active member of the
-incident-response team" or "credential issued by example.org." The admission
-policy decides which issuers and claims are accepted. This provides portable
-admission evidence but does not make arbitrary self-issued claims trustworthy.
+Request a verifiable presentation such as incident-response team membership
+or a credential from example.org. Policy determines trusted issuers and
+claims. Self-assertion alone conveys no trust.
 
 ### GitHub identity over a mixnet
 
-GitHub admission and mixnet delivery may be combined. In that profile, the
-participants intentionally reveal the GitHub identity to each other while the
-mixnet reduces exposure of IP addresses and traffic relationships. This is a
-private identified conversation, not an anonymous one.
+Peers disclose GitHub identities to each other. A mixnet aims to limit IP
+and traffic correlation while participants remain identified.
 
 ## User-visible profiles
 
@@ -145,76 +119,37 @@ copies and cryptographic access, not impossible control over recipient devices.
 
 ## Delivery milestones
 
-These labels are deliberately distinct. Passing a laboratory milestone does
-not create a user-ready product, and a UX prototype does not prove protocol
-security.
-
 ### Phase 1 protocol laboratory
 
-Included:
-
-- Headless two-client test flow
-- Secret-capability admission with explicit simulated approval
-- Two-person MLS session over deterministic memory transport
-- Invitation, admission, membership, replay, removal, and expiration tests
-- No external identity, network service, desktop shell, or deployment claim
+The [completed headless flow](evidence/phase1-closeout.md) uses two MLS
+clients, deterministic memory delivery, secret capability and simulated
+approval. It tests invitations, admission, membership, replay, removal and
+expiry without external identity, network service or desktop dependencies.
 
 ### Early UX-validation prototype
 
-Before committing to the desktop framework or completing network services,
-validate a non-production interactive prototype with representative users. It
-must test whether people can correctly understand:
-
-- what GitHub, credential, capability, and manual evidence proves;
-- why a valid proof still requires an approval decision;
-- device fingerprints and key-change warnings;
-- Fast versus Private transport availability and metadata caveats; and
-- the difference between rejecting a request, retrying delivery, and closing a session.
-
-This prototype uses fixtures or the headless core and carries no security or
-deployment claim. Its results inform, but cannot bypass, core policy.
+Keep the terminal simple. Use fixtures or the headless core with representative
+users before choosing a desktop framework or completing network services.
+Check that people understand GitHub, credential, capability and manual
+evidence, why approval still matters, fingerprints and key changes, Fast
+versus Private availability and metadata, and when to reject, retry or close.
+Usability evidence cannot authorize a join or prove deployment security.
 
 ### First user-testable product slice
 
-Included:
+- Deliver one desktop workflow on macOS, Windows and Linux. ADR 0018 gates
+  shell, storage, vault, deep links, updates and packaging together. Evaluate
+  Tauri around Rust and select shell and UI in a dedicated ADR. Angular
+  remains optional.
+- Store device material locally and use session-scoped keys. Require explicit
+  approval for targeted GitHub and provider-free capability admission.
+- Support two-person MLS text, Fast direct/relay transport, encrypted offline
+  rendezvous, configurable expiry and Docker Compose self-hosting.
 
-- Desktop application around the proven headless client
-- One common desktop baseline on macOS, Windows, and Linux from the first
-  retained local-app increment
-- Local device storage and session-scoped member keys
-- Targeted GitHub admission
-- Secret-capability admission with no external provider calls
-- Explicit inviter approval
-- Two-person MLS session
-- Text messages
-- Fast direct/relay transport
-- Encrypted offline rendezvous mailbox
-- Configurable expiration
-- Docker Compose self-hosting
-
-The desktop shell and UI framework remain research until a dedicated ADR
-selects them. Tauri with a Rust security core is the leading boundary, but
-Angular is neither selected nor required by this product definition. ADR 0018
-requires the selected shell, storage, vault, deep-link, update, and packaging
-boundaries to be designed and gated across macOS, Windows, and Linux together.
-
-Designed but initially experimental:
-
-- Mixnet delivery
-- Verifiable credential admission
-- Groups larger than two
-
-Deferred:
-
-- Voice and video
-- Public group discovery
-- Permanent usernames or social graph
-- Contact syncing
-- Attachments
-- Multi-device synchronization
-- Cross-realm federation
-- Anonymous public chatrooms
-- Claims of guaranteed recipient-side deletion
+Mixnets, verifiable credentials and larger groups remain experimental design
+work. Defer voice/video, public discovery, permanent names or social graph,
+contact sync, attachments, multi-device sync, cross-realm federation and
+anonymous public rooms. Never guarantee recipient-side deletion.
 
 ### Initial security-focused release
 

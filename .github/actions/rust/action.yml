@@ -1,0 +1,49 @@
+name: Rust checks
+description: Check the pinned toolchain, lint and test the workspace.
+runs:
+  using: composite
+  steps:
+    - name: Verify repository-pinned Rust toolchain
+      shell: bash
+      run: |
+        rustc --version --verbose
+        node -e 'const { execFileSync } = require("node:child_process"); const version = execFileSync("rustc", ["--version"], { encoding: "utf8" }).trim().split(/\s+/)[1]; if (version !== "1.97.1") throw new Error("expected Rust 1.97.1, received " + version);'
+
+    - name: Install repository-pinned Node.js for setup verification
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .node-version
+
+    - name: Verify AI Central source and link boundaries on every platform
+      shell: bash
+      run: node --test scripts/setup-codex-links.test.mjs
+
+    - name: Restore Rust dependency build cache
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        cache-bin: false
+        cache-workspace-crates: false
+
+    - name: Fetch the locked dependency graph
+      shell: bash
+      run: cargo fetch --locked
+
+    - name: Check formatting
+      if: runner.os == 'Linux'
+      shell: bash
+      run: cargo fmt --all --check
+
+    - name: Lint every target and feature
+      shell: bash
+      run: cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings --no-deps
+
+    - name: Test every feature
+      shell: bash
+      run: cargo test --workspace --all-features --locked --offline
+
+    - name: Build warning-free documentation
+      if: runner.os == 'Linux'
+      env:
+        RUSTDOCFLAGS: -D warnings
+      shell: bash
+      run: cargo doc --workspace --all-features --no-deps --locked --offline

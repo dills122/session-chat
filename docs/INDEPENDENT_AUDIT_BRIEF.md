@@ -1,20 +1,9 @@
 # Session Chat 2.0 independent-audit brief
 
-Status: architecture and protocol-laboratory review package
-
-This brief is the entry point for an independent review of Session Chat 2.0.
-It deliberately separates code-backed evidence from accepted design contracts,
-research proposals, and deferred work. It is suitable for an architecture and
-protocol review now. It is not a request to certify a production application,
-because no independently restartable production client, production durable
-store, network service, or deployable realm exists. The publish-disabled
-conformance runner demonstrates only a bounded, graceful process close/reopen
-laboratory flow.
-
-An auditor should record the exact Git commit, parent or comparison base,
-`Cargo.lock` digest, enabled Cargo features, and tool versions used for the
-review. Git history is the authoritative snapshot; this living document does
-not embed a revision that would become stale on its next edit.
+Review the architecture and protocol laboratory. No production client,
+vault, network service or deployable realm is ready for certification.
+Record the exact Git revision, comparison base, `Cargo.lock` digest, Cargo
+features and tool versions. Git identifies the reviewed snapshot.
 
 ## Claim states
 
@@ -24,6 +13,7 @@ Every claim in this package has one of these states:
 | --- | --- |
 | **Implemented and tested** | Present in retained code with deterministic evidence. |
 | **Accepted contract, unimplemented** | Required by an accepted ADR or normative design contract, but absent from runtime code. |
+| **Implemented experiment** | Runnable within explicit limits. Track operator observations separately from deterministic tests. |
 | **Proposed experiment** | Research-backed recommendation that still needs a spike and decision record. |
 | **Deferred** | Deliberately outside the current phase. |
 | **Out of scope** | Not promised, including resistance to a compromised unlocked endpoint or a participant copying plaintext. |
@@ -31,7 +21,7 @@ Every claim in this package has one of these states:
 Document-level headings such as “proposed architecture” do not override these
 per-claim states. “Opaque” means content-agnostic framing, not encryption.
 Method names such as `reserve_after_admission` and `consume_after_membership`
-state caller preconditions; the current crate does not verify admission or
+state caller preconditions; `session-core` does not verify admission or
 perform MLS membership changes.
 
 <!-- current-claim:hpke_join=implemented_laboratory -->
@@ -40,119 +30,30 @@ perform MLS membership changes.
 
 ## Current system in one page
 
-The checked-in runtime consists of:
+The [architecture](ARCHITECTURE_V2.md#current-phase-1-evidence) maps crate
+ownership. Review each path separately.
 
-- `session-protocol`: bounded canonical opaque-envelope framing, signed
-  secret-capability invitation v1/v2 descriptors, protected outer/inner join
-  request framing, exact outer AAD, and a deposit-only local endpoint value;
-- `session-core`: an inviter-owned, in-memory invitation v1/v2 registry with
-  issue/expiry, reservation, release, and consumption transitions; local v2
-  issuance accepts only the provider-generated complete invitation wrapper;
-- `session-crypto-hpke`: a provider-neutral one-shot RFC 9180 PSK join adapter
-  with a pinned AWS-LC implementation, typed contexts, and coarse errors;
-- `session-admission`: a provider-neutral, display-only approval context and
-  decision contract with no proof, bearer, reservation, or membership authority;
-- `admission-capability`: an in-memory capability verifier and simulated
-  approval coordinator that retains exact HPKE-opened invitation provenance,
-  owns the exact provider KeyPackage, reserves request-ID/nonce and local v2
-  state, implements the shared observation seam, and permits only its original
-  approved one-shot value to enter MLS;
-- `session-crypto-mls`: an isolated two-party MLS 1.0 adapter with bounded
-  KeyPackage/Welcome/message inputs, exact KeyPackage ownership, Add/Welcome,
-  application messages, path updates, removal, explicit prepare/apply stages,
-  configurable group/KeyPackage stores, and a load-only durable identity
-  boundary. Its secret-bearing identity value is opaque and non-cloneable/
-  non-debuggable, and durable clients are bound to one exact group;
-- `session-transport`: a bounded, single-process local one-Welcome mailbox with
-  provider-generated, separate deposit, receive, and acknowledgement authority,
-  exact-retry idempotency, expiry, coarse errors, a narrow provider-neutral
-  right-specific opaque-envelope trait, and an additive generalized static
-  dispatch boundary with bounded requests, explicit deadline/wall-clock/
-  cancellation observations, and positional right wrappers;
-- `transport-memory`: a bounded deterministic test adapter for explicit drop,
-  duplicate, hold/release reordering, retry, and acknowledgement behavior that
-  also adopts the generalized cursorless boundary with exact canonical bytes,
-  final-observation expiry checks, fixed live-state ceilings, and exact-set
-  idempotent acknowledgement; its additive test-only controls model bounded
-  outage, corrupt polling, exact-byte stale replay, and acknowledgement-result
-  loss with a secret-free snapshot;
-- `transport-conformance`: a publish-disabled offline test-support crate whose
-  current increments strictly parse and canonically re-encode bounded,
-  alias-only adverse trace v1 fixtures and run one normalized trace twice
-  against fresh memory adapters with exact-byte and quiescence checks; its
-  reusable adapter verdict suite is not complete;
-- `transport-iroh`: an experimental authenticated connected FastV1
-  `EnvelopeDelivery` adapter with bounded frames and retained two-endpoint
-  evidence; it is not offline delivery, a durable mailbox, an anonymity
-  mechanism, or production-ready transport;
-- `session-storage`: a deterministic in-memory sealed-session lifecycle and
-  bounded canonical opaque-inbox conformance model with generation-bound local
-  import plus bounded external unlock preparation, one-shot credentials, and
-  stale-result rejection, but no encrypted or durable persistence;
-- `key-protector-passphrase`: an exact-session non-production wrapped-key
-  protector using the fixed ADR 0019 construction through the ADR 0020 unlock
-  boundary, but no SQLCipher or desktop credential path;
-- `storage-sqlcipher`: an encrypted file-backed laboratory adapter exercising
-  the real inviter and joiner MLS storage calls, one group-bound client identity,
-  atomic inviter reservation/MLS/Welcome-outbox persistence, and restartable
-  outbox leasing on the required Linux, macOS, and Windows CI runners;
-- `storage-sqlcipher-fault-vfs`: a publish-disabled, non-default named SQLite
-  delegator used only by checked L2 builds to retain bounded path-free operation
-  evidence, inject actual FULL/extended-IOERR codes, and block at selected
-  rollback-journal/main-database commit-window operations;
-- `sessionctl`: a headless two-client composition covering protected capability
-  join, simulated approval, an atomic SQLCipher inviter commit, ambiguous-result
-  recovery, real close/reopen with exact Alice identity/group reload, resumed
-  local Welcome delivery, bidirectional MLS messages, path update, removal, and
-  post-removal rejection; ADR 0021 additionally runs Alice, Bob, and an
-  untrusted forwarder as independent processes over bounded local IPC, exits
-  Alice after commit, reloads her exact state in a fresh process, and emits a
-  redacted manifest. Its checked L2 support also derives and exhausts the
-  named-VFS return-code matrix and kills a separate child at each observed
-  supported commit-window pause before fresh-process verification. Raw L2-5
-  records remain non-public; the retained L2-8 gate lets complete recovery
-  matrices emit explicitly unsigned candidate v4 bundles with in-process Git
-  status, build-bound compiler identity/digest, execution-time binary/artifact
-  binding, and bounded case-surface secret/canary scans. Candidate v4 marks
-  capture completeness unproved and redaction unverified under ADR 0030.
-  ADR 0028 requires external attestation verification for hosted provenance,
-  with portable passage remaining per-revision
-  three-OS CI evidence; and
-- a disposable Node.js sealed-post-office simulator used only to test boundary
-  semantics such as schema rejection, right-specific authorization ordering,
-  rotation, and capacity limits.
-
-There is no human approval UX, portable/public all-checkpoint abrupt-kill or
-power-loss recovery, independently restartable durable product, offline or
-production transport, production client vault, desktop shell, or hosted realm.
-The connected Iroh FastV1 adapter remains an experimental online transport
-slice, not an offline mailbox or production network profile. The
-HPKE adapter proves PSK possession only for its exact typed context; the
-capability adapter performs automated verification, explicit simulated
-approval, exact v2/replay reservation, and MLS coordination. The isolated MLS
-adapter uses exact `mls-rs` 0.56.0 and AWS-LC 0.25.0 dependencies. The headless
-path uses its storage and group-bound identity-reload boundaries through
-SQLCipher. The L1 process runner crosses graceful Alice exit and reloads the
-durable approval and replay records with Alice's MLS state, but hands its
-disposable raw database key through an Alice-only inherited pipe rather than a
-platform vault. The superseded OpenMLS selection remains
-blocked by repository dependency policy. The Node simulator's custom
-composition of platform crypto and placeholder address control is explicitly
-non-production.
-
-ADR 0014 and `docs/specs/PROTECTED_CAPABILITY_JOIN_V1.md` accept an exact local
-HPKE capability-join and one-Welcome response contract. The canonical values
-and isolated HPKE proof operation are runtime inventory, as is bounded
-single-process replay-aware capability verification and approval-gated
-invitation/MLS sequencing. The right-specific local mailbox is also runtime
-inventory, and the committed approved-join result carries only its authenticated
-deposit endpoint beside the exact MLS outputs. A retained test deposits the
-encrypted Welcome. Durable approval and replay reload are implemented within
-the SQLCipher laboratory. Human approval UX, platform key custody, stale
-snapshot rollback resistance, secure deletion, and production readiness remain
-unimplemented. The checked L2 laboratory locally covers its named SQLite-visible
-fault cases, engine commit-window kills, and every baseline-observed inviter
-and joiner application checkpoint, while portable/public evidence remains open.
+- **Headless.** `sessionctl` simulates approval, commits authorization,
+  MLS and Welcome state through SQLCipher, reconciles an ambiguous result,
+  reloads Alice's group and identity, delivers Welcome and exercises
+  two-way messages, path update, removal and post-removal rejection.
+  `sessionctl-l1` repeats this across graceful Alice exit with Bob and
+  an untrusted forwarder. ADR 0021 bounds seven canonical IPC frames,
+  keeps bearer data outside forwarding, passes a disposable database key
+  via Alice-only inherited pipe, reaps children and emits a redacted
+  manifest. Same-account processes lack OS isolation. Checked L2 runs
+  separately test application kills.
+- **Online experiments.** [Scripted MLS](evidence/sessionctl-net-2026-12-12.md)
+  automatically approves a valid capability. [Terminal chat](evidence/sessionctl-chat-rc3.md)
+  requires human approval after code comparison. Both use a live Iroh link.
+  The [Fast adapter](evidence/transport-iroh-fast.md) tests connected delivery
+  with volatile state. None establishes offline delivery, anonymity, durable
+  network recovery or production readiness. Check each revision separately.
+- **Disposable simulator.** The Node post office tests authorization
+  order, rotation, capacity and closed objects. Directory and attestor
+  entry points reject unknown, cyclic, accessor-backed, symbol-keyed, deep
+  or oversized input before cloning or authorization. Its crypto composition
+  and placeholder address control are experimental.
 
 ```mermaid
 flowchart LR
@@ -178,53 +79,67 @@ flowchart LR
   E --> T
   E --> D
   E --> V["Implemented: sealed lifecycle and bounded opaque inbox model"]
-  L -. future .-> S["Abrupt-kill recovery and platform-protected vault"]
+  L --> K["Checked L2 application kills"]
+  K -. future .-> S["Power loss, rollback resistance and platform vault"]
+  O --> F["Experimental terminal approval on live Fast link"]
+  F --> M
+  F --> Q
   T -. proposed .-> H["Portable self-hosted realm"]
 ```
 
 ## Claims and evidence ledger
 
-| Property | State | Evidence or condition |
-| --- | --- | --- |
-| Opaque envelope has a versioned canonical encoding and an input-size bound | Implemented and tested | `session-protocol` fixtures and malformed/oversized negative tests |
-| Opaque envelope bytes are encrypted | Accepted contract, unimplemented | Current fixture can contain literal plaintext bytes; future HPKE/MLS producers must establish confidentiality. The FastV1 operator disclosure now states unverified producer content and reserves the end-to-end-encrypted claim for a typed producer contract |
-| Secret-capability invitation is canonical, strictly Ed25519-verified, time-bounded, and signed over all accepted fields | Implemented and tested | ADRs 0005/0007, signed-invitation fixtures and negative tests |
-| Invitation v2 and protected outer/inner/AAD/deposit-endpoint layouts are canonical and bounded | Implemented and tested | ADR 0014 protocol fixtures, closed-code-point tests, malformed/non-preferred/trailing rejection, and exact size-boundary tests |
-| Invitation v1/v2 reservation is tied to the schema and exact record instance, including expiry/reissue with reused invitation and request IDs | Implemented and tested | Shared bounded registry, provider-only local v2 issuance, `InvitationReservation.record_signature`, and stale release/consume regression tests |
-| One inviter reservation/consumption shadow is atomically composed with MLS and Welcome-outbox persistence | Implemented and tested in the SQLCipher-backed headless paths | `sessionctl` and `storage-sqlcipher` cover durable opening issuance, pre-membership restart abandonment, replay retention, rollback, ambiguous commit recovery, exact reload, and delivery resumption; rollback resistance remains unimplemented |
-| Isolated MLS validation owns the exact KeyPackage, credential identity, leaf key, and reference through Add/Welcome | Implemented and tested | Private non-`Clone` adapter value and retained lifecycle tests; this is not admission |
-| Automated capability verification owns the exact validated MLS value after HPKE proof | Implemented and tested | Private non-cloneable proof/provider object retains exact invitation signature; exact tuple and verifier-owned reservation checks reject substitution and foreign authority |
-| Pending approval has a provider-neutral observation and decision seam | Implemented and tested | ADR 0022 and `session-admission` expose only redacted, non-authorizing context; the capability provider retains exact proof, KeyPackage, and reservations |
-| Explicit approval gates exact v2 invitation, replay, and MLS Add sequencing | Implemented and tested in memory | One-shot simulated `Approve`/`Reject`; direct verified-to-MLS API removed; rejection, expiry, failed prepare, and abandonment release both reservations; success consumes invitation after Add |
-| Approval, invitation state, replay state, MLS Add, and Welcome outbox are independently recoverable as one durable product transaction | Implemented and tested as a bounded laboratory transaction | SQLCipher reloads bounded non-authorizing approval/replay shadows and reconciles exact membership transaction outcomes without repeating Add. Both headless capability paths transfer the exact live provider-applied Add through that owner; rollback resistance and production key custody remain absent |
-| Capability possession is HPKE-protected and bound to the exact local join context | Implemented and tested | Typed one-shot AWS-LC adapter, official RFC PSK vector, independent-provider opening, wrong-key/context and tampering rejection |
-| Request ID and nonce are replay-reserved within one invitation generation | Implemented and tested | Bounded in-memory reservations protect the live provider path, while the composed SQLCipher owner persists exact request ID, nonce, and fingerprint replay state through generation expiry and fresh-process recovery. This does not establish rollback resistance |
-| Two-party MLS Add/Welcome, application messages, path updates, removal, replay/reordering, and delayed-Commit handling work | Implemented and tested | `session-crypto-mls` lifecycle and hostile-member tests with the exact pinned provider graph; the SQLCipher slice additionally reloads one exact group/member after close/reopen |
-| Durable MLS identity storage is secret-safe and bound to one exact group | Implemented and tested | The 141-byte v1 record crosses the public trait only in an opaque non-`Clone`, non-`Debug`/non-`Display` type; SQL-loaded record bytes enter zeroizing ownership before validation; schema v4 stores an exact group binding, and create/load/join reject cross-group use while the frozen RFC 8032 fixture and a semantically valid schema-v3 identity/group reload preserve compatibility |
-| Product-level forward secrecy, post-compromise security, durable removal isolation, and interoperability | Accepted contract, unimplemented | Requires cross-implementation fixtures, durable state, deletion/rollback evidence, and independent boundary review |
-| Approved in-memory join returns the exact deposit endpoint beside the encrypted MLS Welcome | Implemented and tested | The endpoint moves from the HPKE-authenticated request through approval and MLS apply; expiry is checked before reservation and MLS mutation, while local delivery and non-rollback after delivery failure are retained integration evidence |
-| Inviter reservation, MLS state, and Welcome outbox creation are atomic and delivery resumes after close/reopen | Implemented and tested in-process and across graceful Alice process exit | The real capability path uses durable authorization, recovers an ambiguous commit, reloads the exact identity/group, leases the committed Welcome, and delivers it once. ADR 0021 repeats the positive reload in a fresh Alice process; Welcome-delivery crash recovery and power-loss recovery remain unimplemented |
-| Local deposit, receive, and acknowledge rights are non-interchangeable | Implemented and tested | `session-transport` uses separately typed provider-generated authorities, commitment checks, hostile authority tests, and an approved-join integration test |
-| Generalized dispatch keeps already-issued right wrappers out of other operation positions | Implemented and tested as a positional contract | `EnvelopeDelivery` compile-fail tests include aliased inner associated types, delivery IDs, and cursors. Wrappers alone do not prevent cross-right derivation; every provider must validate exact scope and document duplication policy per right. Deposit endpoints may support controlled transfer, while receive and acknowledgement authority should be non-cloneable by default. The memory provider supplies three private non-`Clone` types with domain-separated commitments. |
-| Generalized operations separate monotonic deadlines, fallible wall time, and cooperative cancellation | Implemented and tested as a local dispatch contract | Pre-entry rejection, post-provider checkpoints, and clock-failure tests are joined by a standard-library blocking supervisor that accepts legal delayed wakeups, wakes on external cancellation/deadline, and drops pending work. It is a cross-platform headless/worker-thread baseline, not provider preemption or a future UI-runtime selection. |
-| Ambiguous committed deposits can be reconciled without a second logical delivery | Implemented and tested in memory and SQLCipher | The sole-owner ledger persists attempts and leases. Both the deterministic model and file-backed adapter retry the exact canonical envelope/endpoint after ambiguous acceptance and preserve one membership commit across reopen. |
-| Deterministic memory delivery models loss, duplication, reordering, replay, retry, expiry, and bounded capacity | Implemented and tested | `transport-memory` fault-plan and hostile-authority tests over `OpaqueEnvelope`; generalized tests preserve exact canonical bytes, reject changed-byte retries and every cursor, enforce count/byte/live-state ceilings, normalize unknown/repeated exact-set acknowledgement, and revalidate expiry at the final checkpoint. This is neither encryption nor a network/privacy claim. |
-| Test-only memory controls model outage, corrupt polling, stale replay, and lost acknowledgement results | Implemented and tested in memory | One-shot/persistent controls are bounded, unavailable deposit preserves the next fault, corrupt poll does not dequeue, stale replay requires the exact retained digest without restoring acknowledged state, and acknowledgement loss distinguishes before- from after-commit through secret-free counts. No remote or coordinator claim follows. |
-| Adverse trace v1 is canonical, versioned, bounded, and secret-free | Reusable runner and verdict slice implemented and tested | `transport-conformance` rejects unknown/noncanonical/oversized input, duplicate/forward aliases, excessive lines/steps/checkpoints, unreachable pending expectations, and seeded diagnostics. Executable fixtures drive the retained adverse vocabulary twice through fresh LocalV1 memory adapters; output is alias-only, exact bindings and canonical bytes are enforced, delayed wake/drop and quiescence are bounded, and deliberately defective bridges prove failure detection. Network, durability, and provider-wide conformance remain unimplemented. |
-| One headless two-client flow composes protected join through removal | Implemented and tested in-process and across graceful process exit | `sessionctl` explicitly approves the exact capability request, atomically commits inviter/MLS/outbox state, closes/reopens, reloads the group-bound Alice identity and group, resumes Welcome delivery, then exchanges traffic, updates, removes Bob, and observes post-removal rejection. ADR 0021 separates Alice, Bob, and an untrusted forwarder, bounds and canonically validates seven IPC frames, reaps every child, and emits a redacted manifest; bounded join-writer kill evidence is listed below, but there is no general crash, power-loss, platform-vault, network, hosting, or UX claim |
-| Reusable or network mailbox rotation is a separate non-interchangeable right | Accepted contract, unimplemented | ADR 0010; the one-use local profile deliberately has no rotation operation, and Node simulator evidence does not establish production transport |
-| The Node simulator rejects unknown, cyclic, accessor-backed, symbol-keyed, deep, or oversized provider input before cloning or authorization | Implemented and tested | Retained non-production adversarial tests at directory and attestor entry points |
-| A sealed-session lifecycle and locked-mode capability matrix reject stale completion and gate privileged model operations | Implemented and tested in memory | ADRs 0016/0020 and `session-storage`; exact vault-instance/session/generation result binding, pre-provider cancellation checks, one-shot credentials, and bounded work are retained without a durable or production-scheduler claim |
-| Sealed mode accepts only bounded canonical opaque receipt, and local import requires the exact open and insertion generations | Implemented and tested in memory | `session-storage` malformed, expiry, quota, all-state append, and vault/inbox ABA tests; local removal is not remote acknowledgement |
-| Inviter MLS/join/Welcome state and joiner MLS/KeyPackage deletion are each one owner-local encrypted file transaction | Implemented and tested on three CI OS families | ADR 0017 and `storage-sqlcipher` use the real MLS storage path with rollback, ambiguous-result, exact-retry, wrong-key, and close/reopen evidence; hosted runners do not establish production packaging or broader platform support |
-| SQLite-visible FULL/extended-IOERR failures and named commit-window process kills reopen to one exact complete inviter/joiner state | Implemented and locally tested; unsigned promotion retired; external attestation required, portable passage is per-revision CI evidence | `sessionctl` derives every target ordinal from a fresh named-VFS baseline, rejects incomplete return-code/pause coverage, disables faults or confirms child termination before a fresh verifier, and accepts only I0/I1 or J0/J1 with exact retry. Raw L2-5 records prohibit publication; complete recovery matrices emit unsigned candidate v4 bundles with in-process Git status, build-bound compiler identity/digest, execution-time binary/artifact binding, and bounded case-surface secret scans. ADR 0030 marks capture completeness unproved and redaction unverified. ADR 0028 requires external attestation verification; environment and tool diagnostics alone never authenticate a hosted run. Power loss, filesystem behavior, rollback resistance, and production durability remain unimplemented or unclaimed. |
-| Every baseline-observed inviter/joiner application checkpoint reopens to exact I0/I1 or J0/J1 state | Implemented and locally tested; unsigned promotion retired; external attestation required, portable passage is per-revision CI evidence | `sessionctl` discovers each clean transaction trace, kills the direct writer while the target checkpoint remains unacknowledged, rejects missing/duplicate sweep coverage, freshly verifies exact SQL/MLS state, and requires mutation-free exact retry. L2-8 applies the same recovery/provenance gate and emits only v4 candidates with unproved capture completeness and unverified redaction. Retained-KeyPackage and conflicting-retry defects fail closed. Power loss, filesystem behavior, rollback resistance, and production durability remain unimplemented or unclaimed. |
-| Key protector claims are factually capability-gated | Implemented and tested as a contract | `session-storage` rejects a protector weaker than `TestOnly`, `DeviceBound`, or `FreshUserPresence`; no native adapter exists |
-| The portable wrapped-key protector can drive the deterministic lifecycle without retaining a passphrase | Implemented and tested as non-production conformance | `key-protector-passphrase` owns only the wrapped record, consumes one exact-session credential, reports `ApplicationWrapped`/`MayBackup`, and remains disconnected from SQLCipher |
-| Local-app foundations require one common macOS, Windows, and Linux baseline | Accepted contract; CI gate implemented | ADR 0018 and the required Rust matrix; no desktop shell or portable production key protector exists yet |
-| Client secrets are protected by a production platform vault when not active | Accepted contract, unimplemented | SQLCipher accepts an external raw key, but no native protector supplies it and no rollback anchor exists |
-| A realm can be replaced without giving its operator content or membership authority | Proposed experiment | Compose and signed-realm-descriptor proposal; no service exists |
-| GitHub and credential admission, recovery, multi-device, mixnets, and federation | Deferred | Later roadmap phases |
+### Implemented and tested in the laboratory
+
+Use the [Phase 1 matrix](evidence/phase1-closeout.md) to locate exact tests.
+A passing row covers only its stated boundary.
+
+| Boundary | Evidence and limits |
+| --- | --- |
+| Wire | `session-protocol` bounds opaque envelopes and preserves canonical signed v1/v2 invitations, protected outer/inner bytes, exact AAD and deposit endpoint. ADRs 0005/0007/0014 cover strict Ed25519, all accepted fields, expiry, closed codes, malformed, non-preferred, trailing and size fixtures. An arbitrary envelope may hold plaintext. Fast discloses unverified producer content. Require typed HPKE/MLS producers for encryption claims. |
+| Issuance | Provider-only local v2 generation. `InvitationReservation.record_signature` and schema bind the exact instance. Stale release/consume fails across expiry and reused invitation/request IDs. |
+| Proof | One-shot typed AWS-LC HPKE PSK, RFC 9180 vector, independent opening, wrong-key/context and tamper rejection. The verifier retains the exact signature and independently validated, non-cloneable provider KeyPackage. Tuple and reservation checks reject substitution and foreign authority. |
+| Approval | ADR 0022 exposes redacted observations only. Provider owns proof, KeyPackage and reservations. No verified-to-MLS shortcut. In memory, rejection, expiry, failed preparation and abandonment release both reservations. Approved Add consumes the invitation. Check authenticated endpoint expiry before reservation and MLS mutation. Delivery failure cannot undo membership. |
+| MLS | Pinned lifecycle and hostile-member tests cover exact reference, credential and leaf through Add/Welcome, replay, reordering and delayed Commit. Schema v3 adds insert-only 141-byte v1 identity, v4 binds one group. Move SQL-loaded bytes into zeroizing buffers before validation. No Clone, Debug or Display. Reject cross-group create/load/join. Preserve RFC 8032 fixture and valid v3 pair reload. |
+| SQLCipher | ADRs 0017/0023 exercise real owner-local MLS calls, wrong keys, rollback, exact retry and reopen. Persist opening context before publication. Retain non-authorizing approval/replay shadows with request ID, nonce and fingerprint through generation expiry. Abandon interrupted pre-membership work. Reconcile exact outcomes without repeating Add. Joiner commits state with one-time KeyPackage deletion. |
+| Welcome | Authenticated deposit endpoint accompanies encrypted Welcome. Model and SQLCipher persist one owner ledger with attempts and leases. Retry ambiguous acceptance with the same canonical envelope and endpoint across reopen, preserving one logical delivery and membership commit. |
+| Dispatch | `EnvelopeDelivery` compile-fail cases cover aliased associated types, IDs and cursors. Positional wrappers cannot prevent cross-right derivation. Require provider scope checks and explicit duplication policy. Control deposit transfer and default to non-cloneable read/ack rights. Local memory uses three private non-cloneable types and domain-separated commitments. Rotation has a separate model and no LocalV1 operation. |
+| Time | Check monotonic deadline, fallible wall time and cancellation before entry and after provider work. Blocking worker supervisor tolerates delayed wakes, wakes on cancellation/deadline and drops pending work. No provider preemption or UI runtime choice. |
+| Memory | Test loss, duplication, hold/reorder, capacity, exact canonical retry, conflict and cursor rejection, final expiry, count/byte/live ceilings and idempotent exact-set acknowledgement including unknown IDs. Bounded one-shot/persistent outages preserve pending faults. Corrupt poll retains data. Stale replay checks digest without restoring acknowledged state. Secret-free counts distinguish lost ack results before/after commit. |
+| Conformance | Adverse trace v1 rejects unknown, noncanonical, oversized, duplicate/forward aliases, excessive lines/steps/checkpoints, unreachable expectations and seeded diagnostics. Two fresh LocalV1 runs compare exact bindings/bytes, bounded wake/drop and quiescence. Alias-only verdicts detect defective bridges. Provider-wide conformance remains open. |
+| Vault model | ADRs 0016/0020 bind result to instance/session/generation. Bound work, check cancellation before provider entry, discard late results. Enforce TestOnly, DeviceBound or FreshUserPresence policy. Test opaque append in all states, malformed input, expiry, quotas and vault/inbox ABA. Import requires matching open and insertion generations. Local removal cannot acknowledge remotely. |
+| Key wrapping | ADR 0019 exact-session protector consumes one credential and retains only the wrapped record. ApplicationWrapped, unknown device binding, no presence, MayBackup. No native adapter or SQLCipher handoff. |
+
+### Process recovery and evidence provenance
+
+The [L2 suites](plans/L2_PROCESS_FAULT_TESTING.md) derive every supported
+ordinal and checkpoint from fresh baselines. A publish-disabled, non-default
+named VFS records path-free operations, injects one-shot and persistent
+`SQLITE_FULL` and extended `SQLITE_IOERR_*`, and pauses at journal/main
+commit windows. Kill the blocked direct writer before acknowledgement.
+Cover inviter, joiner and the specific Welcome lease/result windows in ADR
+0025. Reject duplicate or missing sweeps and incomplete code/pause coverage.
+Disable faults or confirm termination before fresh verification. Require
+exact SQL/MLS I0/I1 or J0/J1 states and mutation-free exact retry. Reject
+retained KeyPackages and conflicting retries.
+
+Keep raw L2-5 cases private. Complete matrices can emit unsigned L2-8
+`l2-evidence-candidate-v4` bundles with in-process Git status, build-bound
+compiler identity/digest, execution-time binary/artifact binding and bounded
+case-surface secret/canary scans. Capture completeness remains unproved and
+redaction unverified (ADR 0030). Verify hosted attestations externally
+(ADR 0028). Diagnostics alone cannot authenticate a run. Require Linux,
+macOS and Windows CI per revision (ADR 0018). Filesystem durability,
+power loss, rollback resistance and production packaging remain open.
+
+### Unimplemented claims
+
+Product forward secrecy, post-compromise recovery, durable removal isolation
+and interoperability require independent review, cross-implementation
+fixtures and deletion/rollback evidence. Platform custody and a common desktop
+baseline remain accepted requirements. Realm replacement is proposed.
+GitHub, credentials, recovery, multi-device, mixnets and federation lie beyond
+the capability laboratory.
 
 ## Intended architecture and authority boundaries
 
@@ -286,7 +201,8 @@ Implemented dependencies are pinned in `Cargo.toml` and `Cargo.lock`:
 - `zeroize` 1.9.0 for best-effort clearing of owned secret buffers.
 
 The isolated MLS adapter pins `mls-rs` 0.56.0 and
-`mls-rs-crypto-awslc` 0.25.0 with a reduced feature set and the RFC 9420
+`mls-rs-crypto-awslc` 0.25.0 (manifest patched for `aws-lc-rs` 1.18.1
+under ADR 0036) with a reduced feature set and the RFC 9420
 mandatory-to-implement X25519/AES-128-GCM/SHA-256/Ed25519 ciphersuite. The
 [comparison](research/MLS_IMPLEMENTATION_COMPARISON.md) records the dated
 dependency screening and disposable ownership/storage-boundary experiment. Upstream
@@ -365,7 +281,7 @@ silently re-establish continuity. None of this is implemented today.
 1. **Now — architecture and protocol contracts:** assess layer separation,
    authority, invitation state, canonical formats, threat completeness, and
    feasibility of the accepted future invariants.
-2. **Now and after abrupt-kill recovery — MLS/storage review:** assess
+2. **Now and after broader fault coverage — MLS/storage review:** assess
    the current crypto provider boundary, exact KeyPackage ownership,
    Add/Commit/Welcome, update/removal, group-bound identity record, SQLCipher
    atomicity, close/reopen recovery, outbox behavior, and explicit non-claims;
@@ -392,41 +308,15 @@ High-value questions for the current review include:
 
 ## Near-term research and implementation sequence
 
-The canonical invitation-v2 and protected-request parser increment from ADR
-0014 now preserves invitation-v1 bytes, rejects malformed and unknown
-representations before provider or state work, and retains exact fixtures. The
-provider-neutral HPKE operation now has RFC 9180 and cross-provider evidence.
-The admission increment owns the exact validated KeyPackage value, retains the
-exact HPKE-opened invitation signature, binds it to local v2 state, consumes an
-explicit simulated approval decision, and permits only that one-shot value to
-enter Add preparation. It does not accept a replacement byte string or digest.
-The headless composition crosses a real SQLCipher transaction: it resolves
-rollback or ambiguous commit, reloads the exact group-bound client identity and
-group after close/reopen, and resumes Welcome delivery from the sole-owner
-outbox. ADR 0021 repeats the positive lifecycle across graceful Alice process
-exit, Bob, and an untrusted forwarder. The durable approval/replay records
-reload with the owner state, while the raw database key uses a disposable
-Alice-only inherited pipe rather than a platform vault.
-
-The next evidence-producing research or implementation tasks are:
-
-1. Promote the checked L2 application-checkpoint and SQLite-visible fault
-   observations through the three-OS provenance/canary gate, then extend
-   process-kill evidence to outbox delivery and migration/restore without
-   weakening the exact identity/group recovery contract.
-2. Extend the reloadable approval, replay, invitation, MLS, and Welcome-outbox
-   state with stale-snapshot rollback resistance and production key custody.
-3. Select a common platform key-custody baseline before connecting SQLCipher to
-   a desktop credential path.
-4. Retain parser fuzzing, state-machine properties, and explicit RNG/clock
-   contracts at every newly durable or network-facing boundary.
-
-Only after those gates should the laboratory be promoted into a networked or
-desktop-client vertical slice.
-
-GitHub/credential admission, OHTTP, Privacy Pass, desktop-framework selection,
-mixnets, user recovery, and federation should not interrupt completion of the
-capability-only durable-client foundation.
+Follow the [roadmap](ROADMAP_V2.md#current-target) for live checks.
+Repeat portable attestation and canary gates after changes. Extend checked
+Welcome recovery to migration/restore while preserving exact group identity.
+Resolve rollback and common platform key custody before connecting SQLCipher
+to desktop credentials. Require parser fuzzing, state-machine properties and
+explicit RNG/clock contracts at new durable and network boundaries.
+Keep identity fixtures separate from the durable capability work. Defer
+OHTTP, Privacy Pass, framework selection, mixnets, recovery and federation
+to their own gates.
 
 ## Reproduction and evidence index
 

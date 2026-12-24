@@ -1,33 +1,20 @@
 # Spec: inviter join transaction v1
 
-Status: implementation contract; restartable pre-membership authorization
-states specified under ADR 0023; durable invitation opening context and
-authorization-shadow transitions,
-fault-injectable membership model, SQLCipher durable Welcome owner, and real
-capability-admission/MLS composition implemented
+Implemented under ADRs 0008, 0012 and 0023 in the [Phase 1 laboratory](../evidence/phase1-closeout.md).
 
 ## Objective
 
-Define the single inviter-local commit required by ADR 0008 and ADR 0012. One
-successful commit makes the following facts visible together:
+One inviter-local commit atomically exposes the consumed invitation generation,
+exact request replay record, approval result, advanced MLS snapshot and
+pending encrypted Welcome with deposit-only destination under one idempotency
+key. Network delivery stays separate. Failed delivery or acknowledgement
+cannot release the invitation, erase replay or reverse the MLS epoch.
 
-- the exact invitation generation is consumed;
-- the exact join request is retained as replay state;
-- the approval result is retained;
-- the inviter's advanced MLS group snapshot is retained; and
-- the encrypted Welcome and its deposit-only destination are pending in an
-  outbox under one idempotency key.
-
-Network delivery is never part of this transaction. A delivery or
-acknowledgement failure cannot release the invitation, erase replay state, or
-roll back the MLS epoch.
-
-The first implementation is a deterministic, bounded, fault-injectable memory
-model. The `storage-sqlcipher` laboratory passes the durable Welcome-owner
-subset across close/reopen and schema migration. A retained real
-capability-admission/MLS integration holds a one-shot durability-pending result
-until recovery resolves the SQL outcome. These adapters do not establish
-rollback resistance, production readiness, or durable-client integration.
+The bounded memory model injects faults deterministically.
+`storage-sqlcipher` exercises durable Welcome ownership across migration and
+reopen. Real capability admission/MLS holds a one-shot durability-pending
+result through SQL recovery. Headless composition establishes neither
+production-client durability nor rollback resistance.
 
 ## Restartable pre-membership authorization
 
@@ -62,10 +49,14 @@ The authorization shadow owns this closed record:
 | Expirations | exact request and invitation expirations; request does not outlive invitation |
 | State | one closed state below, plus an exact nonzero transaction ID only where required |
 
-The Phase 1 owner policy is stored with the database and permits only 1 through
-8 live invitation generations and 1 through 8 retained unexpired authorization
-attempts. Reopen with different limits fails closed. Capacity exhaustion rejects
-new work without eviction or partial mutation.
+The owner policy bounds live invitations (I) and attempts (A), each from
+1 through 8. [Schema v6](../../crates/storage-sqlcipher/src/schema.rs)
+migrates v5 limits atomically. It records separate ceilings of I live
+generations, A live attempts across the store, A retained attempts per
+generation and I × A total rows (at most 64). Terminal replay shadows still
+count against their generation without consuming another invitation's live
+capacity. Reject changed limits on reopen. Refuse excess work without
+eviction or partial mutation. See the [capacity and recovery tests](../../crates/storage-sqlcipher/tests/durable_authorization.rs).
 
 The shadow explicitly excludes canonical KeyPackage bytes, parsed provider
 objects, HPKE-open plaintext, provider proof, bearer capability, invitation
@@ -158,7 +149,7 @@ focused suite, not independently replayable red-before-green commit evidence.
 ## Assumptions
 
 1. Capability verification, exact KeyPackage ownership, automated policy, and
-   explicit simulated approval complete before the membership transaction
+   explicit approval (simulated in headless tests) complete before the transaction
    begins. The durable authorization shadow is already bound to that live
    attempt, but does not replace its provider-owned value.
 2. The MLS provider has prepared and applied exactly one Add, and supplies the

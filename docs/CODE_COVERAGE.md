@@ -1,6 +1,7 @@
 # Rust code-coverage policy and baseline
 
-Status: required Phase 1 merge evidence
+Required merge evidence. Use the [RC5 CI run](https://github.com/dills122/session-chat/actions/runs/49217334588)
+for that revision. The table below records earlier measurements.
 
 Code coverage is a regression detector and test-navigation aid. It does not by
 itself prove a security invariant, protocol property, or production readiness.
@@ -87,7 +88,7 @@ The policy makes these distinctions explicit:
 The `l1_process` facade contains declarations, bounds, and re-exports but no
 executable function bodies. Its `tests.rs` module exists only under `cfg(test)`;
 integration-target instrumentation excludes it while the ordinary Rust CI job
-runs its unit tests. The five `l2_process` files and `storage-sqlcipher` fault
+runs its unit tests. The listed `l2_process` files and `storage-sqlcipher` fault
 module exist only under registered checked fault-testing cfgs; their checked-cfg
 commands remain separate retained evidence. The `session-native-fs` crate is
 Windows-only: its crate root contains only a gated module and re-exports on the
@@ -101,14 +102,14 @@ allowance to exist and fails if one becomes instrumented or stale.
 
 Both columns below use the same integration-target measurement method. The
 baseline was produced on 2026-08-26 from a clean archive of
-`origin/master` at `0bce3a38c62356feef2a806f4eb9e7fd2c55073e`; the current result includes
+`origin/master` at `0bce3a38c62356feef2a806f4eb9e7fd2c55073e`; the September result includes
 the durable authorization owner, exact client-identity/group reload, common
 transport lifecycle and receive ownership, the bounded Iroh Fast link, the
 complete hostile first-contact process matrix, the app-level durable owner
 smoke, the checked L2 storage controller, and the publish-disabled named fault
 VFS.
 
-| Production component | Clean master | Enforced result | Line gate |
+| Production component | Clean master | 2026-09-04 snapshot | Line gate |
 | --- | ---: | ---: | ---: |
 | `admission-capability` | 347/367 (94.55%) | 461/471 (97.88%) | 90% |
 | `key-protector-passphrase` | 177/181 (97.79%) | 177/181 (97.79%) | 90% |
@@ -139,12 +140,11 @@ hostile-process and app-owner composition tests keep the expanded graph above
 that new floor. The slight fractional margin avoids making display rounding
 part of the contract.
 
-The current column is the 2026-09-04 author-worktree snapshot produced by the
-canonical command above. Separate clean-worktree runs have produced small
+The September column uses the canonical command on the author’s working tree. Separate clean-worktree runs have produced small
 fractional differences in aggregate instrumented totals even with the pinned
 toolchain; exact observed numerators are therefore informational snapshots, not
 the gate contract. The checked component and workspace floors are authoritative,
-and this table is regenerated as one snapshot whenever retained behavior changes.
+and new comparisons should regenerate the entire snapshot.
 
 ## Vital initial scope
 
