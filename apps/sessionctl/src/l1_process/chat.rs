@@ -325,8 +325,8 @@ fn approve(
 async fn accept(
     endpoint: &IrohFastEndpoint,
     validate: &dyn Fn(&[u8]) -> bool,
+    deadline: Instant,
 ) -> Result<(IrohFastLink, Vec<u8>)> {
-    let deadline = Instant::now() + OPERATOR_HANDOFF_WAIT;
     let first = Duration::from_secs(2);
     for _ in 0..32 {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -381,18 +381,24 @@ fn host_session(
         ui,
         |ui, invitation, validate| with_host_invitation(root, invitation, |path| {
             (ui.show)(&format!(
-                "Host ID: {}\nInvitation: {}\nShare only the file over an authenticated confidential channel. Waiting up to 5 minutes for a guest. /quit to cancel.",
+                "Host ID: {}\nInvitation: {}\nShare only the file over an authenticated confidential channel. Waiting up to 5 minutes for a guest. Type /invite for the path and time left or /quit to cancel.",
                 endpoint.id().as_text(),
                 path.display()
             ));
             let (link, bytes) = rt.block_on(async {
                 // Keep the same handoff deadline and candidate budget across keystrokes.
-                let guest = timeout(OPERATOR_HANDOFF_WAIT, accept(&endpoint, validate));
+                let deadline = Instant::now() + OPERATOR_HANDOFF_WAIT;
+                let guest = tokio::time::timeout_at(deadline, accept(&endpoint, validate, deadline));
                 tokio::pin!(guest);
                 loop {
                     tokio::select! {
+                        biased;
                         result = &mut guest => break result.at_stage("invitation timed out")?,
                         line = session_line(&mut ui.input) => match line {
+                            Some(line) if line.text.as_str() == "/invite" => {
+                                let seconds = deadline.saturating_duration_since(Instant::now()).as_secs();
+                                (ui.show)(&format!("Invitation: {}\n{seconds}s left to request access.", path.display()));
+                            }
                             Some(line) if line.text.as_str() != "/quit" =>
                                 (ui.show)("Still waiting for a guest. Input discarded. Type /quit to cancel."),
                             _ => return Err(stage("hosting cancelled")),
@@ -741,7 +747,7 @@ mod tests {
     #[test]
     fn menu_ignores_stale_commands_and_stops_on_cleanup_failure() {
         let (tx, input) = mpsc::channel(4);
-        let mut selections = ["?", "J", "H", "H", "H"].into_iter();
+        let mut selections = ["?", "J", "H", "H", "H", "H"].into_iter();
         let mut show = |line: &str| {
             if line.starts_with("[H]") {
                 type_line(&tx, selections.next().unwrap());
@@ -749,8 +755,13 @@ mod tests {
                 type_line(&tx, "/quit");
             }
         };
-        let mut failures =
-            ["join declined", "hosting cancelled", "process root removal"].into_iter();
+        let mut failures = [
+            "join declined",
+            "hosting cancelled",
+            "invitation timed out",
+            "process root removal",
+        ]
+        .into_iter();
         let result = app(
             &mut Terminal {
                 input,

@@ -73,6 +73,7 @@ impl<'a> Driver<'a> {
     fn invitation(&self) -> PathBuf {
         let info = self.expect("Host ID:");
         assert!(info.contains("Waiting up to 5 minutes for a guest."));
+        assert!(info.contains("/invite"));
         PathBuf::from(
             info.lines()
                 .nth(1)
@@ -183,7 +184,21 @@ fn oversized_pastes_stay_local_and_the_next_message_goes_through() {
 #[test]
 fn host_input_before_arrival_neither_approves_nor_becomes_chat() {
     after_import(
-        |alice, _| {
+        |alice, original| {
+            let mut remaining = 300;
+            for _ in 0..2 {
+                alice.type_line("/invite");
+                let info = alice.expect("Invitation: ");
+                let (path, seconds) = info.split_once('\n').unwrap();
+                assert!(path == format!("Invitation: {}", original.display()));
+                let seconds = seconds
+                    .strip_suffix("s left to request access.")
+                    .unwrap()
+                    .parse::<u64>()
+                    .unwrap();
+                assert!((1..=remaining).contains(&seconds));
+                remaining = seconds;
+            }
             for line in ["", "/quitt", "private draft", "/approve"] {
                 alice.type_line(line);
                 assert_eq!(
@@ -217,6 +232,8 @@ fn guest_input_while_waiting_neither_cancels_nor_becomes_chat() {
             bob.expect("Still waiting");
             bob.type_line("private draft");
             bob.expect("Still waiting");
+            bob.type_line("/invite");
+            bob.expect("Still waiting");
             alice.type_line(&format!("/approve {code}\r"));
             alice.expect("Connected.");
             bob.expect("Connected.");
@@ -232,7 +249,7 @@ fn guest_input_while_waiting_neither_cancels_nor_becomes_chat() {
 #[test]
 fn blank_and_mistyped_approval_keep_the_same_request_open() {
     pending_guest(|mut alice, mut bob, _| {
-        for input in ["", "/aprove", "private draft"] {
+        for input in ["", "/aprove", "/invite", "private draft"] {
             alice.type_line(input);
             assert_eq!(alice.expect("Type /approve"), "Type /approve or /reject.");
             assert!(bob.output.try_recv().is_err());
