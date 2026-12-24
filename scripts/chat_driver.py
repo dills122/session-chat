@@ -28,6 +28,7 @@ class Terminal:
         self.raw = bytearray()
         self.position = 0
         self.connected = False
+        self.repeats = False
         self.eof = False
         env = {k: os.environ[k] for k in ("HOME", "PATH", "SYSTEMROOT", "USERPROFILE",
                                          "LOCALAPPDATA", "APPDATA") if k in os.environ}
@@ -111,7 +112,9 @@ class Terminal:
         if len(self.raw) + len(data) > LIMIT:
             raise Failure("terminal output limit")
         self.raw.extend(data)
-        self.connected |= "Connected. Type a message" in self._text()
+        text = self._text()
+        self.connected |= "Connected. Type a message" in text
+        self.repeats |= "Q exits the app." in text
 
     def _text(self):
         return ANSI.sub("", self.raw.decode("utf-8", "replace")).replace("\r", "")
@@ -127,6 +130,13 @@ class Terminal:
 
     def wait(self, timeout=10):
         deadline = time.monotonic() + timeout
+        # RC6 exits after one session. Later clients must return to a
+        # fresh menu before we ask them to exit. Keep self.position intact
+        # for negative scenarios checking their exact outcome after exit.
+        if self.repeats:
+            while not re.compile(MENU).search(self._text(), self.position):
+                self._read(deadline, "return to menu")
+            self.send("Q")
         while not self.eof:
             self._read(deadline, "terminal exit")
         if not WINDOWS:

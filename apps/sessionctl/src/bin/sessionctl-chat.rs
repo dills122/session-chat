@@ -67,7 +67,7 @@ fn chat(role: Option<ChatRole<'_>>) -> Result<(), sessionctl::SessionCtlError> {
     if let Some(role) = role {
         return start(role);
     }
-    sessionctl::run_terminal_menu(io::stdin().lock(), io::stdout().lock(), start)
+    sessionctl::run_terminal_app(io::BufReader::new(io::stdin()), |line| println!("{line}"))
 }
 
 fn start(role: ChatRole<'_>) -> Result<(), sessionctl::SessionCtlError> {
