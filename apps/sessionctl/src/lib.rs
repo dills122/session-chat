@@ -21,8 +21,8 @@ pub use handoff::FastAdapterAuthorityFileGuard;
 pub use l1_process::{
     ChatRole, L1ProcessReport, import_chat_invitation, import_network_invitation,
     resolve_l1_process_git_commit, run_l1_process_demo, run_l1_process_internal_role,
-    run_network_host, run_network_join, run_network_loopback_demo, run_terminal_chat,
-    run_terminal_menu, run_two_terminal_host, run_two_terminal_join,
+    run_network_host, run_network_join, run_network_loopback_demo, run_terminal_app,
+    run_terminal_chat, run_terminal_menu, run_two_terminal_host, run_two_terminal_join,
 };
 
 use std::{

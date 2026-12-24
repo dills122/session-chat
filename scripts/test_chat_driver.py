@@ -85,6 +85,16 @@ class TerminalTests(unittest.TestCase):
         driver.check(self.program(FAKE.replace("legacy = False", "legacy = True")))
         driver.run_local(self.binary)
 
+    def test_new_client_must_redisplay_menu_and_accept_quit(self):
+        prompt = 'print("[H] Host   [J] Import and join   [Q] Quit  > ", end="", flush=True)'
+        app = FAKE.replace(prompt, 'print("Q exits the app.")\n' + prompt)
+        with self.assertRaisesRegex(driver.Failure, "^return to menu$"):
+            driver.check(self.program(app))
+        finish = prompt + '\ntake("Q")'
+        app = app.replace("sys.exit(0)", finish.replace("\n", "\n        ") + "\n        sys.exit(0)")
+        driver.check(self.program(app + finish))
+        driver.run_local(self.binary)
+
     def test_comparison_mismatch_never_calls_scenario(self):
         binary = self.program(FAKE.replace(
             "Compare 23456789abcd with your host", "Compare 23456789abce with your host"))

@@ -20,7 +20,7 @@ The direct join command requires an imported file. Use absolute paths.
 Share the invitation over an authenticated, confidential channel.
 Compare codes separately. If they match and you trust the guest, type /approve
 on the host within 60 seconds. Otherwise type /reject.
-In chat, type a message, /status for time remaining or /quit to leave.";
+In chat, type a message, /help for commands, /status for time remaining or /quit to leave.";
 
 fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
@@ -52,6 +52,16 @@ fn main() -> ExitCode {
         }
         Err(sessionctl::SessionCtlError::Stage(reason)) => {
             eprintln!("Session ended ({reason}).");
+            if matches!(
+                reason,
+                "host unavailable"
+                    | "peer disconnected"
+                    | "idle timeout or disconnect"
+                    | "session expired"
+                    | "connection closed before approval completed. Check the host terminal"
+            ) {
+                eprintln!("To chat again, start a new session with a fresh invitation.");
+            }
             ExitCode::FAILURE
         }
     }
@@ -67,7 +77,7 @@ fn chat(role: Option<ChatRole<'_>>) -> Result<(), sessionctl::SessionCtlError> {
     if let Some(role) = role {
         return start(role);
     }
-    sessionctl::run_terminal_menu(io::stdin().lock(), io::stdout().lock(), start)
+    sessionctl::run_terminal_app(io::BufReader::new(io::stdin()), |line| println!("{line}"))
 }
 
 fn start(role: ChatRole<'_>) -> Result<(), sessionctl::SessionCtlError> {

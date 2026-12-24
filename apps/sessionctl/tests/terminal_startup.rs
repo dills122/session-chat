@@ -20,6 +20,7 @@ fn help_is_available_offline_with_redirected_input() {
             "Import and join",
             "N0",
             "type /approve",
+            "/help",
             "/status",
             "/quit",
         ] {
@@ -174,4 +175,23 @@ fn redirected_menu_refuses_to_prompt_or_start() {
             .unwrap()
             .contains("interactive terminal required")
     );
+}
+
+#[test]
+fn repeated_menu_retries_and_cancels_twice_before_quit() {
+    use std::io::Write;
+    let (reader, mut keys) = io::pipe().unwrap();
+    let mut replies = ["?", "J", "/quit", "J", "invalid", "/quit", "Q"].into_iter();
+    let mut menus = 0;
+    sessionctl::run_terminal_app(io::BufReader::new(reader), |line| {
+        if line.starts_with("[H]") {
+            menus += 1;
+        }
+        if line.ends_with('>') {
+            writeln!(keys, "{}", replies.next().unwrap()).unwrap();
+        }
+    })
+    .unwrap();
+    assert_eq!(menus, 4);
+    assert!(replies.next().is_none());
 }

@@ -508,7 +508,10 @@ opens is discarded, and a queued local quit still ends the session. This
 boundary compares monotonic timestamps after a complete line read and just
 before the prompt is displayed. Equal timestamps count as current. It cannot
 distinguish events within a clock tick or detect pasted, partial or buffered
-input that the client has yet to read.
+input that the client has yet to read. The [repeating menu](adr/0038-interactive-fast-terminal.md#repeating-menu)
+uses the same timestamp rule for each prompt. It cannot resume a previous
+session or reuse approval. Cleanup failure stops the app before another
+conversation starts.
 
 Local terminal input and output are trusted. The CLI refuses redirected chat,
 bounds input and filters peer control characters before display. Peers can

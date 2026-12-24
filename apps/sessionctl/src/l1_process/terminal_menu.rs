@@ -7,47 +7,65 @@ use std::path::Path;
 use transport_iroh::FastEndpointId;
 
 const ATTEMPTS: usize = 3;
-const INVALID_SELECTION: &str = "invalid or incomplete selection. Run sessionctl-chat --help";
+pub(super) const INVALID_SELECTION: &str =
+    "invalid or incomplete selection. Run sessionctl-chat --help";
 
 /// Read one explicit role selection and dispatch it to the caller.
 /// The caller must check for a trusted terminal before prompting. The menu
 /// releases both streams before dispatch so chat can acquire the terminal.
 /// Choosing Quit or entering invalid input never invokes the callback.
 pub fn run_terminal_menu(
-    input: impl BufRead,
-    output: impl Write,
+    mut input: impl BufRead,
+    mut output: impl Write,
     start: impl FnOnce(ChatRole<'_>) -> Result<(), SessionCtlError>,
 ) -> Result<(), SessionCtlError> {
-    match menu(input, output)? {
-        Choice::Host => start(ChatRole::Host),
-        Choice::Join(id, mut root) => {
-            let path = direct_invitation_path(root.path());
-            let result = start(ChatRole::Join(&id, &path));
-            root.cleanup()?;
-            result
-        }
-        Choice::Quit => Ok(()),
-    }
-}
-
-enum Choice {
-    Host,
-    Join(String, ProcessRoot),
-    Quit,
-}
-
-fn menu(mut input: impl BufRead, mut output: impl Write) -> Result<Choice, SessionCtlError> {
-    let mut prompt = |label: &str, limit: u64| -> io::Result<String> {
+    let choice = menu(|label, limit| {
         write!(output, "{label} ")?;
         output.flush()?;
         let mut line = String::new();
         input.by_ref().take(limit + 2).read_line(&mut line)?;
         let line = line.strip_suffix('\n').ok_or(io::ErrorKind::InvalidInput)?;
         let line = line.strip_suffix('\r').unwrap_or(line);
+        Ok(line.to_owned())
+    })?;
+    drop((input, output));
+    choice.dispatch(start)
+}
+
+pub(super) enum Choice {
+    Host,
+    Join(String, ProcessRoot),
+    Cancel,
+    Quit,
+}
+
+impl Choice {
+    pub(super) fn dispatch(
+        self,
+        start: impl FnOnce(ChatRole<'_>) -> Result<(), SessionCtlError>,
+    ) -> Result<(), SessionCtlError> {
+        match self {
+            Self::Host => start(ChatRole::Host),
+            Self::Join(id, mut root) => {
+                let path = direct_invitation_path(root.path());
+                let result = start(ChatRole::Join(&id, &path));
+                root.cleanup()?;
+                result
+            }
+            Self::Cancel | Self::Quit => Ok(()),
+        }
+    }
+}
+
+pub(super) fn menu(
+    mut read: impl FnMut(&str, u64) -> io::Result<String>,
+) -> Result<Choice, SessionCtlError> {
+    let mut prompt = |label: &str, limit: u64| -> io::Result<String> {
+        let line = read(label, limit)?;
         if line.len() as u64 > limit || line.chars().any(char::is_control) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        Ok(line.to_owned())
+        Ok(line)
     };
     match prompt("[H] Host   [J] Import and join   [Q] Quit  >", 8)
         .at_stage(INVALID_SELECTION)?
@@ -63,7 +81,7 @@ fn menu(mut input: impl BufRead, mut output: impl Write) -> Result<Choice, Sessi
                 attempts -= 1;
                 let file = prompt(label, 4096).at_stage(INVALID_SELECTION)?;
                 if file == "/quit" {
-                    return Ok(Choice::Quit);
+                    return Ok(Choice::Cancel);
                 }
                 if legacy_id.is_none()
                     && let Ok(id) = FastEndpointId::parse(&file)

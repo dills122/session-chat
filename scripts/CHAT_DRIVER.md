@@ -14,6 +14,8 @@ python3 -B scripts/chat_driver.py --check ./sessionctl-chat
 
 The first command uses synthetic fixtures. The second opens the real menu,
 chooses Join, checks the retry prompt after invalid input and cancels.
+If the client announces a repeating menu, the driver requires it to return
+and sends **Q** before checking the exit status. RC6 exits directly.
 Expect `chat_driver=check status=pass`. No public network is needed.
 
 ## Optional live check

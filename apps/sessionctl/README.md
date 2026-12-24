@@ -52,13 +52,17 @@ you must import the download separately before joining.
    `/quit` to cancel. Other complete guest lines within the input limit
    are discarded while waiting. Check the host terminal for a local reason
    if the connection closes before approval completes.
-3. Once connected, type a line and press Enter. Use `/status` for member
-   count and remaining time or `/quit` to close. Keep each line within 1,024
-   UTF-8 bytes. Oversized input ends the session. A five-minute idle wait
-   or 30-minute session limit also ends it.
-4. Start a fresh host for another chat. The client cleans up its temporary
-   directory on normal exit. Remove your downloaded and imported files
-   separately. Forced termination may leave files behind.
+3. Once connected, type a line and press Enter. Use `/help` for commands,
+   `/status` for member count and time left or `/quit` to close. Keep each
+   line within 1,024 UTF-8 bytes. Oversized input ends the session. Chat
+   shows one warning after four idle minutes unless the 30-minute session
+   limit comes first. Send a message to keep both sides active. Local
+   commands leave your peer's five-minute idle timer unchanged.
+4. In the repeating menu, closing, cancelling or declining a session returns
+   you to **H**, **J** or **Q** after cleanup. Start again with a fresh
+   invitation or choose **Q** to exit. Direct commands and RC6 still exit
+   after one session. Remove downloaded and imported files separately.
+   Forced termination may leave files behind.
 
 This [experiment](../../docs/adr/0038-interactive-fast-terminal.md) has no
 history, reconnect or offline inbox. The [RC3 two-computer check](../../docs/evidence/sessionctl-chat-rc3.md)

@@ -72,6 +72,7 @@ impl<'a> Driver<'a> {
 
     fn invitation(&self) -> PathBuf {
         let info = self.expect("Host ID:");
+        assert!(info.contains("Waiting up to 5 minutes for a guest."));
         PathBuf::from(
             info.lines()
                 .nth(1)
@@ -113,6 +114,7 @@ fn after_import(
             ChatRole::LoopbackJoin(rx.blocking_recv().unwrap(), &copy),
         );
         let prompt = bob.expect("Compare ");
+        assert!(prompt.contains("Waiting for the host to approve."));
         let code = prompt.split_whitespace().nth(1).unwrap();
         let prompt = alice.expect("Join request.");
         assert!(prompt.contains(&format!("Compare {code} ")));
@@ -130,8 +132,11 @@ fn after_import(
 fn approved_pair_can_chat_in_both_directions_and_close() {
     pending_guest(|mut alice, mut bob, _| {
         alice.type_line("/approve\r");
-        alice.expect("Connected.");
+        assert!(alice.expect("Connected.").contains("/help"));
         bob.expect("Connected.");
+        alice.type_line("/help");
+        let help = alice.expect("Type a message");
+        assert!(help.contains("/status") && help.contains("/quit"));
         alice.type_line("/status");
         alice.expect("Connected · 2 members");
         bob.type_line("/unknown");
