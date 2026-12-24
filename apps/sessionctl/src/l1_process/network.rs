@@ -227,7 +227,9 @@ pub(super) async fn network_host_bridge_after_join(
         .at_stage("network host close")
 }
 
-fn verify_invitation(bytes: &[u8]) -> Result<(), SessionCtlError> {
+pub(super) fn verify_invitation(
+    bytes: &[u8],
+) -> Result<SignedCapabilityInvitationV2, SessionCtlError> {
     let invitation =
         SignedCapabilityInvitationV2::decode_and_verify(bytes).at_stage("network invitation")?;
     // Both roles in this scripted experiment use the same laboratory clock.
@@ -236,7 +238,7 @@ fn verify_invitation(bytes: &[u8]) -> Result<(), SessionCtlError> {
     {
         return Err(stage("network invitation validity"));
     }
-    Ok(())
+    Ok(invitation)
 }
 
 /// Verifies a downloaded signed invitation offline and publishes a private copy.

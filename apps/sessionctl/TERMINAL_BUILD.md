@@ -38,8 +38,9 @@ macOS or Linux. Choose **H** to host. On the guest, follow the menu label.
 - **[J] Join (RC5)** — Run the guest import command below before opening
   the menu. Choose **J**, paste the host ID, then paste the full path to
   the imported copy without quotes.
-- **[J] Import and join** — Choose **J**, paste the host ID, then the full
-  path to the downloaded chat invitation. Windows **Copy as path** works
+- **[J] Import and join** — On RC7, paste the full path to the downloaded
+  invitation. Its signature binds the host ID to the invitation. With an
+  RC6 file, enter the host ID first. Windows **Copy as path** works
   with its quotes. The menu checks the file offline and joins with a
   temporary private copy. You have three attempts per prompt. Type
   `/quit` to cancel. Remove your download separately when finished.
@@ -56,8 +57,9 @@ If you skip the menu, import the download before running `join`.
 
 ### Compare and approve
 
-The host shares the displayed ID and invitation file through an authenticated,
-confidential channel within five minutes. Windows hosts can open
+The host shares the invitation file through an authenticated, confidential
+channel within five minutes. Include the displayed ID for RC6 or direct
+commands. Older clients cannot read RC7 files. Windows hosts can open
 `%TEMP%\Session Chat Invitations` in Explorer and copy the exact
 `invitation-<id>.v2` file shown by the terminal. The host removes that file
 and leaves the folder in place. On the guest, replace `invitation.v2` in

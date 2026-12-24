@@ -363,7 +363,7 @@ fn menu_import_can_join_and_close_over_loopback() {
         let id = lines.next().unwrap().strip_prefix("Host ID: ").unwrap();
         let source = lines.next().unwrap().strip_prefix("Invitation: ").unwrap();
         std::fs::copy(source, &download).unwrap();
-        let menu = format!("J\n{id}\n{}\n", download.display());
+        let menu = format!("J\n\"{}\"\n", download.display());
         let mut imported = None;
         sessionctl::run_terminal_menu(menu.as_bytes(), std::io::sink(), |role| {
             let ChatRole::Join(parsed, path) = role else {

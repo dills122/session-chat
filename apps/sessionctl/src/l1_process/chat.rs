@@ -1,7 +1,7 @@
 //! Single-use two-party terminal session over the explicit Fast link.
 
+use super::chat_invitation::prepare_join;
 use super::ipc::{IpcFrame, read_bounded_regular_file};
-use super::network::read_network_invitation;
 use super::resources::{ProcessRoot, direct_invitation_path, relay_in};
 use super::roles::{init_host, join_guest, resume_host};
 use super::{MAX_IPC_FRAME_BYTES, NETWORK_OPERATION_WAIT as IO_WAIT, OPERATOR_HANDOFF_WAIT};
@@ -75,9 +75,16 @@ pub fn run_terminal_chat(
     mut show: impl FnMut(&str),
 ) -> Result<()> {
     let mut root = ProcessRoot::new()?;
-    if let ChatRole::Join(_, path) | ChatRole::LoopbackJoin(_, path) = &role {
-        let invitation = read_network_invitation(path)?;
-        crate::handoff::publish_invitation(&direct_invitation_path(root.path()), &invitation)?;
+    match &role {
+        ChatRole::Join(id, path) => prepare_join(
+            path,
+            &direct_invitation_path(root.path()),
+            FastEndpointId::parse(id).at_stage("invalid host ID")?,
+        )?,
+        ChatRole::LoopbackJoin(address, path) => {
+            prepare_join(path, &direct_invitation_path(root.path()), address.id())?
+        }
+        _ => {}
     }
     let runtime = Runtime::new().at_stage("runtime")?;
     let rt = runtime.handle();
@@ -261,10 +268,11 @@ fn host_session(
     let mut accepted = None;
     let state = init_host(
         root,
+        Some(endpoint.id()),
         ui,
         |ui, invitation, validate| with_host_invitation(root, invitation, |path| {
             (ui.show)(&format!(
-                "Host ID: {}\nInvitation: {}\nShare both over an authenticated confidential channel. Waiting up to 5 minutes. /quit to cancel.",
+                "Host ID: {}\nInvitation: {}\nShare only the file over an authenticated confidential channel. Waiting up to 5 minutes for a guest. /quit to cancel.",
                 endpoint.id().as_text(),
                 path.display()
             ));

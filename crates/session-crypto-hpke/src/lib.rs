@@ -5,7 +5,7 @@
 use std::{error::Error, fmt};
 
 use aws_lc_rs::agreement;
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use mls_rs_core::crypto::{
     CipherSuite, CipherSuiteProvider, CryptoProvider, HpkeContextR, HpkeContextS, HpkePsk,
     HpkePublicKey, HpkeSecretKey,
@@ -140,11 +140,18 @@ pub struct GeneratedInvitationHpkeKey {
 
 /// A complete fresh invitation-v2 context created by one reviewed provider API.
 pub struct GeneratedCapabilityInvitationV2 {
+    host_signature: Option<[u8; 64]>,
     invitation: SignedCapabilityInvitationV2,
     private_key: InvitationHpkePrivateKey,
 }
 
 impl GeneratedCapabilityInvitationV2 {
+    /// Optional public handoff signature. Only fresh, host-bound issuance creates one.
+    #[must_use]
+    pub const fn host_signature(&self) -> Option<[u8; 64]> {
+        self.host_signature
+    }
+
     /// Borrows the signed bearer invitation for encoding and request protection.
     #[must_use]
     pub const fn invitation(&self) -> &SignedCapabilityInvitationV2 {
@@ -261,12 +268,49 @@ pub trait InvitationJoinProtector {
 
 /// AWS-LC implementation of the fixed RFC 9180 PSK profile from ADR 0014.
 #[derive(Clone, Copy, Default)]
-pub struct AwsLcInvitationJoinProtector;
+pub struct AwsLcInvitationJoinProtector {
+    handoff_host: Option<[u8; 32]>,
+}
+
+fn host_binding(host: &[u8; 32], invitation: &SignedCapabilityInvitationV2) -> Vec<u8> {
+    [
+        b"session-chat/invitation-host/v1\0".as_slice(),
+        host,
+        invitation.signature(),
+    ]
+    .concat()
+}
+
+/// Strictly verifies the additional local handoff signature against a verified
+/// descriptor. This does not authenticate the sender or authorize membership.
+pub fn verify_invitation_host(
+    invitation: &SignedCapabilityInvitationV2,
+    host: &[u8; 32],
+    signature: &[u8; 64],
+) -> Result<(), JoinProtectionError> {
+    VerifyingKey::from_bytes(invitation.inviter_verifying_key())
+        .and_then(|key| {
+            key.verify_strict(
+                &host_binding(host, invitation),
+                &Signature::from_bytes(signature),
+            )
+        })
+        .map_err(|_| JoinProtectionError::Rejected)
+}
 
 impl AwsLcInvitationJoinProtector {
     #[must_use]
     pub const fn new() -> Self {
-        Self
+        Self { handoff_host: None }
+    }
+
+    /// Bind a public host key to each fresh invitation before discarding
+    /// its signing key. HPKE and the stored v2 descriptor stay unchanged.
+    #[must_use]
+    pub const fn for_handoff(host: [u8; 32]) -> Self {
+        Self {
+            handoff_host: Some(host),
+        }
     }
 }
 
@@ -316,7 +360,13 @@ impl InvitationJoinProtector for AwsLcInvitationJoinProtector {
         let invitation =
             SignedCapabilityInvitationV2::sign(claims, &signing_key).map_err(protocol_error)?;
 
+        let host_signature = self.handoff_host.map(|host| {
+            signing_key
+                .sign(&host_binding(&host, &invitation))
+                .to_bytes()
+        });
         Ok(GeneratedCapabilityInvitationV2 {
+            host_signature,
             invitation,
             private_key: generated_hpke.into_private_key(),
         })
@@ -342,6 +392,7 @@ impl InvitationJoinProtector for AwsLcInvitationJoinProtector {
         }
 
         Ok(GeneratedCapabilityInvitationV2 {
+            host_signature: None,
             invitation,
             private_key,
         })
@@ -570,6 +621,23 @@ mod tests {
                 .expect("fixture v2 claims are valid");
         SignedCapabilityInvitationV2::sign(claims, &SigningKey::from_bytes(&[0xa5; 32]))
             .expect("fixture signing succeeds")
+    }
+
+    #[test]
+    fn invitation_host_v1_requires_the_exact_host_and_descriptor() {
+        let signed = invitation([0x55; 32]);
+        let host = [0x66; 32];
+        let input = [
+            b"session-chat/invitation-host/v1\0".as_slice(),
+            &host,
+            signed.signature(),
+        ]
+        .concat();
+        let signature = SigningKey::from_bytes(&[0xa5; 32]).sign(&input).to_bytes();
+        verify_invitation_host(&signed, &host, &signature).unwrap();
+        assert!(verify_invitation_host(&signed, &[0x67; 32], &signature).is_err());
+        // Same issuer and host but a different invitation.
+        assert!(verify_invitation_host(&invitation([0x56; 32]), &host, &signature).is_err());
     }
 
     fn request() -> CapabilityJoinRequest {
