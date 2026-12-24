@@ -6,8 +6,8 @@ Terminal scrollback can retain messages.
 
 ## Download and verify
 
-1. For [RC5](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.5), choose
-   `sessionctl-chat` and use its [build summary](https://github.com/dills122/session-chat/actions/runs/49217334579).
+1. For [RC7](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.7), choose
+   `sessionctl-chat` and use its [build summary](https://github.com/dills122/session-chat/actions/runs/51644558749).
    For other revisions, choose one trusted **Terminal builds** Actions run
    for both computers. Pull requests can contain unreviewed code.
 2. Download and extract the matching chat ZIP on each computer. Choose

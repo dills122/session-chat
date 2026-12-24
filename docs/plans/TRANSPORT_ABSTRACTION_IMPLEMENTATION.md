@@ -1,8 +1,8 @@
 # Implementation plan: profile-bound transport abstraction
 
 Plan dated 2026-08-20. ADR 0015 accepted. [Phase 1 closed](../evidence/phase1-closeout.md).
-**Task 10 remains in progress.** Record chat and connected delivery separately
-in the [RC5 checklist](../releases/v0.1.0-rc.5.md). Use the
+**Task 10 remains in progress.** The [RC7 matrix](../evidence/rc7-mac-droplet.md)
+records chat and connected delivery separately. Use the
 [roadmap](../ROADMAP_V2.md#build-queue) for release work.
 
 ## Overview

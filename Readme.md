@@ -10,10 +10,10 @@ deployment and recovery remain future work.
 
 ## Two-computer test
 
-Use the [RC5 checklist](docs/releases/v0.1.0-rc.5.md) to record each host
-direction. See the [build queue](docs/ROADMAP_V2.md#current-target) for RC6.
+[All six RC7 Mac/Linux runs](docs/evidence/rc7-mac-droplet.md) passed with
+each side hosting. Windows and human approval checks remain separate.
 
-[Download RC5](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.5) on both computers.
+[Download RC7](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.7) on both computers.
 Choose Windows x64, macOS arm64 or Linux x64. These are unsigned experiments.
 Verify the builds, use test data only and share fresh handoffs through an
 authenticated confidential channel. Online runs use public Iroh N0 services.
@@ -44,7 +44,7 @@ Only the group transition grants membership.
   The [RC3 chat](docs/evidence/sessionctl-chat-rc3.md) and
   [Fast adapter](docs/evidence/transport-iroh-fast.md) have separate evidence.
 - See the [audit brief](docs/INDEPENDENT_AUDIT_BRIEF.md) for crate boundaries
-  and the [roadmap](docs/ROADMAP_V2.md) for remaining RC5 checks and product gates.
+  and the [RC8 build queue](docs/ROADMAP_V2.md#build-queue) for product priorities.
 
 ## Local checks
 

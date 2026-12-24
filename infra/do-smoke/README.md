@@ -1,10 +1,8 @@
 # Chat and Fast adapter on a disposable Droplet
 
-**[RC5 passed all four live runs](../../docs/evidence/transport-iroh-fast.md#rc5-mac-and-droplet).**
-The unattended Mac/Linux matrix exercises the
-[Fast adapter](../../apps/sessionctl/FAST_HANDOFF.md) with disposable fixtures.
-Keep the [Windows/Mac checks](../../docs/releases/v0.1.0-rc.5.md) for chat,
-human approval, Explorer cleanup and cross-platform delivery.
+**[RC7 passed all six Mac/Linux runs](../../docs/evidence/rc7-mac-droplet.md).**
+Each side hosted chat once and the Fast adapter in both routing modes.
+Windows, human approval and Explorer cleanup need separate checks.
 
 ## Offline
 
@@ -68,7 +66,7 @@ node scripts/fast-droplet.mjs --live-chat "$OPERATOR_IPV4" "$LOCAL_CHAT_PACKAGE"
 ```
 
 Before provisioning, the [terminal driver](../../scripts/CHAT_DRIVER.md)
-opens the local menu, checks an invalid ID and cancels. After the automated
+opens the local menu, checks invalid input and cancels. After the automated
 host check it drives both terminals, first hosting locally and then on the
 Droplet. Each round copies a fresh invitation over pinned SSH, selects
 **Import and join**, compares the two codes before typing `/approve`, checks

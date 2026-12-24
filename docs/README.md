@@ -8,10 +8,10 @@ and delivery privacy are independent. The design extends beyond today's code.
 
 ## Current implementation
 
-Start with the [RC5 test checklist](releases/v0.1.0-rc.5.md) for Windows
-and Mac, or the [build queue](ROADMAP_V2.md#current-target) for engineering.
+See the [six RC7 Mac/Linux results](evidence/rc7-mac-droplet.md) and
+[RC8 build queue](ROADMAP_V2.md#build-queue).
 
-[Download RC5](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.5)
+[Download RC7](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.7)
 for Windows x64, Apple silicon or Linux x64. Choose the same tool and revision
 on both computers. Use disposable test data with these unsigned builds.
 Keep each fresh handoff confidential and authenticate the sender. The two
@@ -19,8 +19,8 @@ Keep each fresh handoff confidential and authenticate the sender. The two
 
 | Question | Run | Evidence so far |
 | --- | --- | --- |
-| Can the host approve a guest and chat? | [Interactive terminal chat](../apps/sessionctl/README.md#interactive-terminal-chat) and [build guide](../apps/sessionctl/TERMINAL_BUILD.md) | [RC3](evidence/sessionctl-chat-rc3.md) passed Windows host, Mac join, messages and guest quit. Recheck Windows folder cleanup on RC5. |
-| Does the connected mailbox preserve bytes through retries? | [Fast adapter](../apps/sessionctl/FAST_HANDOFF.md) | [Direct loopback](evidence/transport-iroh-fast.md) passed. RC5 internet and relay checks remain open. |
+| Can the host approve a guest and chat? | [Interactive terminal chat](../apps/sessionctl/README.md#interactive-terminal-chat) and [build guide](../apps/sessionctl/TERMINAL_BUILD.md) | RC7 passed automated approval, messages and menu return with either host. [RC3](evidence/sessionctl-chat-rc3.md) covered a Windows host. RC7 Explorer and human checks remain open. |
+| Does the connected mailbox preserve bytes through retries? | [Fast adapter](../apps/sessionctl/FAST_HANDOFF.md) | [Direct loopback](evidence/transport-iroh-fast.md) and RC7 internet runs passed. Both auto joiners moved from relay to direct. Relay-only stayed on relay at every observation. |
 | Does the scripted MLS lifecycle work over the internet? | `sessionctl-net` from source, automatic approval | [Windows and macOS each hosted successfully](evidence/sessionctl-net-2026-12-12.md), including update, removal and subsequent rejection. |
 
 Online runs use public Iroh N0 services and can expose addresses and timing.

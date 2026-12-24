@@ -5,9 +5,10 @@ records bounded offline coverage on one exact revision. [Fast adapter evidence](
 covers later online experiments. Layer targets below extend beyond both.
 
 The [disposable Droplet runner](../../infra/do-smoke/README.md) exercises
-the L4 Fast adapter workflow in both directions. CI uses local substitutes.
-The [RC5 Mac/Linux matrix](../evidence/transport-iroh-fast.md#rc5-mac-and-droplet)
-passed separately from the Windows/Mac release checklist.
+interactive chat and the L4 Fast adapter workflow in both directions.
+[RC7 passed all six Mac/Linux runs](../evidence/rc7-mac-droplet.md).
+Automated code comparison leaves human approval and Explorer behavior
+open. CI substitutes local peers for the Droplet.
 
 ## Purpose
 
