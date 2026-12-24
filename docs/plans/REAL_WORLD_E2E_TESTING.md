@@ -4,9 +4,10 @@ Accepted strategy dated 2026-08-20. The [Phase 1 matrix](../evidence/phase1-clos
 records bounded offline coverage on one exact revision. [Fast adapter evidence](../evidence/transport-iroh-fast.md)
 covers later online experiments. Layer targets below extend beyond both.
 
-The [disposable Droplet prototype](../../infra/do-smoke/README.md) exercises
+The [disposable Droplet runner](../../infra/do-smoke/README.md) exercises
 the L4 Fast adapter workflow in both directions. CI uses local substitutes.
-Record live results separately from the Windows/Mac release checklist.
+The [RC5 Mac/Linux matrix](../evidence/transport-iroh-fast.md#rc5-mac-and-droplet)
+passed separately from the Windows/Mac release checklist.
 
 ## Purpose
 
@@ -79,7 +80,7 @@ unauthorized and recovery cases.
 | `session-inviter-transaction` | Atomic fault model, LocalV1 coordinator acceptance, failure and ambiguous retry | Real disk/power faults, restore and stale snapshots |
 | `storage-sqlcipher` | Real admission, inviter/joiner MLS and KeyPackage consumption, migration, ambiguous commits, rollback, identity/group reload, owner leases, stale/foreign rejection, exhaustion/expiry, retry, transaction/Welcome kills and SQLite-visible faults | Same physical and restore gates |
 | `session-transport`, `transport-memory`, `transport-conformance` | Canonical opaque envelopes, split rights, bounds, idempotency, adverse delay/lifecycle/authority/resource tests, defective bridges, LocalV1 binding, deposit coordinator, portable supervisor | Product receive ownership, production conformance, network captures |
-| `transport-iroh` | Connected FastV1, direct loopback, single-machine public path tests | Two-computer direct/relay, adverse network matrix and captures |
+| `transport-iroh` | Connected FastV1, direct loopback, Mac/Linux auto and relay-only runs | Windows/Mac, adverse network matrix and captures |
 | `sessionctl` | Durable and independent clients, capability join, SQLCipher commit/reload, coordinator delivery, messaging, update/removal, hostile contact, IPC cleanup, redacted manifests, transaction/Welcome faults and experimental terminal | Product network/vault composition, separate power-loss lab |
 | Client vault | Sealed lifecycle, locked opaque inbox, bounded unlock, portable passphrase lab | Product storage, OS credential input, isolation, dumps, rollback, recovery, deletion |
 | Realm services | Design and disposable invitation-provider spike | Container isolation, quotas, migration/restore, operational redaction |

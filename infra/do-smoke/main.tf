@@ -29,22 +29,34 @@ variable "public_key" {
   type = string
 }
 
-resource "digitalocean_ssh_key" "run" {
-  name       = var.name
-  public_key = var.public_key
+variable "boot_marker" {
+  type      = string
+  sensitive = true
+  validation {
+    condition     = can(regex("^[0-9a-f]{64}$", var.boot_marker))
+    error_message = "Expected a fresh per-run marker."
+  }
 }
 
 resource "digitalocean_droplet" "peer" {
-  name     = var.name
-  region   = "nyc3"
-  image    = "ubuntu-24-04-x64"
-  size     = "s-1vcpu-1gb"
-  backups  = false
-  ssh_keys = [digitalocean_ssh_key.run.id]
+  name    = var.name
+  region  = "nyc3"
+  image   = "ubuntu-24-04-x64"
+  size    = "s-1vcpu-1gb"
+  backups = false
 
+  # Install the one-use login key only on this host, without writing
+  # to the DigitalOcean account's shared SSH key registry.
   user_data = "#cloud-config\n${yamlencode({
     ssh_pwauth   = false
     disable_root = true
+    write_files = [{
+      path        = "/run/session-smoke-ready"
+      owner       = "smoke:smoke"
+      permissions = "0400"
+      defer       = true
+      content     = var.boot_marker
+    }]
     users = ["default", {
       name                = "smoke"
       shell               = "/bin/bash"

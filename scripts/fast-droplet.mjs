@@ -4,7 +4,7 @@ import { copyFileSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { isIPv4 } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createInterface } from 'node:readline/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const program = 'sessionctl-fast-adapter';
@@ -19,13 +19,36 @@ function check(ok, stage) {
   if (!ok) throw new Failure(stage);
 }
 
+// Only report fixed labels. Provider errors can contain inputs or URLs.
+export function provisionProblem(message) {
+  const resource = message.match(/digitalocean_(ssh_key|firewall|droplet)\./)?.[1] ?? 'provider';
+  const status = message.match(/\b([45]\d\d)\b/)?.[1] ?? 'unknown';
+  const reason = [
+    [/forbidden|scope|access denied|not authorized|unauthorized/i, 'access'],
+    [/invalid.*key|key.*invalid|fingerprint/i, 'SSH key'],
+    [/already.*(use|exists|taken)/i, 'conflict'],
+    [/not available|unavailable|capacity/i, 'availability'],
+    [/quota|limit exceeded/i, 'quota'],
+    [/timeout|timed out|connection|network|lookup/i, 'network'],
+    [/invalid|expected|unsupported|validation/i, 'configuration'],
+    [/project/i, 'project'],
+    [/plugin|schema/i, 'plugin'],
+    [/lock|state/i, 'state'],
+  ].find(([pattern]) => pattern.test(message))?.[1] ?? 'unknown';
+  return [resource, status, reason].join(' / ');
+}
+
 // Neither command lines nor raw child output are safe diagnostics.
 function run(stage, file, args, { input, ready, ...options } = {}) {
   return new Promise((accept, reject) => {
     const config = { timeout: 90000, signal, env, stdio: ['pipe', 'pipe', 'ignore'], ...options };
     config.signal?.throwIfAborted();
     const child = spawn(file, args, config);
-    const fail = () => reject(new Failure(stage));
+    let diagnostic = '';
+    child.stderr?.on('data', chunk => {
+      if (diagnostic.length < 8192) diagnostic += chunk.toString().slice(0, 8192 - diagnostic.length);
+    });
+    const fail = () => reject(new Failure(diagnostic ? stage + ' (' + provisionProblem(diagnostic) + ')' : stage));
     child.on('error', fail);
     child.stdin.on('error', () => { child.kill(); fail(); });
     child.stdin.end(input);
@@ -136,31 +159,37 @@ async function scenario(local, remote, hostSide, mode, dir, ssh) {
   }
 }
 
-async function matrix(dir, client, server, ip) {
+async function matrix(dir, client, server, ip, marker) {
   const key = join(dir, 'key');
   const pins = join(dir, 'known_hosts');
-  const prompt = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(300000)]);
-    deadline.throwIfAborted();
-    const answer = await Promise.race([
-      prompt.question('In the Droplet console run cat /etc/ssh/ssh_host_ed25519_key.pub\nPaste its public line within five minutes: ',
-        { signal: deadline }),
-      new Promise((_, reject) => prompt.once('close', () => reject(new Failure('host key input closed')))),
-    ]);
-    const [type, value] = answer.trim().split(/\s+/);
-    check(type === 'ssh-ed25519' && /^AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$/.test(value), 'host key');
-    writeFileSync(pins, ip + ' ssh-ed25519 ' + value + '\n', fresh);
-  } finally {
-    prompt.close();
-  }
+  writeFileSync(pins, '', fresh);
   // All shell fragments use fixed words or locally generated file names.
-  const ssh = (stage, command, options) => run(stage, 'ssh', [
+  const connect = (policy, stage, command, options) => run(stage, 'ssh', [
     '-T', '-F', '/dev/null', '-i', key, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
-    '-o', 'StrictHostKeyChecking=yes', '-o', 'GlobalKnownHostsFile=/dev/null',
+    '-o', 'ForwardAgent=no', '-o', 'UpdateHostKeys=no', '-o', 'HostKeyAlgorithms=ssh-ed25519',
+    '-o', 'StrictHostKeyChecking=' + policy, '-o', 'GlobalKnownHostsFile=/dev/null',
     '-o', 'UserKnownHostsFile=' + pins, '-o', 'ConnectTimeout=15', 'smoke@' + ip,
     'umask 077; ' + command,
   ], options);
+  // Trust the first key only for a read-only boot probe. The host must
+  // return the independent cloud-init marker before any upload or handoff.
+  console.log('Waiting for SSH and cloud-init');
+  const boot = AbortSignal.any([signal, AbortSignal.timeout(150000)]);
+  for (let attempt = 1; ; attempt++) {
+    let response;
+    try {
+      response = await connect('accept-new', 'SSH bootstrap', 'cat /run/session-smoke-ready',
+        { signal: boot, timeout: 18000 });
+    } catch (error) {
+      if (attempt >= 30 || boot.aborted || !(error instanceof Failure)) throw error;
+      await delay(3000, undefined, { signal: boot });
+      continue;
+    }
+    check(response.toString().trim() === marker && lstatSync(pins).size > 0, 'Droplet identity');
+    break;
+  }
+  const ssh = connect.bind(null, 'yes');
+  console.log('Droplet verified, deploying Fast adapter');
   const upload = await ssh('deploy', 'set -C; cat > ./adapter && chmod 700 ./adapter && sha256sum ./adapter',
     { input: server.bytes });
   check(upload.toString().trim() === server.hash + '  ./adapter', 'deployed checksum');
@@ -181,8 +210,8 @@ async function provision(dir, operator_ip, client, server) {
   const tofu = (action, ...args) => {
     // Let state writes finish before teardown, including after Ctrl-C.
     const writing = action === 'apply' || action === 'destroy';
-    return run('tofu ' + action, 'tofu', [action, ...args], {
-      cwd: state, timeout: 300000, stdio: ['pipe', action === 'output' ? 'pipe' : 'ignore', 'ignore'],
+    return run('tofu ' + action, 'tofu', [action, '-no-color', ...args], {
+      cwd: state, timeout: 300000, stdio: ['pipe', action === 'output' ? 'pipe' : 'ignore', 'pipe'],
       detached: writing, signal: writing ? undefined : signal,
       env: { ...env, DIGITALOCEAN_TOKEN: process.env.DIGITALOCEAN_TOKEN },
     });
@@ -194,7 +223,9 @@ async function provision(dir, operator_ip, client, server) {
     const key = join(dir, 'key');
     await run('key generation', 'ssh-keygen', ['-q', '-t', 'ed25519', '-C', name, '-N', '', '-f', key]);
     const public_key = readFileSync(key + '.pub', 'utf8').trim();
-    writeFileSync(join(state, 'run.auto.tfvars.json'), JSON.stringify({ name, operator_ip, public_key }), fresh);
+    const boot_marker = randomBytes(32).toString('hex');
+    writeFileSync(join(state, 'run.auto.tfvars.json'),
+      JSON.stringify({ name, operator_ip, public_key, boot_marker }), fresh);
     await tofu('init', '-input=false', '-lockfile=readonly');
     signal.throwIfAborted();
     console.log('Creating ' + name + ' in nyc3. Check for leftover resources if interrupted.');
@@ -202,7 +233,7 @@ async function provision(dir, operator_ip, client, server) {
     await tofu('apply', '-input=false', '-auto-approve');
     const ip = (await tofu('output', '-raw', 'ipv4')).toString().trim();
     check(isIPv4(ip), 'droplet address');
-    await matrix(dir, client, server, ip);
+    await matrix(dir, client, server, ip, boot_marker);
   } catch (error) {
     if (destroy) console.error('Check DigitalOcean for any untracked resources named ' + name);
     throw error;

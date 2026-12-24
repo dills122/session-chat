@@ -5,7 +5,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { evidence } from './fast-droplet.mjs';
+import { evidence, provisionProblem } from './fast-droplet.mjs';
+
+test('provider diagnostics include only resource class, status and fixed reason', () => {
+  assert.equal(provisionProblem('POST /fake-token 403 Forbidden\n with digitalocean_ssh_key.run'),
+    'ssh_key / 403 / access');
+  assert.equal(provisionProblem('secret-material'), 'provider / unknown / unknown');
+});
 
 const adapter = `#!/bin/sh
 set -e
@@ -68,7 +74,7 @@ function trial(t, fault = 'ok') {
   for (const dir of [bin, temp, join(root, 'remote')]) mkdirSync(dir);
   writeFileSync(join(root, fault), '');
   // No system SSH, OpenTofu or adapter on the test PATH.
-  for (const name of ['cat', 'head', 'sleep', 'touch', 'rm', 'chmod']) {
+  for (const name of ['cat', 'head', 'sleep', 'touch', 'rm', 'chmod', 'sed']) {
     const source = ['/bin/', '/usr/bin/'].map(prefix => prefix + name).find(existsSync);
     symlinkSync(source, join(bin, name));
   }
@@ -81,15 +87,28 @@ function trial(t, fault = 'ok') {
     test -f main.tf && test -f .terraform.lock.hcl && test -f run.auto.tfvars.json
     echo "$1" >> "$HOME/actions"
     case "$1" in
-      apply) test ! -e "$HOME/apply-fail" ;;
+      apply)
+        sed -n 's/.*"boot_marker":"\\([a-f0-9]*\\)".*/\\1/p' run.auto.tfvars.json > "$HOME/marker"
+        test ! -e "$HOME/apply-fail" ;;
       output) echo 192.0.2.2 ;;
       destroy) test ! -e "$HOME/destroy-fail" ;;
     esac
   `);
   stub('ssh', `
-    case "$*" in *StrictHostKeyChecking=yes*smoke@192.0.2.2*) ;; *) exit 1 ;; esac
     test -z "\${DIGITALOCEAN_TOKEN:-}"
-    for command do :; done
+    for command do
+      case "$command" in UserKnownHostsFile=*) pins=\${command#*=} ;; esac
+    done
+    case "$*" in
+      *StrictHostKeyChecking=accept-new*smoke@192.0.2.2*)
+        test "$command" = 'umask 077; cat /run/session-smoke-ready'
+        if test -e "$HOME/booting"; then rm "$HOME/booting"; exit 255; fi
+        if test ! -e "$HOME/no-pin"; then echo pinned > "$pins"; fi
+        if test -e "$HOME/key"; then echo wrong; else cat "$HOME/marker"; fi
+        exit 0 ;;
+      *StrictHostKeyChecking=yes*smoke@192.0.2.2*) test -s "$pins" ;;
+      *) exit 1 ;;
+    esac
     cd "$HOME/remote"
     exec /bin/sh -c "$command"
   `);
@@ -107,13 +126,18 @@ function trial(t, fault = 'ok') {
   const remote = pkg('linux-x64', fault === 'revision' ? 'b' : 'a');
   const result = spawnSync(process.execPath, [resolve('scripts/fast-droplet.mjs'), '--live', '192.0.2.1', local, remote], {
     env: { PATH: bin, HOME: root, TMPDIR: temp, DIGITALOCEAN_TOKEN: 'fake-token' },
-    timeout: 15000, encoding: 'utf8',
-    input: { key: 'invalid\n', eof: '' }[fault] ?? 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI' + 'A'.repeat(43) + '\n',
+    timeout: 25000, encoding: 'utf8', input: '',
   });
   assert.ifError(result.error);
   const output = result.stdout + result.stderr;
   assert.doesNotMatch(output, /secret-|fake-token|192\.0\.2\./);
-  assert.equal(result.status, fault === 'ok' ? 0 : 1, output);
+  assert.equal(result.status, ['ok', 'booting'].includes(fault) ? 0 : 1, output);
+  if (existsSync(join(root, 'marker'))) {
+    const marker = readFileSync(join(root, 'marker'), 'utf8').trim();
+    assert.match(marker, /^[a-f0-9]{64}$/);
+    assert.ok(!output.includes(marker));
+  }
+  if (['key', 'no-pin'].includes(fault)) assert.ok(!existsSync(join(root, 'remote/adapter')));
   const actions = join(root, 'actions');
   assert.equal(existsSync(actions) ? readFileSync(actions, 'utf8') : '', {
     revision: '', 'apply-fail': 'init\napply\ndestroy\n',
@@ -125,7 +149,7 @@ function trial(t, fault = 'ok') {
 
 const options = { skip: !['linux', 'darwin'].includes(process.platform) };
 test('offline simulation covers both host roles and both policies', options, t => {
-  const report = trial(t);
+  const report = trial(t, 'booting');
   for (const host of ['local', 'droplet']) {
     for (const mode of ['auto', 'relay-only']) {
       assert.ok(report.includes(`host=${host} mode=${mode} host_path=relay join_path=relay->relay status=pass`));
@@ -133,7 +157,7 @@ test('offline simulation covers both host roles and both policies', options, t =
   }
 });
 for (const [fault, stage] of Object.entries({
-  revision: 'mixed revisions', key: 'host key', eof: 'host key input closed', oversize: 'local authority',
+  revision: 'mixed revisions', key: 'Droplet identity', 'no-pin': 'Droplet identity', oversize: 'local authority',
   'remote-oversize': 'remote authority', 'join-fail': 'droplet join', 'apply-fail': 'tofu apply',
   'destroy-fail': 'destroy',
 })) {
