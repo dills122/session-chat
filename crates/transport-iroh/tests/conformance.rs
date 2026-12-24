@@ -277,7 +277,7 @@ async fn assert_poll_payload_rejected(payload: Vec<u8>, now: u64) {
 async fn assert_wire_request_rejected(request: Vec<u8>) {
     let host = IrohFastEndpoint::bind_loopback().await.expect("bind host");
     let host_address = host.address();
-    let service = IrohFastMailboxService::new(policy());
+    let mut service = IrohFastMailboxService::new(policy());
     let server_task = tokio::spawn(async move {
         let link = host
             .accept(
@@ -287,7 +287,9 @@ async fn assert_wire_request_rejected(request: Vec<u8>) {
             )
             .await
             .expect("accept client");
-        service.serve_requests(link, 1, OPERATION_DURATION).await
+        service
+            .serve_authorized_requests(link, 1, OPERATION_DURATION, OPERATION_DURATION)
+            .await
     });
     let client_endpoint = IrohFastEndpoint::bind_loopback()
         .await
@@ -410,9 +412,10 @@ async fn direct_loopback_uses_the_common_delivery_contract() {
             .await
             .expect("accept client");
         service
-            .serve_requests(
+            .serve_authorized_requests(
                 server_link,
                 CONNECTED_DELIVERY_CONFORMANCE_REQUESTS_V1,
+                OPERATION_DURATION,
                 OPERATION_DURATION,
             )
             .await
@@ -743,7 +746,12 @@ async fn service_rejects_invalid_request_or_duration_bounds_before_reading() {
         let host_link = host_task.await.expect("host task");
         assert!(matches!(
             IrohFastMailboxService::new(policy())
-                .serve_requests(host_link, maximum_requests, operation_duration)
+                .serve_authorized_requests(
+                    host_link,
+                    maximum_requests,
+                    operation_duration,
+                    operation_duration
+                )
                 .await,
             Err(transport_iroh::IrohFastError::InvalidBound)
         ));
@@ -817,7 +825,7 @@ async fn service_outage_is_retryable_and_poisons_the_connected_adapter() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connected_mailbox_enforces_queue_cursor_and_acknowledgement_boundaries() {
-    const REQUESTS: usize = 18;
+    const REQUESTS: usize = 17;
 
     let now = unix_now();
     let host = IrohFastEndpoint::bind_loopback().await.expect("bind host");
@@ -846,6 +854,21 @@ async fn connected_mailbox_enforces_queue_cursor_and_acknowledgement_boundaries(
     let cloned_deposit = DepositRight::from_provider(deposit.provider().clone());
 
     let service_task = tokio::spawn(async move {
+        let denied = host
+            .accept(
+                None,
+                OPERATION_DURATION,
+                transport_iroh::MAX_FAST_FRAME_BYTES,
+            )
+            .await
+            .expect("accept unknown authority");
+        assert_eq!(
+            service
+                .serve_authorized_requests(denied, 1, OPERATION_DURATION, OPERATION_DURATION)
+                .await,
+            Err(transport_iroh::IrohFastError::PeerRejected)
+        );
+        // The original mailbox and listener must survive the denied peer.
         let server_link = host
             .accept(
                 None,
@@ -855,9 +878,39 @@ async fn connected_mailbox_enforces_queue_cursor_and_acknowledgement_boundaries(
             .await
             .expect("accept client");
         service
-            .serve_requests(server_link, REQUESTS, OPERATION_DURATION)
+            .serve_authorized_requests(
+                server_link,
+                REQUESTS,
+                OPERATION_DURATION,
+                OPERATION_DURATION,
+            )
             .await
     });
+    let control = LiveControl {
+        wall_now_unix_seconds: now,
+    };
+    let first_bytes = canonical(0x71, 0x81, now);
+    let second_bytes = canonical(0x72, 0x82, now);
+    let denied_endpoint = IrohFastEndpoint::bind_loopback()
+        .await
+        .expect("bind denied peer");
+    let denied_link = denied_endpoint
+        .connect_address(
+            host_address.clone(),
+            OPERATION_DURATION,
+            transport_iroh::MAX_FAST_FRAME_BYTES,
+        )
+        .await
+        .expect("connect denied peer");
+    let mut denied = IrohFastDelivery::new(denied_link).expect("bind denied peer");
+    let Err(failure) = denied
+        .deposit(&orphan_deposit, deposit_request(&first_bytes), &control)
+        .await
+    else {
+        panic!("mailbox absent from serving state must fail");
+    };
+    // No status reply on this path. The peer sees the closed link.
+    assert_eq!(failure.code(), TransportFailureCode::Unavailable);
     let client_endpoint = IrohFastEndpoint::bind_loopback()
         .await
         .expect("bind client");
@@ -870,22 +923,6 @@ async fn connected_mailbox_enforces_queue_cursor_and_acknowledgement_boundaries(
         .await
         .expect("connect client");
     let mut delivery = IrohFastDelivery::new(client_link).expect("bind exact Fast link limits");
-    let control = LiveControl {
-        wall_now_unix_seconds: now,
-    };
-    let first_bytes = canonical(0x71, 0x81, now);
-    let second_bytes = canonical(0x72, 0x82, now);
-
-    let unknown_authority = delivery
-        .deposit(&orphan_deposit, deposit_request(&first_bytes), &control)
-        .await;
-    let Err(unknown_authority) = unknown_authority else {
-        panic!("mailbox absent from serving state must fail");
-    };
-    assert_eq!(
-        unknown_authority.code(),
-        TransportFailureCode::InvalidAuthority
-    );
 
     let earlier_control = LiveControl {
         wall_now_unix_seconds: now - 2,
@@ -1322,7 +1359,9 @@ async fn local_preflight_rejects_scope_lifetime_and_byte_budget_violations() {
             )
             .await
             .expect("accept client");
-        service.serve_requests(link, 1, OPERATION_DURATION).await
+        service
+            .serve_authorized_requests(link, 1, OPERATION_DURATION, OPERATION_DURATION)
+            .await
     });
     let client_endpoint = IrohFastEndpoint::bind_loopback()
         .await
