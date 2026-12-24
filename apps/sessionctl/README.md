@@ -54,10 +54,12 @@ you must import the download separately before joining.
    if the connection closes before approval completes.
 3. Once connected, type a line and press Enter. Use `/help` for commands,
    `/status` for member count and time left or `/quit` to close. Keep each
-   line within 1,024 UTF-8 bytes. If you paste 1,025 to 4,096 bytes on
-   one line, chat discards it locally. Shorten the message and try again.
-   Longer lines stop input and end the session. Chat
-   shows one warning after four idle minutes unless the 30-minute session
+   line within 1,024 UTF-8 bytes. If chat receives a line of 1,025 to
+   4,096 bytes, it warns you and discards the line locally. Longer lines
+   stop input and end the session. Some terminals buffer less. On macOS,
+   if Enter stops responding after a long paste, try **Ctrl+U** to clear
+   the pending line, then type a shorter message.
+   Chat warns once after four idle minutes unless the 30-minute session
    limit comes first. Send a message to keep both sides active. Local
    commands leave your peer's five-minute idle timer unchanged.
 4. In the repeating menu, closing, cancelling or declining a session returns
