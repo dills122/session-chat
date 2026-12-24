@@ -1,8 +1,9 @@
 # Research backlog
 
-Use the [roadmap](ROADMAP_V2.md#current-target) for build order. Priorities
-below apply within each phase. Test the current terminal and Fast adapter
-first. Keep account proof fixtures offline until bridge trust is specified.
+Use the [build queue](ROADMAP_V2.md#build-queue) for engineering priorities
+and the [RC5 checklist](releases/v0.1.0-rc.5.md) for live tests. Research
+priorities apply within each phase. Keep account proof fixtures offline until
+bridge trust is specified.
 Update design docs and record foundational decisions in ADRs before adoption.
 
 ## Prioritization

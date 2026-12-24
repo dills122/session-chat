@@ -617,7 +617,7 @@ export function checkRepository(root) {
       checkJson(root, path, failures);
     }
     if (path.endsWith('evidence-manifest.txt')) checkEvidenceManifest(root, path, failures);
-    if (/^\.github\/workflows\/.*\.ya?ml$/.test(repositoryPath)) {
+    if (/^\.github\/(?:workflows\/.*|actions\/.*\/action)\.ya?ml$/.test(repositoryPath)) {
       checkWorkflow(root, path, failures);
     }
   }
