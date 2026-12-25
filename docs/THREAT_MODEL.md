@@ -546,6 +546,13 @@ conversation starts. A menu host can replace a waiting invitation with
 `/new`. Copies can still pass offline signature checks, but they name the
 retired endpoint and cannot join the new session.
 
+The waiting menu host's `/show` command trusts the local desktop and system
+environment. It passes only the host's current invitation path to a file
+selection helper. No shell, file handler or extra copy is needed. The path
+can appear in process listings and desktop history. A single worker waits
+for the helper, so a stalled launch leaves later requests with the terminal
+path and time display. A desktop may still process a request after cleanup.
+
 Local terminal input and output are trusted. The CLI refuses redirected chat,
 bounds input and filters peer control characters before display. Peers can
 still send misleading text. The client zeroizes its own queued lines, chat
