@@ -34,10 +34,10 @@ const CREDENTIAL_IDENTITY: [u8; 32] = [0xcc; 32];
 const HPKE_ENCAPSULATED_KEY: [u8; 32] = [0xee; 32];
 const HPKE_CIPHERTEXT: &[u8] = b"authenticated ciphertext";
 const INVITATION_V2_HEX: &str = include_str!("fixtures/signed-invitation-v2.hex");
-const ENDPOINT_HEX: &str = "8701050150666666666666666666666666666666665077777777777777777777777777777777582088888888888888888888888888888888888888888888888888888888888888881a6553ff10";
-const INNER_HEX: &str = "950104015011111111111111111111111111111111582022222222222222222222222222222222222222222222222222222222222222225044444444444444444444444444444444582029e5833a915a6429a4e3a7948475c338ef436eb82be89c92f059704403db9d5550999999999999999999999999999999991a6553f1011a6553ff105820aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01015820bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb4b6b65792d7061636b616765015820cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc5820805440ee48051fc82ea64d905acabff0d21780f7fcaba6900e0e41387b1d4a5701018701050150666666666666666666666666666666665077777777777777777777777777777777582088888888888888888888888888888888888888888888888888888888888888881a6553ff10";
-const OUTER_HEX: &str = "87010301501111111111111111111111111111111150444444444444444444444444444444445820eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee581861757468656e746963617465642063697068657274657874";
-const AAD_HEX: &str = "86010301501111111111111111111111111111111150444444444444444444444444444444445820eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+const ENDPOINT_HEX: &str = include_str!("fixtures/join-v1/endpoint.hex");
+const INNER_HEX: &str = include_str!("fixtures/join-v1/request.hex");
+const OUTER_HEX: &str = include_str!("fixtures/join-v1/protected.hex");
+const AAD_HEX: &str = include_str!("fixtures/join-v1/aad.hex");
 
 type DecodeError = fn(&[u8]) -> Option<WireError>;
 
@@ -102,17 +102,28 @@ fn invitation_v2() -> SignedCapabilityInvitationV2 {
 }
 
 fn response_endpoint() -> LocalWelcomeDepositEndpoint {
+    response_endpoint_at(EXPIRES_AT)
+}
+
+fn response_endpoint_at(expiry: u64) -> LocalWelcomeDepositEndpoint {
     LocalWelcomeDepositEndpoint::new(
         TRANSPORT_INSTANCE_ID,
         MAILBOX_ID,
         DepositCapability::new(DEPOSIT_CAPABILITY)
             .expect("the fixture deposit capability is nonzero"),
-        EXPIRES_AT,
+        expiry,
     )
     .expect("the response endpoint is structurally valid")
 }
 
 fn capability_join_request() -> CapabilityJoinRequest {
+    request_with(b"key-package".to_vec(), EXPIRES_AT).expect("valid inner fixture")
+}
+
+fn request_with(
+    package: Vec<u8>,
+    endpoint_expiry: u64,
+) -> Result<CapabilityJoinRequest, WireError> {
     let invitation = InvitationJoinBinding::new(
         INVITATION_ID,
         JOIN_CHALLENGE,
@@ -125,14 +136,17 @@ fn capability_join_request() -> CapabilityJoinRequest {
             .expect("the request binding is structurally valid");
     let mls = MlsKeyPackageBinding::new(
         KEY_PACKAGE_REFERENCE,
-        b"key-package".to_vec(),
+        package,
         CREDENTIAL_IDENTITY,
         leaf_signature_key(),
-    )
-    .expect("the MLS binding is structurally valid");
+    )?;
 
-    CapabilityJoinRequest::new(invitation, request, mls, response_endpoint())
-        .expect("the full inner request is structurally valid")
+    CapabilityJoinRequest::new(
+        invitation,
+        request,
+        mls,
+        response_endpoint_at(endpoint_expiry),
+    )
 }
 
 #[test]
@@ -292,32 +306,56 @@ fn round_trips_the_complete_inner_capability_join_request() {
 }
 
 #[test]
-fn rejects_response_endpoints_that_outlive_the_inner_request() {
-    let invitation = InvitationJoinBinding::new(
-        INVITATION_ID,
-        JOIN_CHALLENGE,
-        INVITATION_KEY_ID,
-        signing_key().verifying_key().to_bytes(),
-    )
-    .expect("the invitation binding is structurally valid");
-    let request = JoinRequestBinding::new(
-        JOIN_REQUEST_ID,
-        ISSUED_AT + 1,
-        EXPIRES_AT - 1,
-        REQUEST_NONCE,
-    )
-    .expect("the request binding is structurally valid");
-    let mls = MlsKeyPackageBinding::new(
-        KEY_PACKAGE_REFERENCE,
-        b"key-package".to_vec(),
-        CREDENTIAL_IDENTITY,
-        leaf_signature_key(),
-    )
-    .expect("the MLS binding is structurally valid");
-
+fn package_width_and_endpoint_expiry_are_independent() {
+    // Change only the package field and final endpoint expiry in the fixed
+    // vector. These definite-length CBOR headers are independent of the codec.
+    let baseline = decode_hex(INNER_HEX);
+    let offsets = top_level_field_offsets(&baseline);
+    let sizes: &[(usize, &[u8])] = &[
+        (1, &[0x41]),
+        (23, &[0x57]),
+        (24, &[0x58, 24]),
+        (255, &[0x58, 255]),
+        (256, &[0x59, 1, 0]),
+        (16_384, &[0x59, 0x40, 0]),
+    ];
+    for &(size, header) in sizes {
+        let package = vec![0x31; size];
+        for expiry in [EXPIRES_AT - 1, EXPIRES_AT, EXPIRES_AT + 1] {
+            let request = request_with(package.clone(), expiry);
+            if expiry > EXPIRES_AT {
+                assert_eq!(
+                    request.err(),
+                    Some(WireError::ResponseEndpointOutlivesRequest)
+                );
+                continue;
+            }
+            let mut expected = baseline[..offsets[14]].to_vec();
+            expected.extend_from_slice(header);
+            expected.extend_from_slice(&package);
+            expected.extend_from_slice(&baseline[offsets[15]..baseline.len() - 4]);
+            expected.extend_from_slice(&u32::try_from(expiry).unwrap().to_be_bytes());
+            let encoded = request.unwrap().encode_canonical().unwrap();
+            assert!(encoded == expected, "size {size}, endpoint expiry {expiry}");
+            let decoded = CapabilityJoinRequest::decode_canonical(&expected).unwrap();
+            assert!(decoded.key_package() == package);
+            assert_eq!(
+                decoded.response_endpoint().expires_at_unix_seconds(),
+                expiry
+            );
+        }
+    }
     assert_eq!(
-        CapabilityJoinRequest::new(invitation, request, mls, response_endpoint()).err(),
-        Some(WireError::ResponseEndpointOutlivesRequest)
+        request_with(Vec::new(), EXPIRES_AT).err(),
+        Some(WireError::EmptyKeyPackage)
+    );
+    let actual = MAX_JOIN_KEY_PACKAGE_BYTES + 1;
+    assert_eq!(
+        request_with(vec![0x31; actual], EXPIRES_AT).err(),
+        Some(WireError::KeyPackageTooLarge {
+            actual,
+            maximum: MAX_JOIN_KEY_PACKAGE_BYTES
+        })
     );
 }
 
