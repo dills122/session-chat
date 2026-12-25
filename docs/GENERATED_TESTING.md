@@ -101,6 +101,23 @@ TRANSPORT_MODEL_SEED=20261225 cargo test --workspace --all-features --locked --o
 Check that the requested test actually ran. A filter matching zero tests
 can exit successfully. The seed variables affect extended runs only.
 
+### Replay admission sequences
+
+The [admission sequence model](../apps/sessionctl/tests/admission_sequence_model.rs)
+alternates real capability sessions with the test-only account laboratory.
+The ordinary run uses 64 histories of up to 24 parts. A part is one action
+or an ordered piece of a normal flow. It requires joins after a failed
+account flow, targeted reviews, refusals and replays to be reached.
+
+```sh
+cargo test --locked --offline -p sessionctl --test admission_sequence_model -- --nocapture
+ADMISSION_MODEL_SEED=20261225 cargo test --locked --offline -p sessionctl --test admission_sequence_model -- --ignored --exact extended_sequences --nocapture
+```
+
+The extended run uses 512 histories of up to 48 parts. It is manual and has
+no scheduled job. An approval lost in a restart is rare in generated runs,
+so a named test covers it.
+
 ## Turn a failure into a regression
 
 - Record the revision, platform, toolchain, seed, limits, command and first

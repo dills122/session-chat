@@ -203,6 +203,17 @@ show that the driver kept the paths separate. They do not test a client that
 selects between live providers. Targeted runs send nothing, so protected
 delivery of account evidence is untested.
 
+The [sequence model](../apps/sessionctl/tests/admission_sequence_model.rs)
+generates consecutive sessions over the same steps. It varies the method,
+provider availability, saved account, disclosure, decisions, restart and
+replay. After every action it compares all four counts, the group's members
+and epoch, and which run's exact device was added. An invitation keeps the
+account it was issued for. Correcting the saved account needs a new invitation.
+
+Restart discards the host's in-memory invitation and pending work. Durable
+restart has [separate evidence](adr/0023-use-restartable-durable-capability-authorization-shadows.md).
+See [replay instructions](GENERATED_TESTING.md#replay-admission-sequences).
+
 ### Recommended flow
 
 1. The recipient creates or loads local device material and generates a fresh

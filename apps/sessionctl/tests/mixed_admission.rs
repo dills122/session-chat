@@ -2,6 +2,7 @@
 //! SEC-002, SEC-003 and SEC-005. The targeted path is a test-only laboratory
 //! that ends at review. Synthetic accounts and local delivery only.
 
+#[allow(dead_code, reason = "the #511 model uses the restart steps")]
 #[path = "support/mixed_admission.rs"]
 mod mixed_admission;
 #[path = "../examples/support/offline_proof.rs"]
@@ -189,7 +190,7 @@ fn a_targeted_proof_cannot_enter_capability_admission() {
         .accounts
         .prove(&targeted.guest, Choice::Share)
         .expect("proof");
-    targeted.open();
+    targeted.open().expect("fresh request opens");
     let request = &targeted.guest.0.request;
     let mut bytes = request.payload(proof.subject, proof.issued, proof.expires);
     bytes.extend_from_slice(&proof.signature.to_bytes());
@@ -221,7 +222,7 @@ fn a_capability_request_cannot_enter_targeted_review() {
     let mut lab = MixedLab::new();
     let capability = capability_run();
     let mut targeted = targeted_run(&lab.accounts, TARGET);
-    targeted.open();
+    targeted.open().expect("fresh request opens");
     // The host's real invitation signature is valid Ed25519 for another purpose.
     let replayed = Evidence {
         subject: TARGET,
@@ -268,12 +269,12 @@ fn a_capability_request_cannot_enter_targeted_review() {
 #[test]
 fn an_earlier_decision_or_request_cannot_admit_anyone_later() {
     let mut earlier = capability_run();
-    earlier.present();
+    assert!(earlier.present());
     let approved = earlier.decide(Approve).expect("explicit approval");
 
     let mut later = capability_run();
     assert!(!later.opens(&earlier.request));
-    later.present();
+    assert!(later.present());
     assert!(!later.add(approved), "approval belongs to another run");
     assert_eq!(later.membership(), Membership::HOST_ONLY);
     assert_eq!(earlier.membership(), Membership::HOST_ONLY);
@@ -293,14 +294,14 @@ fn an_earlier_proof_or_subject_cannot_satisfy_a_later_targeted_run() {
         .accounts
         .prove(&earlier.guest, Choice::Share)
         .expect("proof");
-    earlier.open();
+    earlier.open().expect("fresh request opens");
     earlier
         .review(&mut lab.accounts, &old_proof)
         .expect("earlier review");
 
     // The earlier subject was right. Its proof names another invitation.
     let mut later = targeted_run(&lab.accounts, TARGET);
-    later.open();
+    later.open().expect("fresh request opens");
     assert_eq!(
         later.review(&mut lab.accounts, &old_proof).err(),
         Some(Refusal::InvalidProof)
@@ -312,7 +313,7 @@ fn an_earlier_proof_or_subject_cannot_satisfy_a_later_targeted_run() {
         .accounts
         .prove(&other.guest, Choice::Share)
         .expect("proof");
-    other.open();
+    other.open().expect("fresh request opens");
     assert_eq!(
         other.review(&mut lab.accounts, &proof).err(),
         Some(Refusal::DifferentAccount)

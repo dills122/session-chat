@@ -1,4 +1,5 @@
-//! TEST-ONLY headless driver for runs that alternate admission methods (#484).
+//! TEST-ONLY headless driver for runs that alternate admission methods (#484,
+//! #511).
 //!
 //! Capability runs use the shipped admission, MLS and local mailbox code and
 //! can add a member. Targeted runs use the #483 laboratory provider and end at
@@ -9,6 +10,7 @@ use admission_capability::{
     ApprovedCapabilityAdmission, CapabilityAdmissionPolicy, CapabilityAdmissionVerifier,
     CapabilityApprovalOutcome, ManualApprovalDecision, PendingCapabilityApproval,
 };
+use ed25519_dalek::VerifyingKey;
 use session_admission::PendingAdmission;
 use session_core::{
     InvitationPolicy, InvitationRegistry, IssuedCapabilityInvitationV2,
@@ -247,8 +249,19 @@ pub struct CapabilityRun<H: SessionMlsConfig, G: SessionMlsConfig> {
     device: [u8; 32],
     request_id: [u8; 16],
     pending: Option<PendingCapabilityApproval>,
+    added: Option<[u8; 32]>,
     /// Bytes that crossed a boundary between the two clients.
     pub wire: Vec<Vec<u8>>,
+}
+
+fn invitation_registry() -> InvitationRegistry {
+    InvitationRegistry::new(InvitationPolicy::new(3_600, 5, 8).expect("invitation policy"))
+}
+
+fn admission_verifier() -> CapabilityAdmissionVerifier {
+    CapabilityAdmissionVerifier::new(
+        CapabilityAdmissionPolicy::new(3_600, 5, 8).expect("admission policy"),
+    )
 }
 
 pub fn capability_run() -> CapabilityRun<impl SessionMlsConfig, impl SessionMlsConfig> {
@@ -257,8 +270,7 @@ pub fn capability_run() -> CapabilityRun<impl SessionMlsConfig, impl SessionMlsC
     let generated = protector
         .generate_capability_invitation(NOW, NOW + 300)
         .expect("invitation");
-    let mut registry =
-        InvitationRegistry::new(InvitationPolicy::new(3_600, 5, 8).expect("invitation policy"));
+    let mut registry = invitation_registry();
     let issued = registry.issue_v2(generated, NOW).expect("issue");
     let descriptor = issued.encode_canonical().expect("descriptor");
     let validated = registry
@@ -301,15 +313,14 @@ pub fn capability_run() -> CapabilityRun<impl SessionMlsConfig, impl SessionMlsC
         registry,
         validated,
         issued,
-        verifier: CapabilityAdmissionVerifier::new(
-            CapabilityAdmissionPolicy::new(3_600, 5, 8).expect("admission policy"),
-        ),
+        verifier: admission_verifier(),
         guest,
         request,
         key_package,
         device: *exact.key_package_reference(),
         request_id,
         pending: None,
+        added: None,
         wire,
     }
 }
@@ -335,8 +346,10 @@ impl<H: SessionMlsConfig, G: SessionMlsConfig> CapabilityRun<H, G> {
             .is_ok()
     }
 
-    /// Verifies this run's request and holds it for a decision.
-    pub fn present(&mut self) {
+    /// Verifies this run's request and holds it for a decision. Returns false
+    /// when admission refuses it. A refusal leaves an earlier request waiting.
+    #[must_use]
+    pub fn present(&mut self) -> bool {
         let opened = AwsLcInvitationJoinProtector::new()
             .open_capability_request(
                 self.issued.private_key(),
@@ -344,19 +357,40 @@ impl<H: SessionMlsConfig, G: SessionMlsConfig> CapabilityRun<H, G> {
                 &self.request,
             )
             .expect("own request opens");
-        let verified = self
-            .verifier
-            .verify_and_reserve(opened, NOW)
-            .expect("own request verifies");
-        let pending = self
-            .verifier
-            .reserve_v2_for_approval(&mut self.registry, &self.validated, verified, NOW)
-            .expect("invitation is available");
+        let Ok(verified) = self.verifier.verify_and_reserve(opened, NOW) else {
+            return false;
+        };
+        let Ok(pending) = self.verifier.reserve_v2_for_approval(
+            &mut self.registry,
+            &self.validated,
+            verified,
+            NOW,
+        ) else {
+            return false;
+        };
         assert!(
             pending.approval_context().key_package_reference() == &self.device,
             "review must describe the requesting device"
         );
         self.pending = Some(pending);
+        true
+    }
+
+    pub const fn awaits_decision(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// Restarts the host's in-memory admission state. The invitation and any
+    /// pending request or approval are lost. Existing membership remains.
+    pub fn restart_host(&mut self) {
+        self.pending = None;
+        self.registry = invitation_registry();
+        self.verifier = admission_verifier();
+    }
+
+    /// The device added to the host group, taken from the committed Add.
+    pub const fn added_device(&self) -> Option<[u8; 32]> {
+        self.added
     }
 
     /// Records the host's explicit decision. Approval alone adds nobody.
@@ -386,10 +420,7 @@ impl<H: SessionMlsConfig, G: SessionMlsConfig> CapabilityRun<H, G> {
             return false;
         };
         let committed = prepared.apply(NOW).expect("MLS Add");
-        assert!(
-            committed.key_package_reference() == &self.device,
-            "only the approved device may be added"
-        );
+        self.added = Some(*committed.key_package_reference());
         let envelope = OpaqueEnvelope::new(
             fresh(),
             NOW + LIFETIME,
@@ -447,8 +478,12 @@ pub struct TargetedGuest(pub Guest);
 /// One targeted conversation. It ends at review.
 pub struct TargetedRun<C: SessionMlsConfig> {
     session: HostSession<C>,
+    issuer: VerifyingKey,
+    invitation: Invitation,
     pub provider: TargetedProvider,
     pub guest: TargetedGuest,
+    /// Evidence the host received but has not necessarily reviewed.
+    pub proof: Option<Evidence>,
 }
 
 pub fn targeted_run(
@@ -466,14 +501,14 @@ pub fn targeted_run(
     guest.request.invitation = invitation.id;
     guest.request.challenge = invitation.challenge;
     guest.request.request_id = fresh();
+    let issuer = accounts.issuer.verifying_key();
     TargetedRun {
         session,
-        provider: TargetedProvider::start(
-            accounts.issuer.verifying_key(),
-            invitation,
-            SeenRequests::default(),
-        ),
+        issuer,
+        invitation,
+        provider: TargetedProvider::start(issuer, invitation, SeenRequests::default()),
         guest: TargetedGuest(guest),
+        proof: None,
     }
 }
 
@@ -492,16 +527,35 @@ impl<C: SessionMlsConfig> TargetedRun<C> {
         }
     }
 
-    pub fn open(&mut self) {
+    pub fn open(&mut self) -> Result<(), Refusal> {
         let guest = &self.guest.0;
-        self.provider
-            .open(
-                guest.request.request_id,
-                guest.key_package.as_bytes(),
-                NOW + REQUEST_LIFETIME,
-                NOW,
-            )
-            .expect("fresh request opens");
+        self.provider.open(
+            guest.request.request_id,
+            guest.key_package.as_bytes(),
+            NOW + REQUEST_LIFETIME,
+            NOW,
+        )
+    }
+
+    /// Everything before review. Stops at the first refusal and never tries
+    /// another method.
+    pub fn request(&mut self, accounts: &mut AccountService, choice: Choice) -> Result<(), Stop> {
+        // Recheck the subject this invitation names. A later selection cannot
+        // rebind it, so stop before the guest discloses anything.
+        if accounts.lookup() != self.invitation.expected_subject {
+            return Err(Stop::StaleSelection);
+        }
+        let proof = accounts.prove(&self.guest, choice)?;
+        self.open().map_err(Stop::Host)?;
+        self.proof = Some(proof);
+        Ok(())
+    }
+
+    /// Restarts the host process. Only seen request IDs survive.
+    pub fn restart_host(&mut self) {
+        let empty = TargetedProvider::start(self.issuer, self.invitation, SeenRequests::default());
+        let seen = std::mem::replace(&mut self.provider, empty).stop();
+        self.provider = TargetedProvider::start(self.issuer, self.invitation, seen);
     }
 
     pub fn review(
@@ -565,13 +619,17 @@ impl MixedLab {
         let before = self.accounts.calls();
         let mut run = capability_run();
         assert_eq!(run.membership(), Membership::HOST_ONLY);
-        run.present();
+        assert!(run.present(), "fresh request waits for a decision");
         assert_eq!(run.membership(), Membership::HOST_ONLY, "before a decision");
         let end = match run.decide(decision) {
             None => End::Declined,
             Some(approved) => {
                 assert_eq!(run.membership(), Membership::HOST_ONLY, "before the Add");
                 assert!(run.add(approved), "own approval adds its device");
+                assert!(
+                    run.added_device() == Some(run.fresh().device),
+                    "only the approved device may be added"
+                );
                 run.join();
                 End::Joined
             }
@@ -582,7 +640,6 @@ impl MixedLab {
         self.finish(Method::Capability, end, before, membership)
     }
 
-    /// Stops at the first refusal. It never tries another method.
     pub fn targeted(&mut self, choice: Choice) -> Report {
         let before = self.accounts.calls();
         let mut run = targeted_run(&self.accounts, self.selection.subject);
@@ -603,12 +660,8 @@ impl MixedLab {
         run: &mut TargetedRun<impl SessionMlsConfig>,
         choice: Choice,
     ) -> Result<TargetedReview, Stop> {
-        // The host rechecks its saved choice and never rebinds it silently.
-        if self.accounts.lookup() != self.selection.subject {
-            return Err(Stop::StaleSelection);
-        }
-        let proof = self.accounts.prove(&run.guest, choice)?;
-        run.open();
+        run.request(&mut self.accounts, choice)?;
+        let proof = run.proof.take().expect("evidence arrived");
         run.review(&mut self.accounts, &proof).map_err(Stop::Host)
     }
 }

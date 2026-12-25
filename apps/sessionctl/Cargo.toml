@@ -39,6 +39,7 @@ libc.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 ed25519-dalek.workspace = true
+proptest.workspace = true
 test-private-dir = { version = "=0.1.0", path = "../../scripts/test-private-dir" }
 storage-sqlcipher-fault-vfs = { version = "=0.1.0", path = "../../crates/storage-sqlcipher-fault-vfs" }
 
