@@ -9,6 +9,7 @@ exact request replay record, approval result, advanced MLS snapshot and
 pending encrypted Welcome with deposit-only destination under one idempotency
 key. Network delivery stays separate. Failed delivery or acknowledgement
 cannot release the invitation, erase replay or reverse the MLS epoch.
+The guest's side is a separate, unadopted [proposal](GUEST_WELCOME_RECOVERY_V1.md).
 
 The bounded memory model injects faults deterministically.
 `storage-sqlcipher` exercises durable Welcome ownership across migration and

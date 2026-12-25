@@ -66,6 +66,7 @@ second membership, revive an acknowledged delivery or repeat an application
 event. Resolve uncertain commits with the authoritative owner before retrying.
 [ADR 0008](adr/0008-use-an-inviter-owned-transactional-invitation-lifecycle.md) ·
 [Outbox tests](../crates/storage-sqlcipher/tests/durable_outbox.rs) ·
+[Commit histories](../crates/storage-sqlcipher/src/commit_history.rs) ·
 [Mailbox tests](../crates/session-transport/tests/local_welcome_mailbox.rs).
 [ADR 0029](adr/0029-split-phase-one-crash-atomicity-from-rollback-resistance.md)
 separates crash recovery from stale snapshot rejection. The latter still needs
@@ -103,10 +104,12 @@ and refuse stale operations after removal or lock. Check a fresh authorized
 operation separately. Terminal cleanup must release owned handoff artifacts.
 [ADR 0016](adr/0016-use-a-session-scoped-sealed-vault-contract.md) ·
 [Invitation model](../crates/session-core/tests/invitation_model.rs) ·
+[Commit clock](../crates/storage-sqlcipher/src/commit_clock.rs) ·
 [Terminal tests](../apps/sessionctl/tests/terminal_chat.rs).
 Closing a local client cannot ensure remote erasure or revoke copies.
-These checks use supplied or laboratory time. Expiry across system sleep or a
-regressing clock [remains open](plans/POLICY_BEFORE_CONTACT.md#current-clocks).
+These checks use supplied or laboratory time. The durable commit refuses a
+regressing elapsed clock. Expiry across system sleep or a regressing Unix clock
+[remains open](plans/POLICY_BEFORE_CONTACT.md#current-clocks).
 
 ## SEC-010 · Claims stay within the evidence
 

@@ -1,8 +1,10 @@
 # Policy before contact
 
 2026-12-25 · Decision table for [#480](https://github.com/dills122/session-chat/issues/480),
-checked against source at `479e4fd`. Rows changed by [#481](https://github.com/dills122/session-chat/issues/481)
-and [#482](https://github.com/dills122/session-chat/issues/482) say so.
+checked against source at `479e4fd`. Rows changed by [#481](https://github.com/dills122/session-chat/issues/481),
+[#482](https://github.com/dills122/session-chat/issues/482),
+[#398](https://github.com/dills122/session-chat/issues/398), [#509](https://github.com/dills122/session-chat/issues/509)
+and [#483](https://github.com/dills122/session-chat/issues/483) say so.
 
 Each client decides whether it may make contact, using its own policy,
 before it starts an endpoint or calls a provider. This table says who decides,
@@ -188,9 +190,8 @@ establish protection against a malicious local clock.
 
 ### Time at durable commit
 
-The store decides at the last moment before writing. Coordinate implementation
-with [#398](https://github.com/dills122/session-chat/issues/398). That
-issue owns the storage code and the [transaction specification](../specs/INVITER_JOIN_TRANSACTION_V1.md).
+The store decides at the last moment before writing. The
+[transaction specification](../specs/INVITER_JOIN_TRANSACTION_V1.md) describes the implementation.
 
 1. Read the clock after acquiring the write lock and before the first write.
    A value sampled by the caller before a lock wait is too early.
@@ -205,16 +206,16 @@ issue owns the storage code and the [transaction specification](../specs/INVITER
 6. If the commit may have succeeded, ask the store. Expiry never hides an
    existing committed result and never turns an uncertain one into a failure.
 
-Staging time plus measured elapsed time covers database lock waits and delays
-after the staging reading while the system runs. It misses any wait between the
-caller's Unix reading and the staging reading. It also cannot rule out a system
-sleep between staging and commit.
-Closing that gap needs a second Unix reading under the lock, which is an
+Since #398 the store reads elapsed time as soon as staging is requested. Waits
+for its own mutex, for the database lock and for the application all count while
+the system runs. Two gaps remain. Nothing measures the time between the
+caller's Unix reading and the staging request, and a system sleep may not count.
+Closing them needs a second Unix reading under the lock, which is an
 [unadopted boundary change](#boundary-changes-not-adopted).
 
 #### Rounding elapsed time
 
-The code at `479e4fd` adds whole elapsed seconds, rounded down, to a Unix time
+The code adds whole elapsed seconds, rounded down, to a Unix time
 that is already in whole seconds. For an expiry two seconds after staging,
 elapsed times of 1.0 and 1.999 seconds commit and 2.0 seconds refuses. The
 computed time can lag by almost two seconds. Because expiry is a whole second,
@@ -223,12 +224,11 @@ a commit can land less than one second after it.
 Rounding elapsed time up removes that late window and refuses less than one
 second early. Keeping subseconds in the elapsed time alone does not remove it,
 because the staging time has already lost its fraction. This table recommends
-rounding up. [#398](https://github.com/dills122/session-chat/issues/398) keeps
-rounding down until that is decided.
+rounding up. The implementation of [#398](https://github.com/dills122/session-chat/issues/398) still rounds
+down, and that choice is undecided.
 
-These bounds assume no wait before the staging reading. The store takes that
-reading after waiting for its own mutex, and does not count or bound the wait.
-Neither rounding choice corrects this.
+These bounds assume the caller requests staging immediately after reading Unix
+time. Any longer gap adds to the delay, and neither rounding choice corrects it.
 
 ## Bounded retry and restart authority
 
@@ -313,17 +313,17 @@ through operator A. The guest has sent its request.
 *Partial* means some of the requirement is enforced. *Gap* means no such check
 exists on this path. A component check does not establish the whole flow.
 
-| Rows | Status | What the code does at `479e4fd` | Missing, and where it is tracked |
+| Rows | Status | What the code does | Missing, and where it is tracked |
 | --- | --- | --- | --- |
 | K1–K10 | Partial | Since #481, [`decide_route_v1`](../../crates/session-transport/src/route_policy.rs) takes the intersection and binds one profile. [Tests](../../crates/session-transport/tests/route_policy.rs) cover each row and every combination of profile statements. | The realm and invitation inputs are synthetic. No realm authority exists, the terminal passes "not required" and today's invitation is always silent. |
 | S1-H | Enforced in the terminal | Since #481, [`run_role`](../../apps/sessionctl/src/l1_process/chat.rs) needs a permit before it creates a runtime, endpoint or invitation. [Offline tests](../../apps/sessionctl/src/l1_process/chat/route.rs) run the real host role with no guest present. | Choosing Host is still the explicit choice of Fast. The terminal has no setting for another profile. `sessionctl-net` and `sessionctl-fast-adapter` start public endpoints without this check. |
 | S2-G, S4-G contact | Partial | The guest [verifies the file and host binding](../../apps/sessionctl/src/l1_process/chat_invitation.rs) before binding. [Cancelling review makes no connection](../../apps/sessionctl/tests/terminal_chat.rs). Since #481, the guest role needs its own permit after that check and before an endpoint, [even with a valid invitation](../../apps/sessionctl/src/l1_process/chat/route.rs). | Invitation validity uses a fixed laboratory time. Policy is not read again between endpoint startup and connection. No independent recipient expectation, [#485](https://github.com/dills122/session-chat/issues/485). |
-| S3 | Partial | Live admission supports [secret capability only](../../crates/session-admission/src/lib.rs), so there is no provider to call. The [GitHub example](../adr/0039-preview-github-targeting-offline.md) is offline and separate. | Refusal and issuer egress with a second provider, [#483](https://github.com/dills122/session-chat/issues/483) and [#484](https://github.com/dills122/session-chat/issues/484) |
+| S3 | Partial | Live admission supports [secret capability only](../../crates/session-admission/src/lib.rs), so there is no provider to call. The [GitHub example](../adr/0039-preview-github-targeting-offline.md) is offline and separate. Since #483, a [test-only laboratory](../../apps/sessionctl/tests/signed_admission_lab.rs) counts zero issuer contacts when the guest declines, and stops at review. | Shared approval support for a second method, and proof that provider failure leaves capability chat alone, [#484](https://github.com/dills122/session-chat/issues/484) |
 | S4-H reserve, approve | Enforced | [Admission](../../crates/admission-capability/tests/capability_approval.rs) rechecks request, endpoint and invitation expiry at decision, prepare and apply. The [prompt test](../../apps/sessionctl/src/l1_process/chat.rs) covers just before, equality and after. | Prompt behavior across system sleep is untested. Human comparison cannot be observed. |
-| S4-H commit | Partial | [`commit_inviter`](../../crates/storage-sqlcipher/src/transactions.rs) samples elapsed time after taking the lock and rechecks before writing. [One test](../../crates/storage-sqlcipher/tests/durable_authorization.rs) lets a request expire between staging and commit. | [Rounding down](#rounding-elapsed-time) can accept a commit less than one second late. The wait for the store mutex before the staging reading is not counted and has no bound. The clock is not injected, and system sleep is not covered. [#398](https://github.com/dills122/session-chat/issues/398). |
+| S4-H commit | Partial | Since #398, [the commit clock](../../crates/storage-sqlcipher/src/commit_clock.rs) counts store, lock and application waits from the staging request, reads again under the write lock and refuses regression. Since #509, [54 histories](../../crates/storage-sqlcipher/src/commit_history.rs) cross request, invitation and outbox deadlines, lose replies, stop, reopen and recover. A refusal leaves no member, Welcome or consumed invitation. | [Rounding down](#rounding-elapsed-time) can accept a commit less than one second late. Time before the staging request and system sleep are not measured. Reopening happens in one process. |
 | S5-H deliver | Partial | The [coordinator](../../crates/session-transport/src/coordinator.rs) makes one attempt per lease within a time budget. [Three attempts at most](../../crates/storage-sqlcipher/tests/durable_outbox.rs) are stored per Welcome. Since #482, `run_once_on_route` also checks the route before leasing. | Current clients still call the ungated `run_once`, with in-process or local file adapters. The terminal sends its Welcome on the open link without rechecking policy. An item with less life left than one full lease is not leased, although it has not expired. |
 | S5-G import | Partial | The laboratory guest imports into memory, then acknowledges its own local mailbox. The [durable joiner commit](../../crates/storage-sqlcipher/tests/joiner_transaction.rs) is atomic but receives no time. | Expiry at guest commit and acknowledgement after restart. [Proposed contract](../specs/GUEST_WELCOME_RECOVERY_V1.md) for [#486](https://github.com/dills122/session-chat/issues/486). |
-| S5-G ready, S5-H ready | Partial | The guest sends an encrypted ready message after MLS validation. The host waits for it. | The guest does not compare the creator with an expectation, [#485](https://github.com/dills122/session-chat/issues/485) |
+| S5-G ready, S5-H ready | Partial | The guest sends an encrypted ready message after MLS validation. The host waits for it. | The guest does not compare the creator with an expectation. The [comparison of options](../research/RECIPIENT_AUTHENTICATION.md#two-ways-to-authorize-the-creator) for [#485](https://github.com/dills122/session-chat/issues/485) recommends keeping this unavailable. |
 | S6 retry | Partial | Fast declares that its coordinator owns retries. A [failed connection cannot be reused](../../crates/transport-iroh/tests/conformance.rs). The host accepts at most 32 candidates under one deadline. The terminal guest has no retry. Since #482, [`decide_retry_v1`](../../crates/session-transport/src/route_policy.rs) reruns the whole decision and requires the original profile, operator settings and adapter. A new terminal session [reads policy again](../../apps/sessionctl/src/l1_process/chat/route.rs). | A change during a running attempt needs cancellation. Time is compared only with the original selection. Activity inside the Fast library is not counted. |
 | S6 restart | Partial | [Store recovery](../../crates/storage-sqlcipher/tests/durable_authorization.rs) abandons approvals from before a restart and resolves the exact commit result. Handles from an earlier open are refused. The terminal never resumes. Since #482, a gated retry without a binding [refuses](../../apps/sessionctl/tests/route_retry.rs). | The store keeps no selected profile or operator, so a restarted host cannot resume a gated delivery. Persisting the binding is [not adopted](#boundary-changes-not-adopted). |
 
@@ -333,9 +333,9 @@ exists on this path. A component check does not establish the whole flow.
 | --- | --- | --- |
 | Equality | Enforced per component | Tested for the [invitation](../../crates/session-core/tests/invitation_model.rs), prompt, [outbox](../../crates/storage-sqlcipher/tests/durable_outbox.rs) and [inbox](../../crates/session-storage/tests/inbox_history.rs). No role status exists to test. |
 | Host wait within invitation life | Gap | Both are five minutes. The wait starts after issuance and is not capped by the invitation expiry. |
-| Unknown Unix time | Partial | [Dispatch](../../crates/session-transport/tests/dispatch_contract.rs) refuses before adapter work. Core, storage and the vault take a plain number and cannot express unknown, so their callers must refuse. |
+| Unknown Unix time | Partial | [Dispatch](../../crates/session-transport/tests/dispatch_contract.rs) refuses before adapter work. Core, storage and the vault take a plain number and cannot express unknown, so their callers must refuse. The elapsed clock has no unavailable result, so the commit tests cover regression and overflow only. |
 | Regressing Unix time | Gap | No owner remembers the latest time it accepted. The core check is stateless, so an earlier value can pass after a later one failed. The store does retire an invitation it has seen expire. |
-| Regressing elapsed time | Gap | The commit path uses `Instant::elapsed`, which returns zero instead of reporting regression. |
+| Regressing elapsed time | Enforced at commit | Since #398, a reading earlier than staging refuses before any write, and the staged attempt cannot be reused. Other elapsed waits have no such test. |
 | System sleep | Gap | The vault model has a [sleep event](../../crates/session-storage/tests/vault_lifecycle.rs) that seals it. Nothing connects this to an operating system. Live waits use the elapsed clock alone. |
 | One time domain | Gap | Terminal admission uses a [fixed laboratory time](../../apps/sessionctl/src/lib.rs) in 2030. Welcome dispatch reads the real system clock against those future expiries. The terminal therefore gives no evidence about real credential or outbox expiry. |
 | Restart | Partial | No elapsed reading is persisted. There is no stored lower bound for Unix time, and an [older snapshot](../adr/0029-split-phase-one-crash-atomicity-from-rollback-resistance.md) could remove one. |
@@ -370,7 +370,7 @@ ADR and a [threat model](../THREAT_MODEL.md) update in the same change before us
 ## Fixtures for the next work
 
 [#481](https://github.com/dills122/session-chat/issues/481) and
-[#482](https://github.com/dills122/session-chat/issues/482) should turn the
+[#482](https://github.com/dills122/session-chat/issues/482) turned the
 two traces into deterministic tests. For each client count endpoint, lookup,
 relay, directory, issuer, peer and off-profile attempts, including failures.
 Test K1 as the positive control, or a gate that refuses everything will pass.
@@ -434,6 +434,7 @@ cargo test --locked --offline -p session-transport --test coordinator
 cargo test --locked --offline -p sessionctl --lib l1_process::chat::route
 cargo test --locked --offline -p sessionctl --test route_retry
 cargo test --locked --offline -p sessionctl --test route_history_model -- --nocapture
+cargo test --locked --offline -p storage-sqlcipher --all-features --lib
 node scripts/check-repository.mjs
 git diff --check
 ```
