@@ -27,7 +27,7 @@ enum Source {
     Manual(tests::ManualClock),
 }
 
-/// Caller time paired with the monotonic reading taken as the owner stages.
+/// Caller time paired with the monotonic reading taken as staging is requested.
 #[derive(Clone, Copy)]
 pub(super) struct StagedTime {
     unix_seconds: u64,
@@ -49,6 +49,7 @@ impl CommitClock {
         }
     }
 
+    /// Call on entry, before waiting for the store, so that wait counts.
     pub(super) fn stage(&self, now_unix_seconds: u64) -> StagedTime {
         StagedTime {
             unix_seconds: now_unix_seconds,
@@ -74,7 +75,7 @@ fn advance(unix_seconds: u64, elapsed: Duration) -> Result<u64, StoreError> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex, Weak};
+    use std::sync::{Arc, Mutex, Weak, mpsc};
 
     use mls_rs_core::group::{GroupState, GroupStateStorage};
     use rusqlite::Connection;
@@ -129,10 +130,12 @@ mod tests {
         }
 
         pub(super) fn read(&self) -> Instant {
+            // Sample first: a probe may let another thread move the clock.
+            let reading = self.origin + *self.offset.lock().expect("offset");
             if let Some(probe) = self.on_read.lock().expect("probe").as_mut() {
                 probe();
             }
-            self.origin + *self.offset.lock().expect("offset")
+            reading
         }
 
         fn advance(&self, elapsed: Duration) {
@@ -219,8 +222,19 @@ mod tests {
         /// before the provider callback reaches SQLCipher.
         fn run(
             &self,
+            case: (Staging, Deadline),
+            life: Duration,
+            between: impl FnOnce(&Self),
+        ) -> Effects {
+            self.run_with(case, life, |_| {}, between)
+        }
+
+        /// As `run`, with `before` called as the last step ahead of staging.
+        fn run_with(
+            &self,
             (staging, deadline): (Staging, Deadline),
             life: Duration,
+            before: impl FnOnce(&Self),
             between: impl FnOnce(&Self),
         ) -> Effects {
             let limit = |candidate| {
@@ -273,6 +287,7 @@ mod tests {
                         limit(Deadline::Outbox),
                     )
                     .expect("bounded transaction");
+                    before(self);
                     self.storage
                         .stage_inviter(transaction, NOW, PersistenceFault::None)
                         .expect("transaction staged");
@@ -282,6 +297,7 @@ mod tests {
                 Staging::Bound => {
                     self.reserve(limit(Deadline::Reservation));
                     self.durable_add(group_id, validated, |binding| {
+                        before(self);
                         self.storage
                             .stage_bound_inviter(
                                 binding,
@@ -331,6 +347,7 @@ mod tests {
                         .expect("membership authorized");
                     let attempt_id = *membership.attempt_id();
                     let succeeded = self.durable_add(group_id, validated, |binding| {
+                        before(self);
                         self.storage
                             .stage_authorized_inviter(
                                 membership,
@@ -608,7 +625,7 @@ mod tests {
     }
 
     #[test]
-    fn staging_reads_under_the_store_mutex_and_commit_reads_under_the_write_lock() {
+    fn staging_reads_before_the_store_mutex_and_commit_reads_under_the_write_lock() {
         for case in CASES {
             let fixture = Fixture::new();
             let reads = Arc::new(Mutex::new(Vec::new()));
@@ -629,9 +646,46 @@ mod tests {
             assert_eq!(fixture.run(case, DAY, |_| {}), COMMITTED, "{case:?}");
             assert_eq!(
                 *reads.lock().expect("reads"),
-                [(false, true), (false, false)],
+                [(true, true), (false, false)],
                 "{case:?}"
             );
+        }
+    }
+
+    #[test]
+    fn time_spent_waiting_for_the_store_before_staging_counts() {
+        // No SQL lock is held here. Another user of the same open store owns
+        // its mutex while the staging call waits.
+        const FAILURE_BOUND: Duration = Duration::from_secs(10);
+        for case in CASES {
+            let life = Duration::from_secs(120);
+            let fixture = Fixture::new();
+            let mut holder = None;
+            let effects = fixture.run_with(
+                case,
+                life,
+                |fixture| {
+                    let (reading, was_read) = mpsc::channel();
+                    *fixture.clock.on_read.lock().expect("probe") = Some(Box::new(move || {
+                        let _ = reading.send(());
+                    }));
+                    let (holding, is_held) = mpsc::channel();
+                    let owner = Arc::clone(&fixture.storage.inner);
+                    let clock = fixture.clock.clone();
+                    holder = Some(std::thread::spawn(move || {
+                        let guard = owner.lock().expect("store mutex");
+                        holding.send(()).expect("staging side is waiting");
+                        let read_before_wait = was_read.recv_timeout(FAILURE_BOUND).is_ok();
+                        clock.advance(life);
+                        drop(guard);
+                        read_before_wait
+                    }));
+                    is_held.recv().expect("store mutex is held");
+                },
+                |_| {},
+            );
+            let read_before_wait = holder.expect("holder").join().expect("holder finished");
+            assert_eq!((read_before_wait, effects), (true, REFUSED), "{case:?}");
         }
     }
 

@@ -771,6 +771,7 @@ impl SqlCipherStorage {
         now_unix_seconds: u64,
         fault: PersistenceFault,
     ) -> Result<(), StoreError> {
+        let staged_time = self.commit_clock.stage(now_unix_seconds);
         validate_inviter(&transaction, now_unix_seconds)?;
         if transaction.bound_welcome.is_some() {
             return Err(StoreError::Rejected);
@@ -786,7 +787,7 @@ impl SqlCipherStorage {
             transaction,
             authorization: None,
             addition: None,
-            staged_time: self.commit_clock.stage(now_unix_seconds),
+            staged_time,
             fault,
         });
         Ok(())
@@ -801,6 +802,7 @@ impl SqlCipherStorage {
         now_unix_seconds: u64,
         fault: PersistenceFault,
     ) -> Result<(), StoreError> {
+        let staged_time = self.commit_clock.stage(now_unix_seconds);
         if !Arc::ptr_eq(&self.lease_scope, &authorization.open_scope)
             || transaction.bound_welcome.is_none()
         {
@@ -837,7 +839,7 @@ impl SqlCipherStorage {
             transaction,
             authorization: Some(authorization),
             addition: Some(addition),
-            staged_time: self.commit_clock.stage(now_unix_seconds),
+            staged_time,
             fault,
         });
         Ok(())
@@ -852,6 +854,7 @@ impl SqlCipherStorage {
         now_unix_seconds: u64,
         fault: PersistenceFault,
     ) -> Result<(), StoreError> {
+        let staged_time = self.commit_clock.stage(now_unix_seconds);
         validate_inviter(&transaction, now_unix_seconds)?;
         if transaction.bound_welcome.is_none() {
             return Err(StoreError::Rejected);
@@ -867,7 +870,7 @@ impl SqlCipherStorage {
             transaction,
             authorization: None,
             addition: Some(addition),
-            staged_time: self.commit_clock.stage(now_unix_seconds),
+            staged_time,
             fault,
         });
         Ok(())
