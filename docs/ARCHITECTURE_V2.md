@@ -46,6 +46,33 @@ Identity providers do not send chat messages. Transports do not evaluate
 identity claims. Rendezvous services do not decide MLS membership. Only an
 admitted client holds session keys.
 
+## Platform boundaries
+
+The [roadmap](ROADMAP_V2.md#build-queue) prioritizes the behavior any client
+must reproduce. The existing terminal and headless tools exercise different
+paths through the Rust implementation. They do not establish independent
+client interoperability.
+
+| Question | Authority | Evidence to carry between implementations |
+| --- | --- | --- |
+| May this client start an operation? | Local policy constrained by the realm, the invitation and available provider capabilities | Allowed and prohibited effects before first contact and on retry |
+| May this guest join? | Admission provider, explicit inviter decision and exact MLS Add | Versioned proof binding and refusal cases for the proposed guest device |
+| Is this the expected recipient? | Independent guest expectation and authenticated creator evidence, still under research | Stop before unapproved contact and again before readiness on a changed creator |
+| Has membership committed? | Each client's durable transaction owner for its own state | Exact recovery after an interrupted write without repeating Add |
+| Who can deliver or collect an item? | Service-specific, scoped deposit, receive and acknowledgement rights | Foreign rights fail even if an opaque identifier is known |
+
+These are conformance targets. Local policy across profiles, verified
+recipients and durable remote mailboxes remain open. A second client may
+reuse the Rust core or implement the same versioned protocol. Test agreement
+on accept, refuse, retry and expiry. Treat native bindings, browser code
+delivery and remote APIs as separate security decisions.
+
+For a fresh session, test an independently operated directory, sealed
+invitation store or session mailbox one role at a time. Only the affected
+service's routing and rights should change. A combined operator may observe
+more metadata. Hosting a service confers no membership or decryption right.
+See [operator visibility and substitution](research/INDEPENDENT_TRUST_SERVICES.md).
+
 ## Core components
 
 ### Client
@@ -303,9 +330,10 @@ The request uses RFC 9180 PSK mode with the secret invitation capability and an
 invitation-scoped X25519 recipient key. The exact signed invitation, visible
 outer header, HPKE contexts, inner request, KeyPackage tuple, verifier, protocol
 selection, and local response descriptor are cross-checked before mutation.
-The current adapter can encrypt the complete request. No rendezvous service or
-transport is connected, so repository evidence does not yet establish that all
-future transmitted requests pass through this boundary.
+The headless laboratory protects the complete request over local test
+channels. [Terminal Chat](adr/0038-interactive-fast-terminal.md) carries a
+protected request over one live Fast link. A hosted rendezvous service
+and its corresponding ingress checks remain future work.
 
 The accepted Phase 1 response endpoint has no URL, hostname, generic route,
 realm, receive, acknowledgement, or rotation field. Those require later
@@ -313,7 +341,7 @@ transport-specific schemas rather than an extension to the local profile.
 
 ### Admission and MLS join
 
-After approval:
+The durable inviter follows this sequence.
 
 1. The inviter validates the admission proof, invitation binding, expiry,
    replay identifier, and exact admission-to-KeyPackage binding from ADR 0009.
@@ -321,13 +349,12 @@ After approval:
 3. The inviter records explicit approval or releases the reservation on rejection.
 4. The inviter consumes the opaque one-shot `VerifiedAdmission` to construct an
    MLS Add and Commit with its owned, exact verified KeyPackage.
-5. MLS epoch/group state, request replay state, invitation consumption,
-   approval/result state, and the exact encrypted Welcome plus a durable outbox
-   job with an idempotency key commit atomically.
-6. The group advances to a new epoch.
-7. The committed outbox delivers the Welcome idempotently to a separately
-   authorized response endpoint; delivery failure does not undo membership and
-   a restart resumes the outbox job.
+5. The applied Add advances the in-memory epoch. Durable mode withholds
+   transport outputs until the post-Add MLS state, replay, invitation
+   consumption, approval result and exact Welcome outbox commit together.
+6. The committed outbox may release the Welcome to the authorized response
+   endpoint. The laboratory can recover the exact job after restart.
+   The interactive terminal cannot resume a closed conversation.
 
 A verified rejection or failure before the transaction releases the invitation
 reservation. Once commit begins, an ambiguous result is recovered from durable

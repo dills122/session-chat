@@ -74,7 +74,8 @@ channel within five minutes. Include the displayed ID for RC6 or the
 and leaves the folder in place. On the guest, replace `invitation.v2` in
 the example with the actual downloaded filename. For `import`, choose a
 new destination. For `join`, replace `HOST_ID` with that ID.
-Compare the displayed codes through the trusted channel. A match alone cannot verify
+Compare the displayed codes independently over a separate trusted channel.
+If you cannot check, decline. A match alone cannot verify
 the guest’s identity. If they match and you trust the guest, type **`/approve`**
 on the **host only** within 60 seconds. You can leave off the code. Otherwise use
 `/reject`. The guest waits for **Connected** or types `/quit` to cancel.

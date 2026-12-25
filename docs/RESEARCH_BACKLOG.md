@@ -12,6 +12,18 @@ Update design docs and record foundational decisions in ADRs before adoption.
 - **P1** blocks a product profile or first implementation.
 - **P2** is useful exploration after the core is proven.
 
+## Questions for the platform plan
+
+Use the [scenario review](plans/FIRST_CONTACT_GAP_REVIEW.md#implementation-order)
+for dependencies. The decisions below precede claims about deployed systems.
+
+| Cases | Open decision | Evidence needed |
+| --- | --- | --- |
+| A03–A05, P01–P02 | Which decisions and clocks govern the next local effect? | Independent client traces at timeout, cancellation, initial contact, outage and restart |
+| C01–C03 | How does a second proof method preserve provider-free admission? | Synthetic refusal, replay and capability isolation before the [bridge decision](#github-identity) |
+| B01–B07 | Who establishes a recipient expectation and binds it to the eventual creator? | Compare [early and late authorization](research/RECIPIENT_AUTHENTICATION.md#choices-for-a-later-protocol-review), issuer changes, staleness and revocation |
+| D03–D09, P03 | What survives lock, duplicate delivery, operator change and rollback? | Exact import recovery, independent freshness or explicit reset, and successful authorized resume alongside refusal cases |
+
 ## Cryptographic protocol
 
 ### Decision recorded: MLS implementation selection
@@ -272,8 +284,9 @@ receipt handles separately from non-authorizing cursors and delivery IDs.
 
 ### P0: desktop security boundary and UI framework
 
-- Validate approval, evidence, fingerprint, and transport-profile UX with the
-  early fixture-driven prototype in `PRODUCT_V2.md`.
+- After the headless cases, use synthetic fixtures or the terminal to check
+  comprehension of approval, device changes, provider use and metadata.
+  This decision gates desktop work only.
 - Evaluate Tauri's command/permission boundary and alternative desktop shells.
 - Select the UI framework only after privilege separation, update signing,
   accessibility, packaging, and dependency surface are compared.

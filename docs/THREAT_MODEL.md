@@ -36,6 +36,30 @@ distinguishes test results from design requirements.
 - ADR 0012 isolates two-party MLS behind a reduced-feature provider.
   The lack of a full independent mls-rs audit remains a release risk.
 
+### Platform validation priorities
+
+The [first-contact review](plans/FIRST_CONTACT_GAP_REVIEW.md) identifies
+where existing controls stop. These are test obligations and open risks.
+
+- **A03–A05.** Separate a copied proof from a fresh request by someone
+  holding the same invitation. The latter can reach human review.
+  A successful command cannot prove an independent comparison.
+- **B01–B07.** A substituted recipient can receive contact metadata even
+  if a later check prevents chat. Test an independently expected destination
+  before contact and a matching creator before readiness. Role, person
+  and account control require different evidence. No such desk verification
+  is implemented.
+- **C01–C03 and P01–P03.** A previous account choice, directory lookup,
+  service outage or retry must not silently disclose identity or relax
+  route policy. Count attempted effects on each client, including startup.
+- **D01–D09.** A successful deposit does not establish durable import.
+  Separate local arrival, import, remote acknowledgement and human receipt.
+  Restoring a consistent stale snapshot can also restore a locally stored
+  maximum generation. [ADR 0029](adr/0029-split-phase-one-crash-atomicity-from-rollback-resistance.md)
+  keeps rollback resistance open.
+
+### Dependency context
+
 ADR 0036 records the TLS and AWS-LC remediation for RUSTSEC-2026-0285.
 The fix used `rustls` 0.23.45 for the reported TLS 1.3 encryption-level
 crossing. RC5 locks 0.23.49.

@@ -2,7 +2,7 @@
 
 ## Scope And Enforcement
 
-Use this guidance for the Rust workspace under `crates/`.
+Use this guidance for Rust workspace members under `crates/` and `apps/`.
 
 Repository-specific instructions and closer-scoped steering take precedence.
 

@@ -9,6 +9,18 @@ Build a self-hostable way for two people to meet with external identities,
 credentials, pseudonyms or no external persona. Avoid permanent accounts,
 server-readable history and a durable social graph.
 
+**Platform goal.** Independent clients should be able to exchange messages
+and swap compatible service providers without inheriting a particular
+interface, central account, mailbox operator or identity provider. A person
+or group may host just one role. Every supported configuration must preserve
+end-to-end encryption, explicit admission and the selected privacy policy.
+
+**First use case.** A reporter and a source with a trusted introduction want
+to clarify one fact without creating a permanent contact. A maintainer and
+a researcher may need the same separation. Test whether it is worth leaving
+their existing channel. A session cannot promise a filing receipt, a future
+reply or deletion of a recipient’s copy.
+
 **Available for testing.** [Terminal chat](../apps/sessionctl/TERMINAL_BUILD.md)
 uses a confidential capability invitation, host approval and one live Fast
 link. Use disposable test data. The profiles and promises below are goals.
@@ -28,6 +40,19 @@ Metadata exposure varies by transport.
 
 ## Primary workflows
 
+These are design targets. The live terminal supports only private
+capability handoff. It requires independent comparison before approval.
+The first [headless cases](plans/FIRST_CONTACT_VALIDATION.md) exercise
+that flow. A public invitation would require a separate safe format.
+
+### Checking the recipient
+
+An unnamed guest may need assurance about the host. Test whether an
+independently trusted organization authorizes the expected endpoint
+before contact and the actual group creator before conversation. A desk
+role alone cannot establish a named reporter. [Recipient verification](research/RECIPIENT_AUTHENTICATION.md)
+is open research. The terminal cannot establish either claim.
+
 ### Targeted GitHub invitation
 
 1. Alice targets a GitHub account and posts a signed expiring invitation
@@ -43,7 +68,8 @@ Metadata exposure varies by transport.
 
 Alice shares an expiring high-entropy secret confidentially. Bob proves
 possession with a fresh session key without contacting an identity provider.
-Alice can compare fingerprints out of band before approving. Both use the
+For the current terminal, Alice compares the pending request code with
+Bob independently before approval. The code is not a second secret. Both use the
 same MLS protocol. Anonymous here means no external persona. Members still
 need cryptographic keys.
 
@@ -55,18 +81,21 @@ claims. Self-assertion alone conveys no trust.
 
 ### GitHub identity over a mixnet
 
-Peers disclose GitHub identities to each other. A mixnet aims to limit IP
-and traffic correlation while participants remain identified.
+In a proposed mutual-proof flow, peers would disclose GitHub identities to
+each other. A targeted guest proof alone establishes no host identity.
+A mixnet aims to limit IP and traffic correlation while participants remain identified.
 
 ## User-visible profiles
 
-The UI should present profiles in terms of their concrete guarantees, not a
-single ambiguous "secure" toggle.
+Each client should state what identity it discloses, which network it
+uses and why a connection may be refused. The live terminal experiment
+covers the first row. The remaining combinations are proposals.
 
 | Profile | Admission | Delivery | Intended guarantee |
 | --- | --- | --- | --- |
+| Invitation only · Fast | Secret capability and explicit approval | Live Fast link | Experimental account-free chat. Addresses and timing may be visible. |
 | GitHub Fast | Targeted GitHub proof and approval | Direct or encrypted relay | Strong content security with low latency |
-| GitHub Private | Targeted GitHub proof and approval | Mixnet | Identified participants with stronger network-metadata protection |
+| GitHub Private | Targeted GitHub proof and approval | Mixnet | Verified guest account and intended reduction of network metadata |
 | Credential Private | Trusted credential and approval | Mixnet | Policy-based admission with stronger network-metadata protection |
 | Anonymous Private | Secret capability and approval | Mixnet | No external identity and stronger network-metadata protection |
 
@@ -74,6 +103,8 @@ Deployment policy may disable profiles, identity providers, or transports. A
 session may only select a profile allowed by its realm.
 
 ## Invitation modes
+
+These are design options. No current chat invitation is safe to post publicly.
 
 | Mode | Publicly postable | Admission rule |
 | --- | ---: | --- |
@@ -126,14 +157,14 @@ clients, deterministic memory delivery, secret capability and simulated
 approval. It tests invitations, admission, membership, replay, removal and
 expiry without external identity, network service or desktop dependencies.
 
-### Early UX-validation prototype
+### Platform validation
 
-Keep the terminal simple. Use fixtures or the headless core with representative
-users before choosing a desktop framework or completing network services.
-Check that people understand GitHub, credential, capability and manual
-evidence, why approval still matters, fingerprints and key changes, Fast
-versus Private availability and metadata, and when to reject, retry or close.
-Usability evidence cannot authorize a join or prove deployment security.
+Use the [headless plan](plans/FIRST_CONTACT_VALIDATION.md) and existing
+clients to check who may act, what changes on refusal and what survives
+restart. Keep later usability research separate. With synthetic cases,
+check whether people understand approval, changing keys, account disclosure
+and network exposure before selecting a desktop framework or completing
+network services. A successful protocol run cannot answer those questions.
 
 ### First user-testable product slice
 
@@ -161,7 +192,15 @@ that release.
 
 ## Success criteria
 
-The architecture is successful when the same encrypted session core can run
-once with GitHub admission and fast transport, and again with capability
-admission and mixnet transport, without changing MLS, message formats, or the
-session state machine.
+Test each kind of independence separately.
+
+- Change the client implementation while holding the protocol version and
+  fixtures fixed. Both sides must agree on membership, rejection and expiry.
+- Change admission or transport while keeping the shared MLS protocol.
+  Exercise both provider-free and account-based admission across approved
+  delivery profiles, including refusal when a profile is unavailable.
+- Change one service operator for a fresh session. Reissue only the rights
+  needed for that service. Unrelated trust and admission rules must hold.
+
+These are future demonstration criteria. Two instances of the same client
+cannot by themselves establish interoperability.

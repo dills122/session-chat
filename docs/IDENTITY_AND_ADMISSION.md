@@ -42,6 +42,25 @@ The KeyPackage containing the session-scoped credential identity and leaf
 signature key, rather than the external identity, is added to the encrypted
 session.
 
+## Who checks whom
+
+**The inviter checks a guest request.** A copied proof for a different
+KeyPackage must fail. A fresh request by someone who obtained the secret
+can be valid. The provider verifies the binding and retains the exact
+request. The inviter decides whether to admit that device. Test both
+outcomes in the [forwarded invitation case](plans/FIRST_CONTACT_GAP_REVIEW.md#first-implementation-ticket).
+
+**The guest may need to check the recipient.** The current signed handoff
+binds an endpoint to an invitation. An internally valid replacement can
+name a different host. Independent trust in a desk or named person and
+continuity to the actual MLS creator are [open questions](research/RECIPIENT_AUTHENTICATION.md).
+Do not derive these claims from a directory entry, the guest's approval
+code, a verified account or a valid MLS roster.
+
+Keep both decisions separate from authorization to use any hosted service.
+The GitHub example exercises guest review only. Credential evidence for
+a role would still need an issuer, scope, freshness and reassignment policy.
+
 ## Common proof binding
 
 Every admission method must bind its evidence to:
@@ -236,9 +255,12 @@ AllOf(
 )
 ```
 
-The recipient uses a fresh session member key and discloses no external
-identity. Optional safety-number or QR comparison can authenticate the key over
-another channel.
+The guest uses a fresh session member key and discloses no external
+identity. In [terminal Chat](adr/0038-interactive-fast-terminal.md#host-approval),
+compare the pending request independently over a separate trusted channel.
+The code represents the first six bytes of the guest KeyPackage reference.
+It is not a password or proof that anyone compared it. A different workflow
+or QR-based check needs its own policy and evidence.
 
 Anonymous public request links are substantially more exposed to spam and
 resource exhaustion. They require bounded mailboxes, rate limits or anonymous

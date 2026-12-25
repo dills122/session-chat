@@ -1,6 +1,6 @@
 # AI Central integration
 
-Status: refreshed on 2026-08-24
+AI Central pin refreshed on 2026-08-24. Project guidance is maintained separately.
 
 Session Chat commits its repository-specific instructions, selected steering,
 AI Central revision pin, and link-management script. The large skill catalog is
@@ -27,7 +27,7 @@ The full skill catalog includes the Technical Writing bundle:
 
 ## Repository-owned files
 
-- `AGENTS.md`
+- [AGENTS.md](../AGENTS.md) owns shared instructions. [CLAUDE.md](../CLAUDE.md) imports them.
 - `.codex/AI_CENTRAL.md`
 - `.codex/ai-central-pin.json`
 - `.codex/steering/*.md`
@@ -62,7 +62,9 @@ revision, record it with:
 node scripts/setup-codex-links.mjs --record-pin
 ```
 
-Commit the pin change together with any reviewed steering updates.
+Commit the pin change together with any reviewed steering updates. Preserve
+project-specific guidance when refreshing the generic copies, especially
+the [platform priorities](../docs/ROADMAP_V2.md#build-queue).
 
 ## Refresh
 
