@@ -90,6 +90,85 @@ fn pending_guest(exercise: impl FnOnce(Driver<'_>, Driver<'_>, &str)) {
     after_import(|_, _| {}, exercise);
 }
 
+#[test]
+fn menu_show_selects_only_the_current_file_and_always_reports_the_wait() {
+    let (reader, mut keys) = pipe().unwrap();
+    let (send, output) = sync::sync_channel(8);
+    let (record, commands) = sync::sync_channel(1);
+    let host = std::thread::spawn(move || {
+        sessionctl::run_terminal_loopback_host_app(
+            BufReader::new(reader),
+            |line| send.send(line.to_owned()).unwrap(),
+            move |command| record.try_send(command).unwrap(),
+        )
+    });
+    let next = || output.recv_timeout(Duration::from_secs(15)).unwrap();
+    assert!(next().starts_with("After each session"));
+    assert!(next().starts_with("[H]"));
+    writeln!(keys, "H").unwrap();
+    let mut previous: Option<PathBuf> = None;
+    for action in ["/new", "/quit"] {
+        let prompt = next();
+        assert!(prompt.starts_with("Host ID:") && prompt.contains("/show"));
+        let path = PathBuf::from(
+            prompt
+                .lines()
+                .nth(1)
+                .unwrap()
+                .strip_prefix("Invitation: ")
+                .unwrap(),
+        );
+        assert!(path.is_file());
+        if let Some(old) = previous.replace(path.clone()) {
+            assert!(old != path && !old.exists());
+            #[cfg(windows)]
+            assert!(old.parent().unwrap().is_dir());
+        }
+        writeln!(keys, "/show other.v2").unwrap();
+        let notice = next();
+        assert!(notice.starts_with("Still waiting") && !notice.contains("other.v2"));
+        let mut remaining = 300;
+        for command in ["/invite", "/show", "/show"] {
+            writeln!(keys, "{command}").unwrap();
+            let info = next();
+            let (file, time) = info.split_once('\n').unwrap();
+            assert!(file == format!("Invitation: {}", path.display()));
+            let seconds = time
+                .strip_suffix("s left to request access.")
+                .unwrap()
+                .parse::<u64>()
+                .unwrap();
+            assert!((1..=remaining).contains(&seconds));
+            remaining = seconds;
+            if command == "/invite" {
+                assert!(commands.try_recv().is_err());
+                continue;
+            }
+            let selected = commands.try_recv().unwrap();
+            assert!(std::path::Path::new(selected.get_program()).is_absolute());
+            #[cfg(any(windows, target_os = "macos"))]
+            assert!(selected.get_args().last() == Some(path.as_os_str()));
+            #[cfg(target_os = "linux")]
+            {
+                let args: Vec<_> = selected.get_args().collect();
+                assert_eq!(args[5], "org.freedesktop.FileManager1.ShowItems");
+                let relative = path.strip_prefix(std::env::temp_dir()).unwrap();
+                assert!(
+                    args[6]
+                        .to_string_lossy()
+                        .ends_with(relative.to_str().unwrap())
+                );
+            }
+        }
+        writeln!(keys, "{action}").unwrap();
+    }
+    assert_eq!(next(), "Session ended (hosting cancelled).");
+    assert!(next().starts_with("[H]"));
+    assert!(!previous.unwrap().exists());
+    writeln!(keys, "Q").unwrap();
+    host.join().unwrap().unwrap();
+}
+
 fn after_import(
     transfer: impl FnOnce(&mut Driver<'_>, &std::path::Path),
     exercise: impl FnOnce(Driver<'_>, Driver<'_>, &str),

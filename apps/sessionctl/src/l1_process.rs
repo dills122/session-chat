@@ -40,7 +40,7 @@ const _: () = assert!(MAX_IPC_FRAME_BYTES <= MAX_FAST_FRAME_BYTES);
 
 mod chat;
 mod chat_invitation;
-pub use chat::{ChatRole, run_terminal_app, run_terminal_chat};
+pub use chat::{ChatRole, run_terminal_app, run_terminal_chat, run_terminal_loopback_host_app};
 pub use chat_invitation::import_chat_invitation;
 mod controller;
 mod hostile;

@@ -41,6 +41,7 @@ const CLOSE: &[u8] = b"close";
 const TEXT: &[u8] = b"text:";
 
 type Result<T> = std::result::Result<T, SessionCtlError>;
+type Reveal<'a> = Option<&'a mut dyn FnMut(&Path)>;
 
 // Input is read on a separate thread. A line completed in one phase must
 // never become approval or an outgoing message in the next phase.
@@ -83,7 +84,7 @@ pub fn run_terminal_chat(
         input: input_reader(reader, false)?,
         show: &mut show,
     };
-    session(role, &mut ui, false)
+    session(role, &mut ui, None)
 }
 
 /// Drive a trusted terminal until the user quits the menu. Each selection
@@ -96,7 +97,34 @@ pub fn run_terminal_app(
         input: input_reader(reader, true)?,
         show: &mut show,
     };
-    app(&mut ui, |role, ui| session(role, ui, true))
+    app(&mut ui, |role, ui| {
+        session(role, ui, Some(&mut reveal::request))
+    })
+}
+
+/// Exercise the host menu on loopback. Record file selections without
+/// launching desktop programs. Guest connections to public hosts are disabled.
+pub fn run_terminal_loopback_host_app(
+    reader: impl BufRead + Send + 'static,
+    mut show: impl FnMut(&str),
+    record: impl FnOnce(std::process::Command) + Clone + Send + 'static,
+) -> Result<()> {
+    let mut ui = Terminal {
+        input: input_reader(reader, true)?,
+        show: &mut show,
+    };
+    app(&mut ui, |role, ui| {
+        if !matches!(role, ChatRole::Host) {
+            return Err(stage("loopback host only"));
+        }
+        let (address, _endpoint) = tokio::sync::oneshot::channel();
+        let mut inspect = |path: &Path| {
+            if let Some(worker) = reveal::spawn(path, record.clone()) {
+                let _ = worker.join();
+            }
+        };
+        session(ChatRole::LoopbackHost(address), ui, Some(&mut inspect))
+    })
 }
 
 fn app(
@@ -165,14 +193,19 @@ fn app(
     }
 }
 
-fn session(role: ChatRole<'_>, ui: &mut Terminal<'_>, from_menu: bool) -> Result<()> {
+fn session(role: ChatRole<'_>, ui: &mut Terminal<'_>, reveal: Reveal<'_>) -> Result<()> {
     let mut root = ProcessRoot::new()?;
-    let result = run_role(role, ui, root.path(), from_menu);
+    let result = run_role(role, ui, root.path(), reveal);
     root.cleanup()?;
     result
 }
 
-fn run_role(role: ChatRole<'_>, ui: &mut Terminal<'_>, root: &Path, from_menu: bool) -> Result<()> {
+fn run_role(
+    role: ChatRole<'_>,
+    ui: &mut Terminal<'_>,
+    root: &Path,
+    reveal: Reveal<'_>,
+) -> Result<()> {
     match &role {
         ChatRole::Join(id, path) => prepare_join(
             path,
@@ -199,7 +232,7 @@ fn run_role(role: ChatRole<'_>, ui: &mut Terminal<'_>, root: &Path, from_menu: b
             .at_stage("loopback endpoint")
     };
     match role {
-        ChatRole::Host => host_session(rt, root, public()?, ui, from_menu, reveal::request),
+        ChatRole::Host => host_session(rt, root, public()?, ui, reveal),
         ChatRole::Join(id, _) => {
             let id = FastEndpointId::parse(id).at_stage("invalid host ID")?;
             let link = rt
@@ -212,8 +245,7 @@ fn run_role(role: ChatRole<'_>, ui: &mut Terminal<'_>, root: &Path, from_menu: b
             address
                 .send(endpoint.address())
                 .at_stage("loopback address")?;
-            // Loopback sessions never launch desktop programs.
-            host_session(rt, root, endpoint, ui, from_menu, |_| {})
+            host_session(rt, root, endpoint, ui, reveal)
         }
         ChatRole::LoopbackJoin(address, _) => {
             let link = rt
@@ -398,9 +430,9 @@ fn host_session(
     root: &Path,
     endpoint: IrohFastEndpoint,
     ui: &mut Terminal<'_>,
-    from_menu: bool,
-    mut reveal: impl FnMut(&Path),
+    mut reveal: Reveal<'_>,
 ) -> Result<()> {
+    let from_menu = reveal.is_some();
     let mut accepted = None;
     let state = init_host(
         root,
@@ -429,7 +461,7 @@ fn host_session(
                                 return Err(stage(REPLACE_INVITATION)),
                             Some(line) if line.text.as_str() == "/invite"
                                 || (from_menu && line.text.as_str() == "/show") => {
-                                if line.text.as_str() == "/show" {
+                                if line.text.as_str() == "/show" && let Some(reveal) = &mut reveal {
                                     reveal(path);
                                 }
                                 let seconds = deadline.saturating_duration_since(Instant::now()).as_secs();
@@ -780,62 +812,13 @@ mod tests {
             |role, ui| {
                 assert!(matches!(role, ChatRole::Host));
                 let (address, _endpoint) = tokio::sync::oneshot::channel();
-                session(ChatRole::LoopbackHost(address), ui, true)
+                session(ChatRole::LoopbackHost(address), ui, Some(&mut |_| {}))
             },
         )
         .unwrap();
         assert_eq!(paths.len(), 2);
         assert_eq!(shown, paths);
         assert!(!paths[1].exists());
-    }
-
-    #[test]
-    fn menu_reveals_only_its_own_file_and_keeps_the_wait() {
-        let mut root = ProcessRoot::new().unwrap();
-        let rt = Runtime::new().unwrap();
-        let endpoint = rt.block_on(IrohFastEndpoint::bind_loopback()).unwrap();
-        let (tx, input) = mpsc::channel(5);
-        let mut selected = Vec::new();
-        let mut output = Vec::new();
-        let mut show = |line: &str| {
-            if line.starts_with("Host ID:") {
-                for command in ["/show other.v2", "/invite", "/show", "/show", "/quit"] {
-                    type_line(&tx, command);
-                }
-            }
-            output.push(line.to_owned());
-        };
-        let result = host_session(
-            rt.handle(),
-            root.path(),
-            endpoint,
-            &mut Terminal {
-                input,
-                show: &mut show,
-            },
-            true,
-            |path| selected.push(path.to_owned()),
-        );
-        root.cleanup().unwrap();
-        assert_eq!(result, Err(stage("hosting cancelled")));
-        assert_eq!(selected.len(), 2);
-        assert_eq!(selected[0], selected[1]);
-        assert!(!selected[0].exists());
-        assert!(output[1].starts_with("Still waiting"));
-        assert!(!output[1].contains("other.v2"));
-        let mut remaining = 300;
-        assert_eq!(output.len(), 5);
-        for line in &output[2..] {
-            let (path, wait) = line.split_once('\n').unwrap();
-            assert_eq!(path, format!("Invitation: {}", selected[0].display()));
-            let seconds = wait
-                .strip_suffix("s left to request access.")
-                .unwrap()
-                .parse::<u64>()
-                .unwrap();
-            assert!((1..=remaining).contains(&seconds));
-            remaining = seconds;
-        }
     }
 
     #[test]
@@ -882,12 +865,12 @@ mod tests {
                             input,
                             show: &mut show,
                         },
-                        false,
+                        None,
                     )
                     .unwrap();
                     path
                 });
-                session(ChatRole::LoopbackHost(address), ui, true).unwrap();
+                session(ChatRole::LoopbackHost(address), ui, Some(&mut |_| {})).unwrap();
                 assert!(!Path::new(&guest.join().unwrap()).exists());
             });
             Ok(())

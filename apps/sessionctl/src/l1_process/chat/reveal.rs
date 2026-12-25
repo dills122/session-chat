@@ -7,10 +7,30 @@ use std::{
 };
 
 pub(super) fn request(path: &Path) {
-    let _ = spawn(path, selection);
+    let _ = spawn(path, launch);
 }
 
-fn spawn(path: &Path, select: fn(&Path) -> Option<Command>) -> Option<std::thread::JoinHandle<()>> {
+fn launch(mut command: Command) {
+    // Only contact a local desktop session bus. Never fall back to xdg-open,
+    // which could launch a handler for the invitation.
+    #[cfg(target_os = "linux")]
+    if (std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_none())
+        || !std::env::var("DBUS_SESSION_BUS_ADDRESS")
+            .is_ok_and(|bus| bus.starts_with("unix:") && !bus.contains(';'))
+    {
+        return;
+    }
+    let _ = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+pub(super) fn spawn(
+    path: &Path,
+    launch: impl FnOnce(Command) + Send + 'static,
+) -> Option<std::thread::JoinHandle<()>> {
     // Never queue desktop work behind a slow file manager, including across
     // /new. One worker owns and reaps the child without holding up acceptance.
     static BUSY: AtomicBool = AtomicBool::new(false);
@@ -20,13 +40,9 @@ fn spawn(path: &Path, select: fn(&Path) -> Option<Command>) -> Option<std::threa
     let path = path.to_owned();
     let worker = std::thread::Builder::new().spawn(move || {
         if path.symlink_metadata().is_ok_and(|entry| entry.is_file())
-            && let Some(mut command) = select(&path)
+            && let Some(command) = selection(&path)
         {
-            let _ = command
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+            launch(command);
         }
         BUSY.store(false, Ordering::Relaxed);
     });
@@ -60,13 +76,6 @@ fn selection(path: &Path) -> Option<Command> {
 
 #[cfg(target_os = "linux")]
 fn selection(path: &Path) -> Option<Command> {
-    // Only contact a local desktop session bus. Never fall back to xdg-open,
-    // which could launch a handler for the invitation.
-    std::env::var_os("WAYLAND_DISPLAY").or_else(|| std::env::var_os("DISPLAY"))?;
-    let bus = std::env::var("DBUS_SESSION_BUS_ADDRESS").ok()?;
-    if !bus.starts_with("unix:") || bus.contains(';') {
-        return None;
-    }
     Some(show_items(path))
 }
 
@@ -109,11 +118,12 @@ mod tests {
         let dir = test_private_dir::PrivateDir::new().unwrap();
         let file = dir.path().join("invitation.v2");
         std::fs::write(&file, b"fixture").unwrap();
-        assert!(spawn(Path::new("relative"), selection).is_none());
+        assert!(spawn(Path::new("relative"), launch).is_none());
         for _ in 0..2 {
-            spawn(&file, |path| {
-                assert!(spawn(path, |_| None).is_none());
-                Some(Command::new(path.with_file_name("missing-helper")))
+            let path = file.clone();
+            spawn(&file, move |_| {
+                assert!(spawn(&path, |_| {}).is_none());
+                launch(Command::new(path.with_file_name("missing-helper")));
             })
             .unwrap()
             .join()
