@@ -2,85 +2,14 @@
 
 use std::io::{self, BufRead, Write};
 
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-use session_crypto_mls::{MlsAdapterError, create_client, create_key_package_validator};
-use zeroize::Zeroizing;
+use ed25519_dalek::{SigningKey, VerifyingKey};
 
-const NOW: u64 = 1_800_000_000; // Simulated clock.
-const LIFETIME: u64 = 60;
-const TARGET: u64 = u64::MAX;
-const OTHER: u64 = TARGET - 1;
-const EXPECTED_HOST: [u8; 32] = [4; 32]; // Guest's independent fixture for Demo Host.
+#[path = "support/offline_proof.rs"]
+mod offline_proof;
 
-fn synthetic_issuer() -> SigningKey {
-    let mut seed = Zeroizing::new([0; 32]);
-    aws_lc_rs::rand::fill(seed.as_mut()).expect("randomness for the offline issuer");
-    SigningKey::from_bytes(&seed)
-}
-
-#[derive(Clone)]
-struct Request {
-    invitation: [u8; 16],
-    challenge: [u8; 32],
-    request_id: [u8; 16],
-    verifier: [u8; 32],
-    reference: [u8; 32],
-    identity: [u8; 32],
-    leaf: [u8; 32],
-}
-
-impl Request {
-    fn fixture() -> Result<Self, MlsAdapterError> {
-        let bytes = create_client()?.generate_key_package(NOW)?;
-        let package = create_key_package_validator().validate_key_package(bytes.as_bytes(), NOW)?;
-        Ok(Self {
-            invitation: [1; 16],
-            challenge: [2; 32],
-            request_id: [3; 16],
-            verifier: [4; 32],
-            reference: *package.key_package_reference(),
-            identity: *package.credential_identity(),
-            leaf: *package.leaf_signature_key(),
-        })
-    }
-
-    // Fixed-width, example-only signature input. The host reconstructs the
-    // ADR 0009 binding from its expected request and the pinned MLS profile.
-    fn payload(&self, subject: u64, issued: u64, expires: u64) -> Vec<u8> {
-        [
-            b"session-chat/offline-github-preview/v1\0".as_slice(),
-            &subject.to_be_bytes(),
-            &self.invitation,
-            &self.challenge,
-            &self.request_id,
-            &self.reference,
-            &[0, 1, 0, 1, 0, 1], // MLS 1.0, CURVE25519_AES128, BasicCredential.
-            &self.identity,
-            &self.leaf,
-            &self.verifier,
-            &issued.to_be_bytes(),
-            &expires.to_be_bytes(),
-        ]
-        .concat()
-    }
-
-    fn sign(&self, issuer: &SigningKey, subject: u64) -> Evidence {
-        let expires = NOW + LIFETIME;
-        Evidence {
-            subject,
-            issued: NOW,
-            expires,
-            signature: issuer.sign(&self.payload(subject, NOW, expires)),
-        }
-    }
-}
-
-struct Evidence {
-    subject: u64,
-    issued: u64,
-    expires: u64,
-    signature: Signature,
-}
+use offline_proof::{
+    EXPECTED_HOST, Evidence, LIFETIME, NOW, OTHER, Request, TARGET, synthetic_issuer,
+};
 
 struct Host {
     issuer: VerifyingKey,
@@ -166,7 +95,7 @@ fn preview(
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     preview(
-        Request::fixture()?,
+        Request::generate()?.0,
         io::stdin().lock(),
         io::stdout().lock(),
         synthetic_issuer,
@@ -180,7 +109,7 @@ mod tests {
 
     fn fixture() -> (SigningKey, Request, Host) {
         let issuer = synthetic_issuer();
-        let request = Request::fixture().unwrap();
+        let request = Request::generate().unwrap().0;
         let host = Host {
             issuer: issuer.verifying_key(),
             pending: Some(request.clone()),
@@ -200,7 +129,7 @@ mod tests {
 
     #[test]
     fn github_preview_stops_before_signing_without_explicit_consent() {
-        let request = Request::fixture().unwrap();
+        let request = Request::generate().unwrap().0;
         for answer in ["", "\n", "no\n/share\n", "/share", "/share \r\n"] {
             let text = transcript(request.clone(), answer, unexpected_issuer);
             assert!(text.contains("Cancelled. No proof created."));
@@ -210,7 +139,7 @@ mod tests {
 
     #[test]
     fn github_preview_stops_before_signing_for_a_substituted_host() {
-        let mut request = Request::fixture().unwrap();
+        let mut request = Request::generate().unwrap().0;
         request.verifier[0] ^= 1;
         let text = transcript(request, "/share\n", unexpected_issuer);
         assert!(text.contains("Destination differs from Demo Host. No proof created."));
@@ -221,7 +150,7 @@ mod tests {
     #[test]
     fn github_preview_discloses_facts_before_consent_and_reviews_once() {
         for answer in ["/share\n", "/share\r\n"] {
-            let text = transcript(Request::fixture().unwrap(), answer, synthetic_issuer);
+            let text = transcript(Request::generate().unwrap().0, answer, synthetic_issuer);
             let (guest, host) = text.split_once("Type /share").unwrap();
             assert!(guest.contains("Demo Host"));
             assert!(guest.contains("inviter's real identity is unverified"));
@@ -286,7 +215,7 @@ mod tests {
             |r| r.reference[0] ^= 1,
             |r| r.identity[0] ^= 1,
             |r| r.leaf[0] ^= 1,
-            |r| *r = Request::fixture().unwrap(),
+            |r| *r = Request::generate().unwrap().0,
         ];
         for change in changes {
             let mut changed = request.clone();

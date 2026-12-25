@@ -143,6 +143,35 @@ and device details the host would see. Nothing goes to GitHub or a peer.
 The example cannot approve anyone or grant membership.
 See [ADR 0039](adr/0039-preview-github-targeting-offline.md).
 
+### Run the signed admission laboratory
+
+The [test-only laboratory](../apps/sessionctl/tests/signed_admission_lab.rs)
+runs a second provider with a synthetic issuer and no network.
+
+```sh
+cargo test --locked --offline -p sessionctl --test signed_admission_lab
+```
+
+The guest consents to one account, destination, request and device before the
+issuer is contacted. The host derives the expected ADR 0009 binding from its
+own invitation and the validated KeyPackage. One matching proof reaches review
+once. A refused proof leaves the request pending. Restart loses pending
+requests and refuses their request IDs.
+
+The results have these limits:
+
+- Restart is simulated in one process. Seen request IDs stay in memory, so
+  this is not evidence of durable replay handling.
+- A mutex serializes simultaneous submissions in the test.
+- The flow ends at review. It has no approval, MLS Add or mailbox step.
+- No live issuer, OAuth flow or wire format is exercised.
+
+The laboratory does not implement the shared `PendingAdmission` contract.
+`AdmissionMethod` names only `SecretCapability`, and the approval record
+stores that method as a code. Naming another method needs a reviewed change
+to [ADR 0022](adr/0022-use-a-provider-neutral-approval-context.md)
+and the record format. That decision is open.
+
 ### Recommended flow
 
 1. The recipient creates or loads local device material and generates a fresh
