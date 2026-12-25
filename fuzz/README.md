@@ -1,4 +1,4 @@
-# Local signed invitation pilot
+# Signed invitation fuzz pilot
 
 This isolated, publish-disabled Cargo workspace uses libFuzzer to exercise
 the v2 decoder with synthetic bytes. It shares the [contract checks](../crates/session-protocol/tests/support/invitation_decoder.rs)
@@ -66,9 +66,28 @@ synthetic named test and rerun the ordinary suite. Keep raw units, logs,
 dictionaries and crash dumps out of Git and shared output. Delete the
 temporary run directory once the results have been reviewed.
 
-## Adoption limits
+## Hosted comparison
 
-This pilot has no hosted job. The separate lockfile and dependency policy
+The [Linux pilot](../.github/workflows/invitation-fuzz.yml) runs on manual
+dispatch or PRs changing the listed invitation decoder, fixtures, harness
+or pilot configuration. It has no schedule and runs independently of Gate.
+Ordinary Rust jobs on all three platforms still run the six fixed checks.
+
+The comparison passes `--replay` to each command above. After discovery
+the driver runs the stable replay test offline, requires its counts and
+checks that the seeded corpus retains a valid input. GitHub receives
+aggregate metrics only. The job uploads no generated files or raw logs.
+To investigate a failure, reproduce locally with the same commit, toolchain,
+seed and budget.
+
+Measure the whole job for runner cost. Compare `runMs` and `replayMs` for
+the two trials separately from `buildMs`. The seeded trial pays the cold
+instrumented build cost. The empty trial reuses that binary. Coverage counts
+include dependencies, so also compare `accepted` and `distinctRefusals`.
+
+## Dependency review
+
+The separate lockfile and dependency policy
 need review whenever the main graph changes. From the root, check the
 isolated graph against the repository policy with a cached advisory database.
 

@@ -1,4 +1,4 @@
-// Local only. Keep libFuzzer diagnostics, generated units and failures private.
+// Keep libFuzzer diagnostics, generated units and failures private.
 import { spawnSync } from 'node:child_process';
 import {
   closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync,
@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 
 const { values } = parseArgs({ options: {
   empty: { type: 'boolean' },
+  replay: { type: 'boolean' },
   seconds: { type: 'string', default: '30' },
   seed: { type: 'string', default: '20261225' },
 } });
@@ -44,16 +45,17 @@ if (!values.empty) {
   }
 }
 
-console.log(`Local directory: ${work}`);
+if (!process.env.GITHUB_ACTIONS) console.log(`Local directory: ${work}`);
 const log = join(work, 'run.log');
+const offline = { ...process.env, CARGO_NET_OFFLINE: 'true', RUSTUP_AUTO_INSTALL: '0' };
 function cargo(args, timeout) {
   const fd = openSync(log, 'a', 0o600);
   try {
     const result = spawnSync('cargo', [`+${nightly}`, ...args], {
       cwd: root, timeout, stdio: ['ignore', fd, fd],
-      env: { ...process.env, CARGO_NET_OFFLINE: 'true', RUSTUP_AUTO_INSTALL: '0' },
+      env: offline,
     });
-    if (result.status !== 0) throw new Error('local check failed, inspect private run.log');
+    if (result.status !== 0) throw new Error(`cargo ${args[0]} ${args[1]} failed, reproduce locally to inspect run.log`);
   } finally {
     closeSync(fd);
   }
@@ -68,6 +70,23 @@ cargo(['fuzz', 'run', ...target, corpus, '--', `-seed=${seed}`, '-max_len=513',
   '-timeout=2', '-rss_limit_mb=1024', `-max_total_time=${seconds}`,
   '-print_final_stats=1', `-artifact_prefix=${artifacts}${sep}`], (seconds + 60) * 1000);
 const end = performance.now();
+function replay() {
+  const result = spawnSync('cargo', ['test', '--locked', '--offline', '-p', 'session-protocol',
+    '--test', 'invitation_decoder', '--', '--ignored', '--exact', 'replay_local_fuzz_corpus',
+    '--nocapture'], {
+    cwd: root, timeout: 120000, encoding: 'utf8',
+    env: { ...offline, INVITATION_CORPUS: corpus },
+  });
+  const counts = result.stdout?.match(/^units=(\d+) accepted=(\d+) distinct_refusals=(\d+)$/m);
+  if (result.status !== 0 || !counts || (!values.empty && Number(counts[2]) === 0)) {
+    throw new Error('stable replay failed or missing expected vector, reproduce locally');
+  }
+  return {
+    replayMs: Math.round(performance.now() - end), units: Number(counts[1]),
+    accepted: Number(counts[2]), distinctRefusals: Number(counts[3]),
+  };
+}
+const replayMetrics = values.replay ? replay() : {};
 const text = readFileSync(log, 'utf8');
 function metric(pattern) {
   const match = text.match(pattern);
@@ -79,4 +98,5 @@ console.log(JSON.stringify({
   runMs: Math.round(end - built), executions: metric(/stat::number_of_executed_units:\s+(\d+)/),
   initialCoverage: metric(/INITED\s+cov: (\d+)/), finalCoverage: metric(/DONE\s+cov: (\d+)/),
   peakMiB: metric(/stat::peak_rss_mb:\s+(\d+)/),
+  ...replayMetrics,
 }));

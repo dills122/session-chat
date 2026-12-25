@@ -12,13 +12,14 @@ a generator. Extend an existing suite when it already owns that boundary.
 | An outcome depends on earlier actions | Generate histories against a small independent state machine. Check the result and observable state after every action. | [Invitation ownership and expiry](../crates/session-core/tests/invitation_model.rs) |
 | A retry hides the effect of a failed operation | Inject the fault and inspect both sides before retrying. Check the scope of each right and final cleanup. | [LocalV1 delivery histories](../crates/transport-conformance/tests/memory/model.rs) |
 | Many values should obey the same rule | State the property, then enumerate a small boundary matrix or generate bounded values. Include independent known-good and invalid cases. | [Envelope CBOR widths and truncation](../crates/session-protocol/tests/opaque_envelope.rs) |
-| Unexpected byte combinations reach a parser | Replay a small synthetic corpus on every platform. For discovery, bound input size, time and memory and minimize findings before retaining them. | [Local signed invitation decoder pilot](../fuzz/README.md) |
+| Unexpected byte combinations reach a parser | Replay a small synthetic corpus on every platform. For discovery, bound input size, time and memory and minimize findings before retaining them. | [Signed invitation decoder pilot](../fuzz/README.md) |
 
 For a single straightforward outcome, a focused example can be sufficient.
 These offline checks complement the [integration and recovery gates](plans/REAL_WORLD_E2E_TESTING.md#ci-and-execution-policy).
 They cannot establish concurrency safety, durable recovery, human intent or
 live provider behavior. The [decoder measurements](evidence/invitation-fuzz-pilot.md)
-cover local discovery only. The envelope matrix is deterministic corpus testing.
+cover local discovery. A [separate Linux job](../fuzz/README.md#hosted-comparison)
+compares seeded and empty runs. The envelope matrix is deterministic corpus testing.
 
 ## Build a check that can fail for the right reason
 

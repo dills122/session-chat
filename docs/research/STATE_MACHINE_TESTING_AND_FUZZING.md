@@ -6,7 +6,8 @@ record the implemented invitation model and supersede its trial budgets
 below. The [LocalV1 history tests](../../crates/transport-conformance/README.md#generated-localv1-histories)
 and [envelope boundary corpus](../../crates/session-protocol/tests/opaque_envelope.rs)
 now run in ordinary workspace tests. [Pilot 2 results](../evidence/invitation-fuzz-pilot.md)
-cover the local decoder experiment. Hosted fuzzing remains proposed.
+cover the local decoder experiment. The [hosted pilot](../../fuzz/README.md#hosted-comparison)
+compares two bounded runs on Linux.
 
 **Start with an invitation lifecycle model in ordinary Rust tests.** Let an
 agent generate sequences of actions, then make a small, independently reviewed

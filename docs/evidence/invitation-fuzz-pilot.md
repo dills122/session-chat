@@ -2,8 +2,9 @@
 
 **Keep the six portable checks. Use seeded discovery locally when changing
 the decoder.** A 30-second trial found two gaps in the existing assertions
-and no production defect. The portable tests now cover both gaps. A hosted
-job would need separate measurements.
+and no production defect. The portable tests now cover both gaps. The
+[hosted comparison](../../fuzz/README.md#hosted-comparison) measures CI
+separately from the original local experiment below.
 
 ## What the experiment added
 
@@ -70,7 +71,7 @@ nightly-2026-08-11 (rustc `12c36e253`). AddressSanitizer was enabled.
 For planning, allow roughly 32 s warm or 60 s with both compilation
 steps on this Mac. Toolchain and dependency downloads, queueing, CI cache
 behavior and runner rates are unmeasured. Ordinary workspace tests use
-neither the C++ build nor nightly. No workflow changed or ran for this pilot.
+neither the C++ build nor nightly. These local trials preceded the hosted job.
 
 The isolated lockfile shares the main graph's versions and checksums and
 adds only `arbitrary 1.5.0` and `libfuzzer-sys 0.4.13` from the registry.
