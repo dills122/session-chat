@@ -28,6 +28,9 @@ use transport_memory::{
     MemoryMailboxPolicy, MemoryReceiveCapability, MemoryTransportError,
 };
 
+#[path = "memory/model.rs"]
+mod model;
+
 const RUNNER_TRACE: &[u8] = include_bytes!("fixtures/memory-runner-v1.txt");
 const COMMON_VERDICTS_TRACE: &[u8] = include_bytes!("fixtures/memory-common-verdicts-v1.txt");
 const QUEUE_SATURATION_TRACE: &[u8] = include_bytes!("fixtures/memory-queue-saturation-v1.txt");
@@ -53,6 +56,7 @@ enum AdapterBehavior {
     Conforming,
     DelayedDrop { release_on_drop: bool },
     ChangedRetryReceipt,
+    ReversedAckLoss,
     CrossScopePoll,
     IgnoreDepositControl,
     IgnoreQueueCapacity,
@@ -293,11 +297,15 @@ impl AdverseTraceAdapterV1 for MemoryTraceAdapter {
         &mut self,
         loss: AcknowledgementLossFaultV1,
     ) -> Result<(), AdapterControlErrorV1> {
+        let reversed = self.behavior == AdapterBehavior::ReversedAckLoss;
+        let loss = match (loss, reversed) {
+            (AcknowledgementLossFaultV1::BeforeCommit, false)
+            | (AcknowledgementLossFaultV1::AfterCommit, true) => AcknowledgementLoss::BeforeCommit,
+            (AcknowledgementLossFaultV1::AfterCommit, false)
+            | (AcknowledgementLossFaultV1::BeforeCommit, true) => AcknowledgementLoss::AfterCommit,
+        };
         self.transport
-            .lose_next_acknowledgement(match loss {
-                AcknowledgementLossFaultV1::BeforeCommit => AcknowledgementLoss::BeforeCommit,
-                AcknowledgementLossFaultV1::AfterCommit => AcknowledgementLoss::AfterCommit,
-            })
+            .lose_next_acknowledgement(loss)
             .map_err(map_control_error)
     }
 

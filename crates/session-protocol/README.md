@@ -28,6 +28,12 @@ rejects unknown versions and object types, indefinite lengths, wrong field
 counts or types, non-shortest encodings, trailing bytes, and size-limit
 violations.
 
+The [envelope tests](tests/opaque_envelope.rs) cross ten expiration values
+with eight ciphertext lengths. Independent CBOR headers cover each reachable
+width change and the 60 KiB limit. The same cases check truncated input and
+overlong encodings. Run this deterministic corpus offline with
+`cargo test --workspace --all-features --locked --offline --test opaque_envelope`.
+
 ## Version 1 signed capability invitation
 
 The Phase 1 invitation is a fixed 12-item deterministic-CBOR array containing:

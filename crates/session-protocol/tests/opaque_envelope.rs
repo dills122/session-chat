@@ -176,6 +176,73 @@ fn accepts_the_exact_ciphertext_size_boundary() {
 }
 
 #[test]
+fn canonical_envelopes_across_cbor_width_boundaries() {
+    // Independent encodings on both sides of each reachable width change.
+    // Deriving the fixtures from the encoder would hide shared codec errors.
+    let expiries: &[(u64, &[u8])] = &[
+        (0, &[0]),
+        (23, &[23]),
+        (24, &[0x18, 24]),
+        (255, &[0x18, 255]),
+        (256, &[0x19, 1, 0]),
+        (65535, &[0x19, 255, 255]),
+        (65536, &[0x1a, 0, 1, 0, 0]),
+        (0xffff_ffff, &[0x1a, 255, 255, 255, 255]),
+        (0x1_0000_0000, &[0x1b, 0, 0, 0, 1, 0, 0, 0, 0]),
+        (u64::MAX, &[0x1b, 255, 255, 255, 255, 255, 255, 255, 255]),
+    ];
+    let lengths: &[(usize, &[u8])] = &[
+        (0, &[0x40]),
+        (1, &[0x41]),
+        (23, &[0x57]),
+        (24, &[0x58, 24]),
+        (255, &[0x58, 255]),
+        (256, &[0x59, 1, 0]),
+        (61439, &[0x59, 0xef, 0xff]),
+        (61440, &[0x59, 0xf0, 0]),
+    ];
+    let prefix = [&[0x85, 1, 1, 0x50][..], &ENVELOPE_ID].concat();
+    for &(expiry, time) in expiries {
+        for &(len, size) in lengths {
+            let payload: Vec<u8> = (0..=255).cycle().take(len).collect();
+            let wire = [&prefix[..], time, size, &payload].concat();
+            let decoded = OpaqueEnvelope::decode_canonical(&wire)
+                .unwrap_or_else(|_| panic!("rejected valid envelope expiry={expiry} len={len}"));
+            assert!(decoded.envelope_id() == &ENVELOPE_ID);
+            assert_eq!(decoded.expires_at_unix_seconds(), expiry);
+            assert!(decoded.ciphertext() == payload);
+            assert!(decoded.encode_canonical().unwrap() == wire);
+
+            // Truncate each header position and the last body byte. Avoid a
+            // quadratic sweep over the two near-limit ciphertexts.
+            let last_byte = (len > 0).then_some(wire.len() - 1);
+            for end in (0..wire.len() - len).chain(last_byte) {
+                assert!(
+                    OpaqueEnvelope::decode_canonical(&wire[..end]).is_err(),
+                    "accepted prefix expiry={expiry} len={len} end={end}"
+                );
+            }
+            let wide_size = u32::try_from(len).unwrap().to_be_bytes();
+            let widened = [&prefix[..], time, &[0x5a], &wide_size, &payload].concat();
+            assert_eq!(
+                OpaqueEnvelope::decode_canonical(&widened),
+                Err(WireError::NonDeterministicEncoding),
+                "overlong length expiry={expiry} len={len}"
+            );
+            if time.len() < 9 {
+                let wide_time = expiry.to_be_bytes();
+                let widened = [&prefix[..], &[0x1b], &wide_time, size, &payload].concat();
+                assert_eq!(
+                    OpaqueEnvelope::decode_canonical(&widened),
+                    Err(WireError::NonDeterministicEncoding),
+                    "overlong expiration expiry={expiry} len={len}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn debug_redacts_envelope_contents_and_metadata_in_all_formats() {
     let envelope =
         OpaqueEnvelope::new([0xa7; 16], 1_987_654_321, b"ciphertext-canary".to_vec()).unwrap();
