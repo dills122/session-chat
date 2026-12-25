@@ -50,4 +50,4 @@ API check found zero matching Droplets and zero matching firewalls.
   Windows removes its invitation. Record these observations separately.
 - Chat closure does not exercise MLS removal. Offline delivery and client
   recovery are still [open work](transport-iroh-fast.md#open-task-10-evidence).
-  See the [RC8 queue](../ROADMAP_V2.md#build-queue).
+  See the [subsequent RC8 results](rc8-mac-droplet.md).

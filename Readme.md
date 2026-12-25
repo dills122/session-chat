@@ -10,17 +10,18 @@ deployment and recovery remain future work.
 
 ## Two-computer test
 
-[All six RC7 Mac/Linux runs](docs/evidence/rc7-mac-droplet.md) passed with
-each side hosting. Windows and human approval checks remain separate.
+[RC8 passed six standard runs and two extra conversations](docs/evidence/rc8-mac-droplet.md)
+with Mac and Linux each hosting. Windows and human approval checks remain separate.
 
-[Download RC7](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.7) on both computers.
+[Download RC8](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.8) on both computers.
 Choose Windows x64, macOS arm64 or Linux x64. These are unsigned experiments.
 Verify the builds, use test data only and share fresh handoffs through an
 authenticated confidential channel. Online runs use public Iroh N0 services.
 
 - **Talk to someone** with [sessionctl-chat](apps/sessionctl/TERMINAL_BUILD.md).
-  RC7 combines the host ID and secret invitation in one file. Older builds
-  need the ID separately. Compare codes before approving.
+  Choose **H** to host. Type `/invite` to see the file path and time left.
+  Share the file privately. The guest can choose **J** or run
+  `sessionctl-chat open <file>` and type `/join`. Compare codes before approving.
 - **Test delivery** with [sessionctl-fast-adapter](apps/sessionctl/FAST_HANDOFF.md).
   Run loopback first. The separate mailbox authority file grants test access.
 
@@ -44,7 +45,7 @@ Only the group transition grants membership.
   The [RC3 chat](docs/evidence/sessionctl-chat-rc3.md) and
   [Fast adapter](docs/evidence/transport-iroh-fast.md) have separate evidence.
 - See the [audit brief](docs/INDEPENDENT_AUDIT_BRIEF.md) for crate boundaries
-  and the [RC8 build queue](docs/ROADMAP_V2.md#build-queue) for product priorities.
+  and the [RC9 build queue](docs/ROADMAP_V2.md#build-queue) for product priorities.
 
 ## Local checks
 

@@ -6,9 +6,11 @@ covers later online experiments. Layer targets below extend beyond both.
 
 The [disposable Droplet runner](../../infra/do-smoke/README.md) exercises
 interactive chat and the L4 Fast adapter workflow in both directions.
-[RC7 passed all six Mac/Linux runs](../evidence/rc7-mac-droplet.md).
-Automated code comparison leaves human approval and Explorer behavior
-open. CI substitutes local peers for the Droplet.
+[RC8 passed the six standard Mac/Linux runs](../evidence/rc8-mac-droplet.md).
+A temporary extension also checked direct open, invitation redisplay and
+Linux paste recovery with both hosts. Windows, human approval, Explorer
+and Mac paste handling need separate evidence. CI substitutes local peers
+for the Droplet.
 
 ## Purpose
 

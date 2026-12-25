@@ -7,50 +7,53 @@ own claims. A release candidate is a test build.
 
 ## Current target
 
-**RC8 should make invitations easier to use and keep chats open after a typing mistake.**
-Keep the two-person terminal app and the RC7 invitation format. The
-[published RC7 build](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.7)
-adds one-file joining, a repeating menu, help and an idle warning. All
-[six Mac/Linux runs](evidence/rc7-mac-droplet.md) passed. Hosted macOS
-Rust and L2 checks were unavailable at publication.
+**RC9 proposal — give hosts more control over who joins.** A host who
+sent an invitation to the wrong person should be able to replace it.
+Both people should be able to recheck the request before approval.
+
+[RC8](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.8)
+shipped `/invite` and direct `open` with guest confirmation. Chat now
+discards lines of 1,025 to 4,096 bytes without disconnecting.
+[Six standard runs and two extra conversations](evidence/rc8-mac-droplet.md)
+passed on Mac/Linux. Windows, human approval and long Mac pastes need
+separate evidence.
 
 ### Build queue
 
-Proposed order for three small PRs. Each should work on Windows, macOS
-and Linux with the existing approval flow and focused tests.
+Three proposed PRs, in priority order. Keep the existing terminal, signed
+invitation format and explicit host approval on Windows, macOS and Linux.
 
-1. **Keep chat open after a long paste.** Today an oversized line
-   [ends the session](../apps/sessionctl/README.md#interactive-terminal-chat).
-   In connected chat, reject lines of 1,025 to 4,096 bytes locally,
-   explain the 1,024-byte UTF-8 limit and accept the next message.
-   Send nothing from the rejected line, never interpret its tail as a
-   command and keep the idle deadline. Stop reading beyond 4,096 bytes
-   or on queue overflow. Leave approval input and wire limits unchanged.
-2. **Open an invitation directly.** Let a guest run
-   `sessionctl-chat open <file>` with a downloaded RC7 file. Reuse the
-   menu's bounded offline validation and private copy. Show the Fast
-   network notice and require confirmation before connecting. On invalid
-   input or cancellation, stay offline and leave the source untouched.
-   Keep **J** and the existing direct commands working.
-3. **Help the host find a waiting invitation.** Add `/invite` while
-   waiting for a guest. Show the current file location and time left
-   without creating another copy, restarting the wait or extending the
-   five-minute limit. Stop offering it when approval begins. After expiry,
-   return menu users to **H** for a fresh session once cleanup succeeds.
+1. **Replace a waiting invitation.** In menu hosting, let `/new` cancel
+   the current wait and start a fresh host session after checked cleanup.
+   Reuse the existing cancel and host actions. Retire the old endpoint
+   and invitation before publishing the new file. An old copy must fail
+   to join. Stop on cleanup failure. Once a request reaches approval,
+   require an explicit decision and leave `/new` unavailable.
+2. **Recheck a pending request.** Let either person type `/verify` while
+   waiting for approval to see the same comparison code and what it
+   means. Explain that the host checks possession of the invitation
+   and the guest's identity remains unverified. Show the host the time
+   left without resetting the 60-second deadline. Keep the command local and preserve the
+   [original request and decision](adr/0038-interactive-fast-terminal.md#host-approval).
+3. **Preview a GitHub-targeted invitation offline.** Begin
+   [Phase 2](#phase-2-prove-identity-independence) with a clearly labelled
+   demo in the headless client. Show how a host reviews a matching test
+   account. Refuse a different account even with the same display name.
+   Use signed synthetic evidence bound to the stable subject and
+   [exact request and device](adr/0009-bind-admission-to-the-mls-key-package.md).
+   Reject expiry, replay and mismatched bindings before review. The demo
+   cannot grant membership or contact GitHub. Keep test issuers out of
+   live Chat.
 
-Use the [existing terminal driver](../scripts/CHAT_DRIVER.md) and
-[Droplet runner](../infra/do-smoke/README.md) for regression checks.
-Exercise the new actions directly as well. The current automation only
-joins from the menu. Keep [Windows and human checks](evidence/rc7-mac-droplet.md#limits-and-follow-up)
-separate. If the Windows retry probe times out again, use the
-[stage diagnostics](plans/L2_PROCESS_FAULT_TESTING.md) added in
-[#453](https://github.com/dills122/session-chat/pull/453).
+The two live changes can ship independently. Keep the demo out of the
+Chat and Fast adapter downloads. Use focused checks in each PR and the existing
+[Droplet runner](../infra/do-smoke/README.md) for regressions. Check `/new`
+and `/verify` directly since the standard runner exercises neither command.
 
 ## Guiding approach
 
-The next admission milestone is [Phase 2](#phase-2-prove-identity-independence).
-Start with offline GitHub proof fixtures while keeping capability chat
-independent. Defer live OAuth until bridge trust is specified. Choose a
+Resolve [bridge trust and OAuth](RESEARCH_BACKLOG.md#github-identity)
+before live account admission. Keep capability chat independent. Choose a
 desktop shell after usability evidence. Persistent inboxes need key custody,
 migration recovery and rollback protection. Keep Private transport and
 wallet experiments separate.

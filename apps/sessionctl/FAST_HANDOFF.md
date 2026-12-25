@@ -14,8 +14,8 @@ both use the .v2 suffix.
 
 ### Download a test build
 
-For [RC7](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.7), use
-the [build summary](https://github.com/dills122/session-chat/actions/runs/51644558749) for verification.
+For [RC8](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.8), use
+the [build summary](https://github.com/dills122/session-chat/actions/runs/51673925344) for verification.
 For other builds open **Actions → Terminal builds**. Choose the same successful run for a trusted
 revision on both computers. Pull requests can contain unreviewed code. Download
 and extract `sessionctl-fast-adapter-<platform>-<revision>.zip` for each computer.
