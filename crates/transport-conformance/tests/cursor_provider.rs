@@ -7,10 +7,11 @@ use std::{
 
 use session_protocol::OpaqueEnvelope;
 use session_transport::{
-    AcknowledgementLeaseV1, AcknowledgementRequest, BindingFingerprint, CanonicalEnvelope, Cursor,
-    DepositRequest, DispatchControl, EnvelopeDelivery, MailboxIssueRequestV1, MailboxLifecycle,
-    OperationBudget, PollRequest, PollWait, ReceiveCheckpointRevision, ReceiveCheckpointV1,
-    ReceivePageCommitV1, ReceiveStateOwnerPort, TransportFailureCode, TransportProfileId,
+    AcknowledgementLeaseV1, AcknowledgementRequest, BindingFingerprint, CanonicalEnvelope,
+    CommittedReceivePageV1, Cursor, DeduplicationOutcomeV1, DepositRequest, DispatchControl,
+    EnvelopeDelivery, MailboxIssueRequestV1, MailboxLifecycle, OperationBudget, PollRequest,
+    PollWait, ReceiveCheckpointRevision, ReceiveCheckpointV1, ReceivePageCommitV1,
+    ReceiveStateOwnerPort, TransportFailureCode, TransportProfileId,
 };
 use transport_conformance::{DeterministicLifecycleProviderV1, DeterministicReceiveStateOwnerV1};
 
@@ -54,8 +55,35 @@ fn ready<T>(future: impl Future<Output = T>) -> T {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Restart {
+    BeforeCommit,
+    AfterCommit,
+    WithLease,
+    ReplyLost,
+    AfterAcceptance,
+}
+
 #[test]
 fn cursor_provider_composes_with_owner_commit_acknowledgement_and_restart() {
+    exercise_restart(Restart::AfterAcceptance, 1);
+}
+
+#[test]
+fn only_committed_receive_pages_recover_acknowledgement_work() {
+    for count in [1, 2] {
+        for restart in [
+            Restart::BeforeCommit,
+            Restart::AfterCommit,
+            Restart::WithLease,
+            Restart::ReplyLost,
+        ] {
+            exercise_restart(restart, count);
+        }
+    }
+}
+
+fn exercise_restart(restart: Restart, count: u8) {
     let mut provider = DeterministicLifecycleProviderV1::new();
     let contract = provider.lifecycle_contract();
     let (control, budget) = operation();
@@ -71,79 +99,140 @@ fn cursor_provider_composes_with_owner_commit_acknowledgement_and_restart() {
         .into_authorities();
     let (binding, deposit, receive, acknowledgement, _rotation) = authorities.into_parts();
 
-    let envelope = CanonicalEnvelope::from_opaque(
-        OpaqueEnvelope::new([0x31; 16], NOW + 300, vec![0x41; 32]).expect("opaque envelope"),
-    )
-    .expect("canonical envelope");
-    let request = DepositRequest::new(envelope, budget).expect("deposit request");
-    ready(EnvelopeDelivery::deposit(
-        &mut provider,
-        &deposit,
-        request,
-        &control,
-    ))
-    .expect("deposit envelope");
-
-    let checkpoint = ReceiveCheckpointV1::new_generation(
-        binding,
-        ReceiveCheckpointRevision::new(1).expect("revision"),
-        NOW,
-    )
-    .expect("fresh checkpoint");
-    let poll = checkpoint
-        .poll_request(8, 65_536, PollWait::immediate(), budget, NOW)
-        .expect("checkpoint-bound poll");
-    let batch = ready(EnvelopeDelivery::poll(
-        &mut provider,
-        &receive,
-        poll,
-        &control,
-    ))
-    .expect("poll cursor page");
-    assert_eq!(batch.len(), 1);
-    assert!(batch.next_cursor().is_some());
-
-    let transition = ReceivePageCommitV1::new(checkpoint, batch).expect("owner transition");
+    let deposit_item = |provider: &mut DeterministicLifecycleProviderV1, tag: u8| {
+        let envelope = CanonicalEnvelope::from_opaque(
+            OpaqueEnvelope::new([tag; 16], NOW + 300, vec![tag; 32]).unwrap(),
+        )
+        .unwrap();
+        let request = DepositRequest::new(envelope, budget).unwrap();
+        *ready(EnvelopeDelivery::deposit(
+            provider, &deposit, request, &control,
+        ))
+        .unwrap()
+        .delivery_id()
+    };
+    let expected: Vec<_> = (1..=count)
+        .map(|tag| deposit_item(&mut provider, tag))
+        .collect();
+    let start = || {
+        ReceiveCheckpointV1::new_generation(
+            binding,
+            ReceiveCheckpointRevision::new(1).unwrap(),
+            NOW,
+        )
+        .unwrap()
+    };
+    let checkpoint = start();
+    let poll = |provider: &mut DeterministicLifecycleProviderV1,
+                checkpoint: &ReceiveCheckpointV1| {
+        let request = checkpoint
+            .poll_request(8, 65_536, PollWait::immediate(), budget, NOW)
+            .unwrap();
+        ready(EnvelopeDelivery::poll(
+            provider, &receive, request, &control,
+        ))
+        .unwrap()
+    };
     let mut owner = DeterministicReceiveStateOwnerV1::new();
-    let committed = owner
-        .commit_receive_page(transition, NOW)
-        .expect("commit cursor page");
-    let lease = owner
-        .lease_acknowledgement(committed, NOW)
-        .expect("lease acknowledgement")
-        .expect("acknowledgement intent");
-    let acknowledgement_request = AcknowledgementRequest::new(
-        session_transport::BoundedDeliveryIds::new(lease.delivery_ids().as_slice().to_vec())
-            .expect("bounded acknowledgement IDs"),
-        budget,
+    let mut batch = poll(&mut provider, &checkpoint);
+    if restart == Restart::BeforeCommit {
+        assert_eq!(batch.len(), expected.len());
+        owner = owner.restart();
+        assert!(owner.load_checkpoint(&binding, NOW).unwrap().is_none());
+        assert!(
+            owner
+                .recover_acknowledgement(&binding, NOW)
+                .unwrap()
+                .is_none()
+        );
+        batch = poll(&mut provider, &checkpoint);
+    }
+    assert!(batch.next_cursor().is_some());
+    assert!(
+        batch
+            .items()
+            .iter()
+            .map(|item| item.delivery_id())
+            .eq(expected.iter())
     );
-    ready(EnvelopeDelivery::acknowledge(
-        &mut provider,
-        &acknowledgement,
-        acknowledgement_request,
-        &control,
-    ))
-    .expect("acknowledge provider page");
-    owner
-        .accept_acknowledgement(lease)
-        .expect("accept acknowledgement result");
-
+    let transition = ReceivePageCommitV1::new(checkpoint, batch).unwrap();
+    let committed = owner.commit_receive_page(transition, NOW).unwrap();
+    assert_eq!(
+        committed.deduplication_outcomes(),
+        vec![DeduplicationOutcomeV1::Stored; expected.len()]
+    );
+    let mut lease = if restart == Restart::AfterCommit {
+        owner = owner.restart();
+        assert!(owner.lease_acknowledgement(committed, NOW).is_err());
+        owner
+            .recover_acknowledgement(&binding, NOW)
+            .unwrap()
+            .unwrap()
+    } else {
+        owner
+            .lease_acknowledgement(committed, NOW)
+            .unwrap()
+            .unwrap()
+    };
+    let send = |provider: &mut DeterministicLifecycleProviderV1,
+                ids: &session_transport::BoundedDeliveryIds| {
+        assert!(
+            ids.as_slice() == expected.as_slice(),
+            "wrong recovery scope at {restart:?}"
+        );
+        let request = AcknowledgementRequest::new(
+            session_transport::BoundedDeliveryIds::new(ids.as_slice().to_vec()).unwrap(),
+            budget,
+        );
+        ready(EnvelopeDelivery::acknowledge(
+            provider,
+            &acknowledgement,
+            request,
+            &control,
+        ))
+        .unwrap();
+    };
+    if matches!(restart, Restart::WithLease | Restart::ReplyLost) {
+        if restart == Restart::ReplyLost {
+            send(&mut provider, lease.delivery_ids());
+        }
+        let stale = lease;
+        owner = owner.restart();
+        lease = owner
+            .recover_acknowledgement(&binding, NOW)
+            .unwrap()
+            .unwrap();
+        assert!(owner.accept_acknowledgement(stale).is_err());
+        // Poll from the start to observe provider state independently of
+        // the persisted cursor, which would hide even unacknowledged items.
+        let visible = poll(&mut provider, &start());
+        let outstanding = if restart == Restart::ReplyLost {
+            0
+        } else {
+            expected.len()
+        };
+        assert_eq!(visible.len(), outstanding, "{restart:?}");
+    }
+    send(&mut provider, lease.delivery_ids());
+    owner.accept_acknowledgement(lease).unwrap();
+    assert!(poll(&mut provider, &start()).is_empty());
     let mut owner = owner.restart();
-    let resumed = owner
-        .load_checkpoint(&binding, NOW)
-        .expect("load checkpoint")
-        .expect("persisted checkpoint");
-    let poll = resumed
-        .poll_request(8, 65_536, PollWait::immediate(), budget, NOW)
-        .expect("cursor resume poll");
-    let batch = ready(EnvelopeDelivery::poll(
-        &mut provider,
-        &receive,
-        poll,
-        &control,
-    ))
-    .expect("resume cursor");
-    assert!(batch.is_empty());
+    assert!(
+        owner
+            .recover_acknowledgement(&binding, NOW)
+            .unwrap()
+            .is_none()
+    );
+    let resumed = owner.load_checkpoint(&binding, NOW).unwrap().unwrap();
+    assert_eq!(resumed.revision().get(), 2);
+    assert!(resumed.poll_cursor().is_some());
+    assert!(poll(&mut provider, &resumed).is_empty());
+
+    // A positive resume distinguishes a working cursor from an empty stub.
+    let next_id = deposit_item(&mut provider, count + 1);
+    let resumed_page = poll(&mut provider, &resumed);
+    assert_eq!(resumed_page.len(), 1);
+    assert!(resumed_page.items()[0].delivery_id() == &next_id);
 }
 
 #[test]
