@@ -1,3 +1,6 @@
+#[path = "capability_approval/holders.rs"]
+mod holders;
+
 use std::sync::{Arc, Mutex};
 
 use admission_capability::{
@@ -7,7 +10,8 @@ use admission_capability::{
 use mls_rs::storage_provider::in_memory::{InMemoryGroupStateStorage, InMemoryKeyPackageStorage};
 use session_admission::{AdmissionMethod, PendingAdmission};
 use session_core::{
-    InvitationLifecycle, InvitationPolicy, InvitationRegistry, ValidatedCapabilityInvitationV2,
+    InvitationLifecycle, InvitationPolicy, InvitationRegistry, IssuedCapabilityInvitationV2,
+    ValidatedCapabilityInvitationV2,
 };
 use session_crypto_hpke::{AwsLcInvitationJoinProtector, InvitationJoinProtector};
 use session_crypto_mls::{
@@ -16,7 +20,7 @@ use session_crypto_mls::{
 };
 use session_protocol::{
     CapabilityJoinRequest, DepositCapability, InvitationJoinBinding, JoinRequestBinding,
-    LocalWelcomeDepositEndpoint, MlsKeyPackageBinding, OpaqueEnvelope,
+    LocalWelcomeDepositEndpoint, MlsKeyPackageBinding, OpaqueEnvelope, ProtectedJoinRequest,
 };
 use session_transport::{LocalMailboxPolicy, LocalMemoryWelcomeTransport, LocalTransportError};
 
@@ -101,11 +105,50 @@ fn approval_fixture_with_endpoint_at(
     response_endpoint: LocalWelcomeDepositEndpoint,
     now_unix_seconds: u64,
 ) -> ApprovalFixture {
+    let (registry, issued, validated) = issue_invitation(now_unix_seconds);
+    let invitation_id = *issued.invitation_id();
+    let joiner = create_client().expect("create joiner");
+    let key_package = joiner
+        .generate_key_package(now_unix_seconds)
+        .expect("generate KeyPackage");
+    let exact = create_key_package_validator()
+        .validate_key_package(key_package.as_bytes(), now_unix_seconds)
+        .expect("validate KeyPackage");
+    let request_binding =
+        JoinRequestBinding::new(REQUEST_ID, now_unix_seconds, now_unix_seconds + 120, NONCE)
+            .expect("bind request lifetime");
+    let mls_binding = MlsKeyPackageBinding::new(
+        *exact.key_package_reference(),
+        key_package.as_bytes().to_vec(),
+        *exact.credential_identity(),
+        *exact.leaf_signature_key(),
+    )
+    .expect("bind exact KeyPackage");
+    let protected = seal_request(&issued, request_binding, mls_binding, response_endpoint);
+    let opened = AwsLcInvitationJoinProtector::new()
+        .open_capability_request(issued.private_key(), issued.invitation(), &protected)
+        .expect("open request");
+
+    ApprovalFixture {
+        registry,
+        validated,
+        opened,
+        invitation_id,
+        key_package_reference: *exact.key_package_reference(),
+    }
+}
+
+fn issue_invitation(
+    now_unix_seconds: u64,
+) -> (
+    InvitationRegistry,
+    IssuedCapabilityInvitationV2,
+    ValidatedCapabilityInvitationV2,
+) {
     let protector = AwsLcInvitationJoinProtector::new();
     let generated = protector
         .generate_capability_invitation(now_unix_seconds, now_unix_seconds + 300)
         .expect("generate complete invitation");
-    let invitation_id = *generated.invitation().invitation_id();
     let mut registry = InvitationRegistry::new(
         InvitationPolicy::new(3_600, 5, 8).expect("valid invitation policy"),
     );
@@ -117,30 +160,22 @@ fn approval_fixture_with_endpoint_at(
         .validate_descriptor_v2(&encoded, now_unix_seconds)
         .expect("validate issued descriptor read-only");
 
-    let joiner = create_client().expect("create joiner");
-    let key_package = joiner
-        .generate_key_package(now_unix_seconds)
-        .expect("generate KeyPackage");
-    let exact = create_key_package_validator()
-        .validate_key_package(key_package.as_bytes(), now_unix_seconds)
-        .expect("validate KeyPackage");
+    (registry, issued, validated)
+}
+
+fn seal_request(
+    issued: &IssuedCapabilityInvitationV2,
+    request_binding: JoinRequestBinding,
+    mls_binding: MlsKeyPackageBinding,
+    response_endpoint: LocalWelcomeDepositEndpoint,
+) -> ProtectedJoinRequest {
     let invitation_binding = InvitationJoinBinding::new(
-        invitation_id,
+        *issued.invitation_id(),
         *issued.invitation().join_challenge(),
         *issued.invitation().invitation_key_id(),
         *issued.invitation().inviter_verifying_key(),
     )
     .expect("bind exact invitation generation");
-    let request_binding =
-        JoinRequestBinding::new(REQUEST_ID, now_unix_seconds, now_unix_seconds + 120, NONCE)
-            .expect("bind request lifetime");
-    let mls_binding = MlsKeyPackageBinding::new(
-        *exact.key_package_reference(),
-        key_package.as_bytes().to_vec(),
-        *exact.credential_identity(),
-        *exact.leaf_signature_key(),
-    )
-    .expect("bind exact KeyPackage");
     let request = CapabilityJoinRequest::new(
         invitation_binding,
         request_binding,
@@ -148,20 +183,9 @@ fn approval_fixture_with_endpoint_at(
         response_endpoint,
     )
     .expect("create exact request");
-    let protected = protector
+    AwsLcInvitationJoinProtector::new()
         .seal_capability_request(issued.invitation(), &request)
-        .expect("seal request");
-    let opened = protector
-        .open_capability_request(issued.private_key(), issued.invitation(), &protected)
-        .expect("open request");
-
-    ApprovalFixture {
-        registry,
-        validated,
-        opened,
-        invitation_id,
-        key_package_reference: *exact.key_package_reference(),
-    }
+        .expect("seal request")
 }
 
 fn verifier() -> CapabilityAdmissionVerifier {

@@ -404,8 +404,17 @@ fn incorrect_host_input_explains_decline_without_echoing_it() {
 
 #[test]
 fn declined_request_never_receives_a_welcome() {
+    refuse_pending_request("/reject");
+}
+
+#[test]
+fn host_cancellation_without_comparison_never_releases_a_welcome() {
+    refuse_pending_request("/quit");
+}
+
+fn refuse_pending_request(command: &'static str) {
     pending_guest(|mut alice, bob, _| {
-        alice.type_line("/reject");
+        alice.type_line(command);
         assert!(matches!(
             alice.task.join().unwrap(),
             Err(SessionCtlError::Stage("join declined"))

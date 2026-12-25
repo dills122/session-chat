@@ -52,9 +52,9 @@ intended-person authentication.
 | --- | --- | --- | --- |
 | A01 | Bounded | [Loopback pair](../../apps/sessionctl/tests/terminal_chat.rs) exchanges text and closes. [Host and guest](../../apps/sessionctl/src/l1_process/chat.rs) exchange an encrypted readiness signal. [Admission](../../crates/session-admission/src/lib.rs#L14) has only secret capability. | **1** Retain this as the positive control. Count identity-provider calls explicitly on both sides once a second method exists. Zero sign-ins says nothing about Fast network exposure or actual human comparison. |
 | A02 | Human | The [handoff](../../apps/sessionctl/src/l1_process/chat_invitation.rs#L14) contains the actual secret invitation. Its signed endpoint and local file protections cannot make a public copy safe. | **1** A public-only channel is a reason to stop. Keep secret and future public invitation formats distinct. A supported public export must reject the secret type before sending. External copying remains outside enforcement. |
-| A03 | Human | [Rejection and mismatch](../../apps/sessionctl/tests/terminal_chat.rs) stop a request. [Hostile proof tests](../../apps/sessionctl/tests/l1_process.rs) cover wrong bindings and replay. A fresh request from another valid holder is a different case. | **1** Use one invitation and two independently generated guest requests. Let the unintended holder arrive first. Assert decline produces no Add or Welcome. Separately document that a mistaken explicit approval can admit that holder. Do not assume the intended guest can join the same terminal run afterward. |
-| A04 | Human | [Approval](../../apps/sessionctl/src/l1_process/chat.rs) accepts bare `/approve`. A wrong supplied code is rejected. `/verify` only redisplays facts. An application cannot observe whether the channel was independent. | **1** Supply no trusted comparison or two matching values from the same untrusted source. Exercise cancellation and record the absence of independent evidence. A stricter policy needs a separately defined evidence source. Never infer verification from a confirmation command. |
-| A05 | Bounded | The [prompt](../../apps/sessionctl/src/l1_process/chat.rs) rejects completed input predating it and checks the deadline on receipt. [Admission tests](../../crates/admission-capability/tests/capability_approval.rs#L307) also check expiry at decision, prepare and apply. [File validity](../../apps/sessionctl/src/l1_process/network.rs#L230) uses laboratory time. | **1** Combine deadline equality, queued input and repeated review with a no-Add/no-outbox assertion. The timestamp records when the reader completed a line. It cannot date keystrokes still buffered by the OS. Specify clock behavior before using real credential expiry. |
+| A03 | Human | The [two-holder model](../../crates/admission-capability/tests/capability_approval/holders.rs) rejects a copied binding before review. A fresh request from either holder can reach review. Even a mistaken approval admits the selected device. | **1** Only a human can judge whether that device belongs to the intended person. Decline stops the join. No same-run terminal retry is assumed. |
+| A04 | Human | [Approval](../../apps/sessionctl/src/l1_process/chat.rs) accepts bare `/approve`. A wrong supplied code is rejected. `/verify` only redisplays facts. [Terminal tests](../../apps/sessionctl/tests/terminal_chat.rs) exercise both `/reject` and `/quit` at review. | **1** Cancel when independent comparison is unavailable. A command cannot show whether two matching values came from independent sources. A stricter policy needs a separately defined evidence source. |
+| A05 | Bounded | The [prompt](../../apps/sessionctl/src/l1_process/chat.rs) rejects completed input predating it and checks the deadline on receipt. [Admission tests](../../crates/admission-capability/tests/capability_approval.rs#L331) also check expiry at decision, prepare and apply. [File validity](../../apps/sessionctl/src/l1_process/network.rs#L230) uses laboratory time. | **1** Combine deadline equality, queued input and repeated review with a no-Add/no-outbox assertion. The timestamp records when the reader completed a line. It cannot date keystrokes still buffered by the OS. Specify clock behavior before using real credential expiry. |
 | A06 | Bounded | [Repeating menu tests](../../apps/sessionctl/src/l1_process/chat.rs) use independent runs and stop on cleanup failure. [Terminal lifecycle](../adr/0038-interactive-fast-terminal.md) has no resume. MLS removal is a separate [scripted test](../../apps/sessionctl/tests/phase_one.rs). | **1** Reopen a retained copy after close and start a fresh session. Check that the prior conversation cannot resume even if file verification alone succeeds. Do not promise a failed import, peer deletion, transcript erasure or revocation from local close. |
 
 ## B · An unnamed source checks a recipient
@@ -138,7 +138,7 @@ in their designated phases.
 
 | Order | Owner and concrete deliverable | Depends on | Exit condition |
 | --- | --- | --- | --- |
-| 1 · Establish the reference cases | Admission and test maintainers. Add the forwarded-holder test below to [approval tests](../../crates/admission-capability/tests/capability_approval.rs) and [sessionctl tests](../../apps/sessionctl/tests/terminal_chat.rs). Reuse D01 and D02 as regression controls. | Existing laboratory | Valid holder, copied proof, explicit rejection and late decision have distinct expected results. Evidence separates human judgment, commit, delivery and readiness. |
+| 1 · Establish the reference cases | Admission and test maintainers. Extend the [two-holder model](../../crates/admission-capability/tests/capability_approval/holders.rs) and [terminal tests](../../apps/sessionctl/tests/terminal_chat.rs) through late decisions and recovery. Reuse D01 and D02 as regression controls. | Existing laboratory | Valid holder, copied proof, explicit rejection and late decision have distinct expected results. Evidence separates human judgment, commit, delivery and readiness. |
 | 2 · Decide before first contact | Core and transport. Draft the local policy and time decision table alongside [transport contracts](../TRANSPORTS.md). List permitted effects before host startup, guest connection, provider use and retry. | 1 for the reference flow | P01 and P02 synthetic traces refuse forbidden effects on either client. A05, B05 and D07 use separate deadlines. Unknown time or unresolved required policy fails closed. |
 | 3 · Finish the second admission experiment | Admission. Extract reusable test cases from the [preview](../../apps/sessionctl/examples/github_preview.rs) for the [provider-neutral boundary](../../crates/session-admission/src/lib.rs). Keep signed test attestations separate from a live issuer. | 1 and the disclosure rules from 2 | C01–C03 include refusal, wrong target, replay, changed device and capability isolation. Resolve [bridge questions](../RESEARCH_BACKLOG.md#github-identity) before any live integration. |
 | 4 · Decide who authenticates the creator | Protocol and identity. Write two candidate event sequences in the [recipient analysis](../research/RECIPIENT_AUTHENTICATION.md). Record issuer scope, trust bootstrap, expected member, revocation, time and local refusal after remote commit. | Can start alongside 3 after 2 | B01–B07 have positive and negative fixtures, including absence of a trusted root. If no defensible binding is available, leave verified-recipient mode unavailable. Independent of Phase 2 guest proof. |
@@ -151,25 +151,34 @@ in their designated phases.
 Can the existing capability flow distinguish valid possession
 from authorization to join when the wrong guest arrives first?
 
-1. Build two valid guest requests from the same synthetic invitation with
-   different guest keys. Keep their full binding data with the existing
-   owners. Supply the expected comparison through the test driver only.
-2. In separate fresh runs, submit a copied proof with a different package,
-   a fresh request declined by the inviter, and a fresh request explicitly
-   approved for the intended guest. Also run the mistaken approval control.
-3. Assert the first fails before review. The second reaches review and ends
-   with no membership or Welcome. The third commits once for the exact
-   approved guest. The control records that approval of a valid unintended
-   holder can admit that holder. It must never label them independently verified.
-4. Repeat with late input and an interruption after commit. Inspect the
-   authoritative state, not just the command result. Keep evidence to
-   outcome categories and counts. Do not log raw comparisons, proofs or keys.
+[Issue #477](https://github.com/dills122/session-chat/issues/477) now has
+[17 controlled histories](../../crates/admission-capability/tests/capability_approval/holders.rs)
+for A01, A03 and A04 (E2E-JOIN-001/002). Each uses one fresh invitation,
+two independent MLS clients and the real capability verifier. Five reference
+histories cover intended approval, copied binding followed by a valid request,
+decline, cancellation and mistaken approval. The other twelve vary the first
+holder, the order of replay and competition, and the host decision. Successful
+histories in that matrix also retry both requests after commit.
 
-This test should first describe current behavior. Changing who is eligible
-or adding a new evidence requirement needs a separate protocol decision.
-A registry-only test assumes that the caller already checked admission.
-Use it for reservation ownership. The A03 test must also drive the provider
-and the decision on the actual request.
+The model checks pending ownership, invitation state, replay count, epoch,
+membership and Welcome count after each action. Only the approved device can
+process the Welcome. A mistaken approval can therefore admit the unintended
+holder. Only the test driver knows the intended guest. The
+[terminal tests](../../apps/sessionctl/tests/terminal_chat.rs) separately
+exercise cancellation and decline at the prompt. These are ordered in-memory
+and loopback cases. They provide no evidence of human identity, concurrent
+scheduling safety or recovery after a crash.
+
+```sh
+cargo test --locked --offline -p admission-capability --test capability_approval --test capability_admission
+cargo test --locked --offline -p sessionctl --test terminal_chat
+```
+
+Next, connect late input to membership effects in
+[#478](https://github.com/dills122/session-chat/issues/478) and trace one
+accepted guest through commit uncertainty and delivery retry in
+[#479](https://github.com/dills122/session-chat/issues/479). Keep eligibility
+changes separate from these tests.
 
 ### Decisions to record before implementation widens
 
