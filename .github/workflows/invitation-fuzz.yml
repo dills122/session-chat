@@ -1,4 +1,4 @@
-name: Invitation fuzz pilot
+name: Generated scenario discovery
 
 on:
   workflow_dispatch:
@@ -11,6 +11,14 @@ on:
       - 'fuzz/deny.exceptions.toml'
       - 'fuzz/fuzz_targets/**'
       - 'fuzz/*.mjs'
+      - 'fuzz/replay.rs'
+      - 'fuzz/seeds/*.hex'
+      - 'crates/session-storage/src/lib.rs'
+      - 'crates/session-storage/tests/inbox_history.rs'
+      - 'crates/session-storage/tests/support/inbox_history.rs'
+      - 'crates/session-protocol/src/lib.rs'
+      - 'crates/session-protocol/tests/envelope_encoding.rs'
+      - 'crates/session-protocol/tests/support/envelope_encoding.rs'
       - 'crates/session-protocol/src/invitation.rs'
       - 'crates/session-protocol/tests/invitation_decoder.rs'
       - 'crates/session-protocol/tests/support/hex.rs'
@@ -26,7 +34,7 @@ concurrency:
 
 jobs:
   discovery:
-    name: Signed invitation discovery (Linux)
+    name: Bounded discovery and replay (Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -51,11 +59,13 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
 
-      - name: Test the coverage comparison
-        run: node --test fuzz/coverage.test.mjs
+      - name: Test target selection and coverage comparison
+        run: node --test fuzz/*.test.mjs
 
       - name: Prepare stable replay and run portable checks
-        run: cargo test --locked -p session-protocol --test invitation_decoder
+        run: >-
+          cargo test --locked -p session-protocol -p session-storage
+          --test invitation_decoder --test envelope_encoding --test inbox_history
 
       - name: Install pinned discovery toolchain
         run: rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
@@ -67,16 +77,6 @@ jobs:
         run: cargo fetch --locked --manifest-path fuzz/Cargo.toml
 
       - name: Run seeded discovery with a control for baseline and benchmark runs
-        shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          mode=--compare
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            existing=$(git ls-tree --name-only "$BASE_SHA" -- fuzz/fuzz_targets/signed_invitation_v2.rs)
-            if [[ -n "$existing" ]]; then
-              mode=--replay
-            fi
-          fi
-          echo "Invitation discovery mode $mode"
-          node fuzz/run.mjs --seed 20261225 --seconds 30 "$mode"
+        run: node fuzz/ci.mjs

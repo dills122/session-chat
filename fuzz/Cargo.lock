@@ -221,6 +221,7 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "session-protocol",
+ "session-storage",
 ]
 
 [[package]]
@@ -229,6 +230,15 @@ version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
  "minicbor",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
+name = "session-storage"
+version = "0.1.0"
+dependencies = [
+ "session-protocol",
  "thiserror",
  "zeroize",
 ]

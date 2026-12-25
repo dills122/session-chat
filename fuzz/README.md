@@ -1,7 +1,8 @@
-# Signed invitation fuzz pilot
+# Coverage-guided tests
 
 This isolated, publish-disabled Cargo workspace uses libFuzzer to exercise
-the v2 decoder with synthetic bytes. It shares the [contract checks](../crates/session-protocol/tests/support/invitation_decoder.rs)
+the v2 invitation decoder, envelope encoding and sealed inbox histories.
+The invitation target shares the [contract checks](../crates/session-protocol/tests/support/invitation_decoder.rs)
 with ordinary tests. Production code and signature verification stay unchanged.
 Use disposable generated data only. Never supply live invitations or credentials.
 See the [local measurements](../docs/evidence/invitation-fuzz-pilot.md)
@@ -21,6 +22,38 @@ and every accepted input must re-encode exactly and fail v1 decoding.
 The tests cover every proper prefix, including empty input, and distinguish
 trailing data within the limit from the first oversized byte. They also
 check that a decoder returning only errors cannot pass.
+
+## Generated scenarios
+
+The two additional targets interpret small synthetic inputs as typed values
+or actions. Only locally encoded envelopes reach the decoder. Both share
+their Rust checks and [hex seed files](seeds/) with ordinary tests.
+
+| Target | What the input selects | Stable replay requirement for a seeded run |
+| --- | --- | --- |
+| [envelope_encoding](../crates/session-protocol/tests/support/envelope_encoding.rs) | Up to 64 bytes. Big-endian two-byte payload length capped at 60 KiB, eight-byte expiry, 16-byte ID, then a repeating payload pattern. Missing fields default to zero and an absent pattern uses 0x5a. | All 15 combinations of five timestamp and three length widths. Check the expected header, byte order, payload and round trip. |
+| [inbox_history](../crates/session-storage/tests/support/inbox_history.rs) | Up to 32 actions. Each byte modulo eight chooses a short append (0–2), large append (3–5) for one of the same IDs, or a clock advance of one or three seconds (6–7). | All eight observations including retry, conflict, count and byte limits, expiry and ID reuse. Compare the append result, count, retained bytes and sealed state after every step. |
+
+The inbox model uses a virtual clock, three logical IDs, two available slots
+and 96 bytes. One large and one short entry fill the byte budget exactly.
+It exercises the in-memory conformance model only. It cannot establish
+durability, live delivery or concurrent behavior.
+
+```sh
+cargo test --locked --offline -p session-protocol -p session-storage --test envelope_encoding --test inbox_history
+node --test fuzz/*.test.mjs
+node fuzz/run.mjs --target envelope_encoding --seconds 30 --seed 20261225 --compare
+node fuzz/run.mjs --target inbox_history --seconds 30 --seed 20261225 --compare
+```
+
+For a local replay use the corresponding test name and package, for example
+
+```sh
+SCENARIO_CORPUS=/path/to/run/corpus cargo test -p session-storage --locked --offline --test inbox_history -- --ignored --exact replay_local_fuzz_corpus --nocapture
+```
+
+See the [paired results](../docs/evidence/generated-scenarios.md) for the
+first control-only width combination and how it became a fixed example.
 
 ## Coverage-guided runs
 
@@ -47,7 +80,7 @@ node fuzz/run.mjs --seed 20261225 --seconds 30 --empty
 
 Each run creates a fresh private temporary directory. The driver prints its
 location and numeric measurements. It uses AddressSanitizer, disables
-conditional fuzz-only code paths, and caps inputs at 513 bytes, each input
+conditional fuzz-only code paths, and caps invitation inputs at 513 bytes, each input
 at two seconds, process RSS at 1024 MiB and exploration at 1–300 seconds.
 The build has a five-minute timeout. Wall time includes startup and shutdown.
 A time budget and a fixed seed do not guarantee identical corpora.
@@ -68,12 +101,14 @@ temporary run directory once the results have been reviewed.
 
 ## Hosted comparison
 
-All three platforms run the six fixed checks in ordinary Rust jobs. The
-[Linux pilot](../.github/workflows/invitation-fuzz.yml) runs independently
-of Gate. Its PR paths cover the invitation decoder, fixtures, harness and
-pilot configuration. The first PR gets a paired baseline because the target
-file is absent from the PR base. Later matching PRs run only seeded discovery.
-Manual dispatch and the Monday 04:23 UTC benchmark run both starts.
+The portable tests run in ordinary Rust jobs on all three platforms. The
+[Linux workflow](../.github/workflows/invitation-fuzz.yml) is independent of
+Gate. [Target selection](targets.mjs) uses the PR merge diff against its base.
+Storage changes run the inbox target. Envelope changes run both scenarios.
+Shared driver changes run all targets. A target absent from the base gets
+a paired baseline. Established targets run seeded discovery on matching PRs.
+Manual dispatch and the Monday 04:23 UTC benchmark compare all three targets.
+Omitting `--target` selects `signed_invitation_v2`.
 
 ```sh
 # Routine decoder change
@@ -83,9 +118,9 @@ node fuzz/run.mjs --seed 20261225 --seconds 30 --compare
 ```
 
 The paired run uses separate `corpus` and `control` directories with the
-same seed, budget and binary. Stable replay requires a valid seeded input.
-It compares refusal variants without payloads. Acceptance is counted
-separately. The control's `replayMs` includes rereading the seeded reference.
+same seed, budget and binary. For invitations, stable replay
+requires a valid seeded input and compares refusal variants without payloads.
+Generated scenarios compare the sets of width pairs or inbox observations. The control's `replayMs` includes rereading the seeded reference.
 
 To compare coverage, replay both retained corpora separately with libFuzzer
 merge mode into fresh output directories. The driver compares the sets of

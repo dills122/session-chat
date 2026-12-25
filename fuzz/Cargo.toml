@@ -15,10 +15,25 @@ resolver = "3"
 [dependencies]
 libfuzzer-sys = "=0.4.13"
 session-protocol = { path = "../crates/session-protocol", version = "=0.1.0" }
+session-storage = { path = "../crates/session-storage", version = "=0.1.0" }
 
 [[bin]]
 name = "signed_invitation_v2"
 path = "fuzz_targets/signed_invitation_v2.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "envelope_encoding"
+path = "fuzz_targets/envelope_encoding.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "inbox_history"
+path = "fuzz_targets/inbox_history.rs"
 test = false
 doc = false
 bench = false
