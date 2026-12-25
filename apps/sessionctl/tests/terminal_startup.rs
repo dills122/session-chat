@@ -20,6 +20,7 @@ fn help_is_available_offline_with_redirected_input() {
             "/join",
             "sessionctl-chat join",
             "Import and join",
+            "type /join to connect or press Enter to cancel",
             "N0",
             "/verify",
             "type /approve",
@@ -77,7 +78,7 @@ fn join_retries_offline_and_cleans_only_its_own_copy_after_dispatch() {
     run_terminal_menu(raw.as_bytes(), io::sink(), |_| panic!("unexpected start")).unwrap();
     let mut output = Vec::new();
     let input = format!(
-        "Join\r\n\r\nbad-id\r\n{HOST}\r\n\r\n{}\r\n\"{}\"\r\n",
+        "Join\r\n\r\nbad-id\r\n{HOST}\r\n\r\n{}\r\n\"{}\"\r\n/join\r\n",
         invalid.display(),
         download.display()
     );
@@ -101,6 +102,7 @@ fn join_retries_offline_and_cleans_only_its_own_copy_after_dispatch() {
         Err(SessionCtlError::Stage("test connection failure"))
     );
     let prompts = String::from_utf8(output).unwrap();
+    assert_eq!(prompts.matches("type /join to connect").count(), 1);
     assert!(
         prompts.contains("Invalid invitation or host ID") && prompts.contains("Could not import")
     );

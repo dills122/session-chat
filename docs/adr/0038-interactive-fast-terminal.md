@@ -42,7 +42,7 @@ supplied separately. Never retry a failed wrapper as a raw invitation.
 Use a trusted, confidential handoff. A replacement file can carry its own
 valid invitation and host key.
 
-Each prompt allows three attempts and `/quit`. The menu cleans up its
+Each path or ID prompt allows three attempts and `/quit`. The menu cleans up its
 private copy on return and leaves the original untouched. Direct `join`
 still requires an imported file and explicit ID.
 
@@ -54,6 +54,16 @@ interactive terminal, show the Fast network notice and ask for an exact
 `/join` line after offline verification. Any other response or EOF cancels
 before network use. Dispatch one ordinary join on confirmation and clean
 up the private copy on return. Host approval remains mandatory.
+
+### Guest review (RC10)
+
+After **J** verifies the file offline, show the same review as direct
+`open`. Explain that the sender is unverified and Fast can expose addresses
+and timing. Require a fresh, exact `/join` line before starting the session,
+including when the guest supplied a separate RC6 host ID. A blank line
+or any other answer cancels. Check cleanup of the private copy before
+returning to the menu. Loss of input ends the app after cleanup. The
+original download and separate `import` and `join` commands are unchanged.
 
 ### Host approval
 

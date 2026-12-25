@@ -155,7 +155,7 @@ fn app(
             other => other?,
         };
         if ui.input.is_closed() {
-            return Ok(());
+            return choice.cancel();
         }
         // Only resume for known session outcomes. Cleanup failures are fatal.
         let mut outcome = choice.dispatch(|role| start(role, ui));
@@ -877,6 +877,61 @@ mod tests {
         })
         .unwrap();
         assert_eq!(closed, 2);
+    }
+
+    #[test]
+    fn menu_requires_fresh_confirmation_after_each_offline_check() {
+        let dir = test_private_dir::PrivateDir::new().unwrap();
+        let download = dir.path().join("private download.v2");
+        let file = super::super::chat_invitation::tests::fixture(crate::NOW);
+        std::fs::write(&download, file.as_slice()).unwrap();
+        let (tx, input) = mpsc::channel(4);
+        let mut answers = ["", "/quit", "/join ", "/join"].into_iter();
+        let confirmed = std::cell::Cell::new(false);
+        let mut show = |line: &str| {
+            if line.starts_with("[H]") {
+                type_line(&tx, if answers.len() == 0 { "Q" } else { "J" });
+            } else if line.starts_with("Invitation file path") {
+                type_line(&tx, download.to_str().unwrap());
+                assert!(
+                    tx.try_send(InputLine {
+                        completed: Instant::now() - Duration::from_secs(1),
+                        text: Zeroizing::new("/join".to_owned()),
+                    })
+                    .is_ok()
+                );
+            } else if line.starts_with("Invitation checked offline") {
+                assert!(line.contains("sender is unverified"));
+                assert!(line.contains("Fast can expose addresses and timing"));
+                assert!(line.contains("type /join") && line.contains("Enter to cancel"));
+                assert!(!line.contains("private download"));
+                let answer = answers.next().unwrap();
+                confirmed.set(answer == "/join");
+                type_line(&tx, answer);
+            } else {
+                assert!(line.starts_with("After each session"));
+            }
+        };
+        let mut copies = Vec::new();
+        app(
+            &mut Terminal {
+                input,
+                show: &mut show,
+            },
+            |role, _| {
+                let ChatRole::Join(_, path) = role else {
+                    panic!("expected join")
+                };
+                assert!(confirmed.replace(false));
+                assert!(path != download && std::fs::read(path).unwrap() == *file);
+                copies.push(path.to_owned());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(copies.len(), 1);
+        assert!(!copies[0].exists());
+        assert!(std::fs::read(download).unwrap() == *file);
     }
 
     #[test]

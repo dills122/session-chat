@@ -48,6 +48,12 @@ else:
     else:
         assert path.startswith('"')
     assert Path(path.strip('"')).read_bytes() == b"temporary fixture"
+    review = True
+    if review and not legacy:
+        print("Invitation checked offline. The sender is unverified.")
+        print("Fast can expose addresses and timing to peers and N0 services.")
+        print("If you trust the sender, type /join to connect. Otherwise press Enter to cancel.")
+        take("/join")
     print("Compare 23456789abcd with your host separately.")
 print("Connected. Type a message")
 take("/status")
@@ -84,6 +90,14 @@ class TerminalTests(unittest.TestCase):
     def test_rc6_still_gets_the_id_before_the_file(self):
         driver.check(self.program(FAKE.replace("legacy = False", "legacy = True")))
         driver.run_local(self.binary)
+
+    def test_rc7_to_rc9_proceed_directly_to_comparison(self):
+        driver.run_local(self.program(FAKE.replace("review = True", "review = False")))
+
+    def test_partial_review_cannot_trigger_join(self):
+        partial = FAKE.replace('Otherwise press Enter to cancel.")', 'Otherwise")\n        sys.exit(0)')
+        with self.assertRaisesRegex(driver.Failure, "^guest review or compare$"):
+            driver.run_local(self.program(partial))
 
     def test_new_client_must_redisplay_menu_and_accept_quit(self):
         prompt = 'print("[H] Host   [J] Import and join   [Q] Quit  > ", end="", flush=True)'

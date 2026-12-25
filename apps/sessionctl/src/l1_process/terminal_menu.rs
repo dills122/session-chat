@@ -7,6 +7,9 @@ use std::path::Path;
 use transport_iroh::FastEndpointId;
 
 const ATTEMPTS: usize = 3;
+const REVIEW: &str = "Invitation checked offline. The sender is unverified.
+Fast can expose addresses and timing to peers and N0 services.
+If you trust the sender, type /join to connect. Otherwise press Enter to cancel.";
 pub(super) const INVALID_SELECTION: &str =
     "invalid or incomplete selection. Run sessionctl-chat --help";
 
@@ -45,11 +48,14 @@ pub fn run_terminal_open(
         stage("cannot open invitation. Use the full path to an RC7 or newer chat file")
     })?;
     choice.dispatch(|role| {
-        writeln!(output, "Invitation checked offline. If you trust the sender, type /join to connect. Otherwise press Enter to cancel.")
+        writeln!(output, "{REVIEW}")
             .and_then(|()| output.flush())
             .at_stage("terminal output")?;
         let mut answer = zeroize::Zeroizing::new(Vec::new());
-        input.take(7).read_until(b'\n', &mut answer).at_stage("terminal input")?;
+        input
+            .take(7)
+            .read_until(b'\n', &mut answer)
+            .at_stage("terminal input")?;
         if !matches!(answer.as_slice(), b"/join\n" | b"/join\r\n") {
             writeln!(output, "Cancelled.").at_stage("terminal output")?;
             return Ok(());
@@ -82,6 +88,13 @@ pub(super) enum Choice {
 }
 
 impl Choice {
+    pub(super) fn cancel(self) -> Result<(), SessionCtlError> {
+        if let Self::Join(_, mut root) = self {
+            root.cleanup()?;
+        }
+        Ok(())
+    }
+
     pub(super) fn dispatch(
         self,
         start: impl FnOnce(ChatRole<'_>) -> Result<(), SessionCtlError>,
@@ -139,7 +152,13 @@ pub(super) fn menu(
                     .and_then(|s| s.strip_suffix('"'))
                     .unwrap_or(&file);
                 if let Some(choice) = import_choice(Path::new(path), legacy_id)? {
-                    return Ok(choice);
+                    let answer = prompt(REVIEW, 4096);
+                    if matches!(answer.as_deref(), Ok("/join")) {
+                        return Ok(choice);
+                    }
+                    choice.cancel()?;
+                    answer.at_stage(INVALID_SELECTION)?;
+                    return Ok(Choice::Cancel);
                 }
                 label = if legacy_id.is_some() {
                     "Could not import. Check the full chat invitation path or type /quit >"

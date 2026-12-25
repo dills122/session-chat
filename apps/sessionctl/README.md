@@ -26,9 +26,12 @@ For **J**, paste the full path to the downloaded chat invitation or a
 previously imported copy. Double quotes around the path are fine. The
 [RC7 file](../../docs/adr/0038-interactive-fast-terminal.md#single-file-handoff-rc7)
 includes the signed host ID. For an RC6 file, enter the host ID first.
-The menu verifies the file offline and uses a temporary private copy.
-You have three attempts per prompt. Type `/quit` to cancel. The original
-stays untouched.
+You have three attempts to enter each ID or path. Type `/quit` to cancel.
+The menu checks the file offline and makes a temporary private copy.
+The sender is still unverified, and Fast can expose addresses and timing.
+If you trust the sender, type `/join` to connect. Press Enter to cancel
+without connecting.
+The menu removes its private copy on return and leaves the download intact.
 
 To skip the menu with a signed RC7–RC9 invitation, run
 `./target/debug/sessionctl-chat open "$HOME/Downloads/invitation.v2"` or

@@ -63,7 +63,7 @@ pub(super) fn prepare_join(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use session_crypto_hpke::{AwsLcInvitationJoinProtector, InvitationJoinProtector};
     use std::fs;
@@ -71,7 +71,7 @@ mod tests {
     // Public Ed25519 base point. No live endpoint or retained capability.
     const HOST: &str = "5866666666666666666666666666666666666666666666666666666666666666";
 
-    fn fixture(start: u64) -> Zeroizing<Vec<u8>> {
+    pub(in crate::l1_process) fn fixture(start: u64) -> Zeroizing<Vec<u8>> {
         let host = FastEndpointId::parse(HOST).unwrap();
         let generated = AwsLcInvitationJoinProtector::for_handoff(*host.as_bytes())
             .generate_capability_invitation(start, start + 300)
@@ -160,10 +160,12 @@ mod tests {
         )
         .unwrap();
         let input = format!("J\n{}\n{}\n/quit\n", other.as_text(), source.display());
-        crate::run_terminal_menu(input.as_bytes(), std::io::sink(), |_| {
+        let mut output = Vec::new();
+        crate::run_terminal_menu(input.as_bytes(), &mut output, |_| {
             panic!("mismatched host dispatched")
         })
         .unwrap();
+        assert!(!String::from_utf8(output).unwrap().contains("/join"));
         assert_eq!(
             prepare_join(&imported, &joined, other),
             Err(stage("invitation host mismatch"))
