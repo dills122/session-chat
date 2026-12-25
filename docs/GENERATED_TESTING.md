@@ -20,8 +20,9 @@ They cannot establish concurrency safety, durable recovery, human intent or
 live provider behavior. The [decoder measurements](evidence/invitation-fuzz-pilot.md)
 cover local discovery. The envelope matrix checks fixed wire examples.
 The [generated scenarios](../fuzz/README.md#generated-scenarios) vary typed
-envelope fields and sealed inbox histories. Track domain outcomes alongside
-coverage points. Equal counter sets can hide different combinations of fields.
+envelope fields, sealed inbox histories and [interleaved join recovery](evidence/join-history.md).
+Track domain outcomes alongside coverage points. Equal counter sets can hide
+different combinations of fields and different sequences of events.
 
 ## When to run discovery
 
@@ -36,9 +37,12 @@ coverage points. Equal counter sets can hide different combinations of fields.
   repeatable control-only behavior and retain useful small synthetic examples.
 
 The [Linux workflow](../fuzz/README.md#hosted-comparison) implements this
-policy for signed v2 invitations, envelope encoding and sealed inbox histories.
+policy for signed v2 invitations, envelope encoding, sealed inbox histories
+and inviter join recovery.
 Register new targets in [the selector](../fuzz/targets.mjs) and workflow paths.
 The shared Linux job installs tooling once and runs selected targets in sequence.
+When a target adds a native build, isolate it behind an optional fuzz feature
+and verify that unrelated discovery runs still use the smaller graph.
 
 ## Build a check that can fail for the right reason
 

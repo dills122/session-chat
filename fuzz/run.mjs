@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { coversBaseline, targets } from './targets.mjs';
-import { compare, counters } from './coverage.mjs';
+import { compare, counters, replayOverlap } from './coverage.mjs';
 
 const { values } = parseArgs({ options: {
   target: { type: 'string', default: 'signed_invitation_v2' },
@@ -26,7 +26,7 @@ function bounded(value, maximum) {
 }
 const name = values.target;
 if (!Object.hasOwn(targets, name)) throw new Error('unknown fuzz target');
-const { crate, test, limit } = targets[name];
+const { crate, test, limit, feature } = targets[name];
 const invitation = name === 'signed_invitation_v2';
 const seconds = bounded(values.seconds, 300);
 const seed = bounded(values.seed, 0xffffffff);
@@ -77,7 +77,7 @@ function cargo(args, timeout, log = join(work, 'run.log')) {
 }
 
 cargo(['metadata', '--format-version', '1', '--locked', '--offline', '--manifest-path', 'fuzz/Cargo.toml'], 30000);
-const target = ['--no-cfg-fuzzing', name];
+const target = ['--no-cfg-fuzzing', ...(feature ? ['--features', feature] : []), name];
 const limits = [`-max_len=${limit}`, '-timeout=2', '-rss_limit_mb=1024', `-artifact_prefix=${artifacts}${sep}`];
 
 function replay(corpus, empty, reference) {
@@ -104,13 +104,9 @@ function replay(corpus, empty, reference) {
     metrics.distinctOutcomes = Number(counts[2]);
   }
   if (reference) {
-    const delta = result.stdout.match(invitation
-      ? /^shared_refusals=(\d+) seeded_only=(\d+) empty_only=(\d+)$/m
-      : /^shared_outcomes=(\d+) seeded_only=(\d+) empty_only=(\d+)$/m);
-    if (!delta) throw new Error('missing replay comparison');
-    metrics[invitation ? 'refusals' : 'outcomes'] = {
-      shared: Number(delta[1]), seededOnly: Number(delta[2]), emptyOnly: Number(delta[3]),
-    };
+    const label = invitation ? 'refusals' : 'outcomes';
+    metrics[label] = replayOverlap(result.stdout, label);
+    if (result.stdout.includes('shared_pairs=')) metrics.pairs = replayOverlap(result.stdout, 'pairs');
   }
   return metrics;
 }

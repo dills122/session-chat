@@ -15,6 +15,11 @@ export const targets = {
     crate: 'session-storage', test: 'inbox_history', limit: 32, baseline: 8,
     paths: [envelope, 'crates/session-storage/src/lib.rs'],
   },
+  join_history: {
+    crate: 'session-inviter-transaction', test: 'join_history', limit: 32, baseline: 18,
+    feature: 'join-history',
+    paths: ['crates/session-inviter-transaction/src/lib.rs', 'crates/session-inviter-transaction/Cargo.toml'],
+  },
 };
 
 // Stable replay counts accepted vectors for invitations and distinct
