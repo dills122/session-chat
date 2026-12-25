@@ -96,6 +96,12 @@ return to the menu only after checked cleanup. A cleanup error ends the app.
 Each conversation creates its own endpoint, invitation context, runtime and
 private root. Nothing resumes. Direct commands remain single-use.
 
+Only a menu host waiting for a guest can use `/new`. Cancel that wait,
+drop the endpoint and complete invitation and session cleanup before
+starting Host again. Discard input completed before the new invitation
+prompt. A validated request takes priority over a simultaneous command.
+During approval, `/new` cannot replace the request or extend its deadline.
+
 One bounded reader stays with the terminal so a blocked session reader
 cannot consume the next menu command. Discard lines completed before each
 new menu prompt. Menu paths and the reader in both modes are bounded at
