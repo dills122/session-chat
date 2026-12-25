@@ -1,8 +1,8 @@
 # JavaScript and TypeScript
 
-Follow [AGENTS.md](../../AGENTS.md). Use pinned Node, ESM and built-ins
-for retained scripts and the invitation spike. The [Astro site](../../Readme.md#project-site)
-has its own locked npm graph. Regenerate its copy dump after content changes.
+Use pinned Node, ESM and built-ins for scripts and the invitation spike.
+Keep the [Astro site](../../Readme.md#project-site) on its lockfile. Regenerate
+its copy dump after content changes.
 
 Keep TypeScript strict. Validate external data, keys and paths at runtime.
 Prevent prototype pollution from untrusted keys. Escape output for its
