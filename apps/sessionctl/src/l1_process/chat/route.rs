@@ -467,6 +467,105 @@ mod tests {
         }
     }
 
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum Step {
+        /// A new session. The terminal has no other retry or restart.
+        Start,
+        Tighten,
+        LoseRoute,
+        /// Replaces the guest's file with an expired one. The host has none.
+        Expire,
+    }
+
+    /// What one Start should report and add, written from the decision table.
+    fn expected_start(host: bool, past: &[Step]) -> (&'static str, Attempts) {
+        if !host && past.contains(&Step::Expire) {
+            return ("network invitation validity", NONE);
+        }
+        if past.contains(&Step::Tighten) {
+            return (NO_ROUTE, NONE);
+        }
+        let online = Attempts {
+            endpoint: 1,
+            relay: 1,
+            ..NONE
+        };
+        if past.contains(&Step::LoseRoute) {
+            return ("Fast offline", online);
+        }
+        if host {
+            // It showed its invitation, then the test typed /quit.
+            return ("hosting cancelled", online);
+        }
+        // Nobody answers this guest, but it has already asked.
+        let connected = Attempts {
+            lookup_and_peer: 1,
+            ..online
+        };
+        ("host unavailable", connected)
+    }
+
+    /// The real roles through every history of up to four steps. The wider
+    /// model, with retry and broken clients, is `tests/route_history_model.rs`.
+    #[test]
+    fn short_histories_never_reach_the_network_after_a_refusal() {
+        let dir = test_private_dir::PrivateDir::new().unwrap();
+        let valid = invitation(&dir);
+        let expired = dir.path().join("expired.v2");
+        std::fs::write(&expired, chat_invitation::tests::fixture(crate::NOW - 300)).unwrap();
+        let mut histories = vec![vec![]];
+        for _ in 0..3 {
+            histories = histories
+                .iter()
+                .flat_map(|past: &Vec<Step>| {
+                    [Step::Start, Step::Tighten, Step::LoseRoute, Step::Expire]
+                        .into_iter()
+                        // Only Start can usefully repeat.
+                        .filter(|next| *next == Step::Start || !past.contains(next))
+                        .map(|next| [past.as_slice(), &[next]].concat())
+                })
+                .collect();
+        }
+        let mut refused_after_contact = 0;
+        for host in [true, false] {
+            for history in &histories {
+                // End with a Start so every change is put to the test.
+                let history = [history.as_slice(), &[Step::Start]].concat();
+                let mut network = Offline::new(Fail::Connect);
+                let mut policy = RoutePolicy::explicit_fast();
+                let mut path = &valid;
+                let mut total = NONE;
+                for (index, step) in history.iter().enumerate() {
+                    match step {
+                        Step::Tighten => {
+                            policy.local = Some(LocalRoutePolicyV1::require(
+                                TransportProfileId::PrivateInteractiveV1,
+                            ));
+                        }
+                        Step::LoseRoute => network.fail = Fail::Online,
+                        Step::Expire => path = &expired,
+                        Step::Start => {
+                            let role = if host {
+                                ChatRole::Host
+                            } else {
+                                ChatRole::Join(HOST, path)
+                            };
+                            let (reason, added) = expected_start(host, &history[..index]);
+                            refused_after_contact += usize::from(added == NONE && total != NONE);
+                            total.endpoint += added.endpoint;
+                            total.relay += added.relay;
+                            total.lookup_and_peer += added.lookup_and_peer;
+                            let outcome = alone(&policy, &network, role).0;
+                            assert_eq!(outcome, Err(stage(reason)), "host {host}: {history:?}");
+                        }
+                    }
+                    assert_eq!(network.attempts.get(), total, "host {host}: {history:?}");
+                }
+            }
+        }
+        assert!(refused_after_contact > 0);
+    }
+
     /// K1 on both clients: each permitted operation runs once and the pair chats.
     #[test]
     fn an_explicit_fast_choice_reaches_a_real_conversation_once() {

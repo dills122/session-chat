@@ -13,6 +13,7 @@ a generator. Extend an existing suite when it already owns that boundary.
 | What could go wrong? | How to test it | Local example |
 | --- | --- | --- |
 | An outcome depends on earlier actions | Generate histories against a small independent state machine. Check the result and observable state after every action. | [Invitation ownership and expiry](../crates/session-core/tests/invitation_model.rs) |
+| A refusal arrives after a forbidden effect | Enumerate every short history and report the shortest failure. Count attempts at each boundary before they can fail, and compare running totals after every action. | [Route policy histories](../apps/sessionctl/tests/route_history_model.rs) |
 | A retry hides the effect of a failed operation | Inject the fault and inspect both sides before retrying. Check the scope of each right and final cleanup. | [LocalV1 delivery histories](../crates/transport-conformance/tests/memory/model.rs) |
 | Many values should obey the same rule | State the property, then enumerate a small boundary matrix or generate bounded values. Include independent known-good and invalid cases. | [Envelope CBOR widths and truncation](../crates/session-protocol/tests/opaque_envelope.rs) |
 | Unexpected byte combinations reach a parser | Replay a small synthetic corpus on every platform. For discovery, bound input size, time and memory and minimize findings before retaining them. | [Signed invitation decoder pilot](../fuzz/README.md) |
@@ -70,15 +71,17 @@ and verify that unrelated discovery runs still use the smaller graph.
 ## Run and replay
 
 After `cargo fetch --locked`, run the affected targets offline. This command
-runs all three examples with the same feature selection as the workspace.
+runs these examples with the same feature selection as the workspace.
 
 ```sh
-cargo test --workspace --all-features --locked --offline --test invitation_model --test memory --test opaque_envelope -- --nocapture
+cargo test --workspace --all-features --locked --offline --test invitation_model --test route_history_model --test memory --test opaque_envelope -- --nocapture
 ```
 
 The [CI workflow](../.github/workflows/ci.yml) includes the fixed tests in
-ordinary Linux, Windows and macOS runs. Each current model uses 64 histories
-of up to 24 generated actions, a fixed seed and at most 128 shrink iterations.
+ordinary Linux, Windows and macOS runs. The invitation and LocalV1 models each
+use 64 histories of up to 24 generated actions, a fixed seed and at most 128
+shrink iterations. The route model has no seed. It tries every useful history
+of up to five actions and reports the shortest failing one.
 The macOS PR job is advisory. Longer exploration runs on scheduled and manual
 Linux jobs only, with 512 histories of up to 48 actions per model. These are
 starting budgets for these two suites. Measure test time, compilation and

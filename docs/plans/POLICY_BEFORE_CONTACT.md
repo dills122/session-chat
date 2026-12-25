@@ -392,11 +392,48 @@ fresh keys and must give the same decisions and counts. The durable attempt
 count stays visible after a refusal, because earlier exposure is still possible.
 A test resolver supplies the Fast right, since the store holds only LocalV1 endpoints.
 
+### Histories on both clients
+
+The [#510](https://github.com/dills122/session-chat/issues/510) model tries
+every useful history of up to five actions for the host and the guest: preview,
+start, wait, tightened policy, route loss and return, another operator, retry
+and restart. Expected results are written from this table without calling the
+production decision. Results, attempts and six effect counters must match after
+every action. The table gives cumulative attempts in the replayed traces.
+
+| Trace | Host: endpoint, DNS, relay, directory, issuer, peer | Guest |
+| --- | --- | --- |
+| Start | 1, 1, 1, 1, 0, 0 | 1, 1, 1, 1, 0, 1 |
+| Then lose the route and retry | 2, 2, 2, 1, 0, 0 | 2, 2, 2, 1, 0, 1 |
+| Then require Private, and retry, restore or restart | Unchanged | Unchanged |
+| Or restore the route and retry on the same operator | 3, 3, 3, 2, 0, 1 | 3, 3, 3, 2, 0, 2 |
+
+A client that starts an endpoint before refusing is caught by the two-step
+history of tightened policy, then start. Other broken clients touch each
+boundary early, fall back to Fast, accept another operator, renew the budget on
+restart or hide earlier exposure. All are caught on both sides. A second, smaller
+set of histories runs the terminal's real host and guest roles.
+
+These limits apply:
+
+- The model uses the real route, retry and invitation checks. Its network and
+  delivery owner are doubles. The split between DNS, relay, directory and peer
+  is declared by the double, not observed inside Iroh.
+- No product path here calls an issuer. Its counter shows only that the model
+  would notice one.
+- A restart loses the route binding, so retry is refused. The model also hands a
+  restarted client its original binding to show that this renews nothing. No
+  code persists that binding yet.
+- The guest has no delivery retry in the product, and no client uses the gated
+  retry. Guest retry rows test the shared rule only.
+- Private stays unsupported. These tests show refusal, not Private delivery.
+
 ```sh
 cargo test --locked --offline -p session-transport --test route_policy
 cargo test --locked --offline -p session-transport --test coordinator
 cargo test --locked --offline -p sessionctl --lib l1_process::chat::route
 cargo test --locked --offline -p sessionctl --test route_retry
+cargo test --locked --offline -p sessionctl --test route_history_model -- --nocapture
 node scripts/check-repository.mjs
 git diff --check
 ```
