@@ -1,5 +1,7 @@
 //! Single-use two-party terminal session over the explicit Fast link.
 
+#[cfg(test)]
+mod approval_clock;
 mod reveal;
 
 use super::chat_invitation::prepare_join;
