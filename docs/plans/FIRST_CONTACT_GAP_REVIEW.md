@@ -111,6 +111,16 @@ change of profile or operator have separate meanings.
 
 ## D · Delayed delivery and recovery
 
+The [approved guest fixture](../../crates/storage-sqlcipher/tests/capability_composition.rs)
+connects A01 to D01 and D02 (E2E-TXN-001 and E2E-MSG-002). A known
+rollback leaves no lease or delivery. After an uncertain commit the host
+resolves the exact authorization and transaction before dispatch. The
+simulated mailbox can accept a deposit and lose its reply. After reopening
+SQLCipher the retry uses the same canonical envelope and destination. Two
+delivery attempts yield one mailbox entry and one membership change. Only
+guest import demonstrates a join. Closing the terminal (A06) is separate
+from membership removal and durable recovery.
+
 Keep three objects separate. The optional invitation store gets a person to
 the request stage. A one-time Welcome admits an approved guest into MLS.
 A reusable session queue carries subsequent messages. Their authorities,
