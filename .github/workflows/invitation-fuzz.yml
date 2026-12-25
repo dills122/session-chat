@@ -1,0 +1,82 @@
+name: Invitation fuzz pilot
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * 1'
+  pull_request:
+    paths:
+      - '.github/workflows/invitation-fuzz.yml'
+      - 'fuzz/Cargo.*'
+      - 'fuzz/deny.exceptions.toml'
+      - 'fuzz/fuzz_targets/**'
+      - 'fuzz/*.mjs'
+      - 'crates/session-protocol/src/invitation.rs'
+      - 'crates/session-protocol/tests/invitation_decoder.rs'
+      - 'crates/session-protocol/tests/support/hex.rs'
+      - 'crates/session-protocol/tests/support/invitation_decoder.rs'
+      - 'crates/session-protocol/tests/fixtures/signed-invitation-*.hex'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: invitation-fuzz-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  discovery:
+    name: Signed invitation discovery (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      FUZZ_TOOLCHAIN: nightly-2026-08-11
+    steps:
+      - name: Check out source without retained credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          # The first parent of a PR merge commit is its base.
+          fetch-depth: 2
+
+      - name: Audit isolated dependencies against repository policy
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          manifest-path: fuzz/Cargo.toml
+          arguments: --config deny.toml --all-features --locked
+
+      - name: Install repository-pinned Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Test the coverage comparison
+        run: node --test fuzz/coverage.test.mjs
+
+      - name: Prepare stable replay and run portable checks
+        run: cargo test --locked -p session-protocol --test invitation_decoder
+
+      - name: Install pinned discovery toolchain
+        run: rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+
+      - name: Install pinned cargo-fuzz
+        run: cargo install --locked --version 0.13.2 cargo-fuzz
+
+      - name: Fetch locked discovery dependencies
+        run: cargo fetch --locked --manifest-path fuzz/Cargo.toml
+
+      - name: Run seeded discovery with a control for baseline and benchmark runs
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mode=--compare
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            existing=$(git ls-tree --name-only "$BASE_SHA" -- fuzz/fuzz_targets/signed_invitation_v2.rs)
+            if [[ -n "$existing" ]]; then
+              mode=--replay
+            fi
+          fi
+          echo "Invitation discovery mode $mode"
+          node fuzz/run.mjs --seed 20261225 --seconds 30 "$mode"

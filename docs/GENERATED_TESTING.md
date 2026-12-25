@@ -12,13 +12,28 @@ a generator. Extend an existing suite when it already owns that boundary.
 | An outcome depends on earlier actions | Generate histories against a small independent state machine. Check the result and observable state after every action. | [Invitation ownership and expiry](../crates/session-core/tests/invitation_model.rs) |
 | A retry hides the effect of a failed operation | Inject the fault and inspect both sides before retrying. Check the scope of each right and final cleanup. | [LocalV1 delivery histories](../crates/transport-conformance/tests/memory/model.rs) |
 | Many values should obey the same rule | State the property, then enumerate a small boundary matrix or generate bounded values. Include independent known-good and invalid cases. | [Envelope CBOR widths and truncation](../crates/session-protocol/tests/opaque_envelope.rs) |
-| Unexpected byte combinations reach a parser | Replay a small synthetic corpus on every platform. For discovery, bound input size, time and memory and minimize findings before retaining them. | [Signed invitation decoder proposal](research/STATE_MACHINE_TESTING_AND_FUZZING.md#pilot-2--exercise-the-signed-invitation-decoder) |
+| Unexpected byte combinations reach a parser | Replay a small synthetic corpus on every platform. For discovery, bound input size, time and memory and minimize findings before retaining them. | [Signed invitation decoder pilot](../fuzz/README.md) |
 
 For a single straightforward outcome, a focused example can be sufficient.
 These offline checks complement the [integration and recovery gates](plans/REAL_WORLD_E2E_TESTING.md#ci-and-execution-policy).
 They cannot establish concurrency safety, durable recovery, human intent or
-live provider behavior. Coverage-guided fuzzing is still proposed. The
-envelope matrix is deterministic corpus testing.
+live provider behavior. The [decoder measurements](evidence/invitation-fuzz-pilot.md)
+cover local discovery. The envelope matrix is deterministic corpus testing.
+
+## When to run discovery
+
+- **Every PR** runs deterministic examples and regressions in ordinary tests.
+- **Changes to an established decoder or harness** run bounded discovery
+  from reviewed synthetic seeds and replay the retained inputs on stable Rust.
+- **New targets** start with a matched seeded and empty baseline. Register
+  each target's own paths, fixtures, replay test and introduction check.
+  Record the overlap and cost before switching to seeded-only PR runs.
+- **Weekly benchmarks and manual comparisons** run both starts with the same
+  budget and seed. Compare actual coverage sets and public outcomes. Investigate
+  repeatable control-only behavior and retain useful small synthetic examples.
+
+The [Linux workflow](../fuzz/README.md#hosted-comparison) implements this
+policy for signed v2 invitations. Other parsers still need their own harnesses.
 
 ## Build a check that can fail for the right reason
 

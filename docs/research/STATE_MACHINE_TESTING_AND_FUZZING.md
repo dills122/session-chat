@@ -5,8 +5,10 @@ the Session Chat maintainer. [Pilot 1 results](../evidence/invitation-model-pilo
 record the implemented invitation model and supersede its trial budgets
 below. The [LocalV1 history tests](../../crates/transport-conformance/README.md#generated-localv1-histories)
 and [envelope boundary corpus](../../crates/session-protocol/tests/opaque_envelope.rs)
-now run in ordinary workspace tests. Coverage-guided decoder fuzzing remains
-proposed.
+now run in ordinary workspace tests. [Pilot 2 results](../evidence/invitation-fuzz-pilot.md)
+cover the local decoder experiment. The [hosted pilot](../../fuzz/README.md#hosted-comparison)
+uses seeded runs on relevant PRs and a matched empty control for new
+baselines, weekly benchmarks and manual comparisons.
 
 **Start with an invitation lifecycle model in ordinary Rust tests.** Let an
 agent generate sequences of actions, then make a small, independently reviewed
