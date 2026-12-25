@@ -57,6 +57,7 @@ are background. [Contributor guidance](../AGENTS.md) defines security rules.
 - [Signed invitation specification](specs/SIGNED_INVITATION_V1.md)
 - [Protected capability join specification](specs/PROTECTED_CAPABILITY_JOIN_V1.md)
 - [Inviter join transaction specification](specs/INVITER_JOIN_TRANSACTION_V1.md)
+- [Guest Welcome recovery, proposed](specs/GUEST_WELCOME_RECOVERY_V1.md)
 - [Sealed invitation provider spike](spikes/SEALED_INVITATION_PROVIDER.md)
 - [Sealed invitation provider protocol](spikes/SEALED_INVITATION_PROVIDER_PROTOCOL.md)
 - [Client vault and portable realm hardening review](spikes/client-vault-portable-hosting/hardening.md)

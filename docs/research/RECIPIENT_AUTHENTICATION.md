@@ -237,7 +237,7 @@ ready message or chat.
 For every refusal in memory, the host's commit, consumed invitation and
 replay record stay unchanged. The source discards that joined state and never
 reuses its identity. Disposal and acknowledgement
-belong to [#486](https://github.com/dills122/session-chat/issues/486).
+belong to the [proposed guest contract](../specs/GUEST_WELCOME_RECOVERY_V1.md).
 
 ### What a refusal has already revealed
 
