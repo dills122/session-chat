@@ -54,6 +54,11 @@ canonical compatibility and negative fixtures for format or lifecycle
 changes. Test malformed, expired, replayed, duplicate, reordered,
 unauthorized, saturated and rollback cases where applicable.
 
+When order, retries or ownership affect the outcome, extend the state model.
+For parsers and codecs, extend the valid and malformed corpus. Follow the
+[generated testing guide](docs/GENERATED_TESTING.md) to check expectations
+independently and retain a small, synthetic regression for each confirmed bug.
+
 Use the pinned toolchains. Keep retained Node tooling dependency-free.
 Require one provider-neutral baseline on Linux, macOS and Windows from the
 first local-app increment under [ADR 0018](docs/adr/0018-require-cross-platform-local-app-baselines.md).

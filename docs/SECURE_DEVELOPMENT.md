@@ -133,6 +133,8 @@ capture the settings through GitHub when preparing an audit or release.
 
 - Fuzzing, model/property tests, crash injection, Miri, and sanitizers become
   required when their parser, persistence, FFI, or state-machine surfaces land.
+  See the [generated testing guide](GENERATED_TESTING.md) for current
+  model and corpus coverage, replay instructions and gaps in automation.
 - Platform-native macOS, Windows, and Linux behavior tests begin with their
   adapters. The shared workspace checks run on all three platforms.
 - Image scanning begins with deployable OCI images.

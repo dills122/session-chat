@@ -20,6 +20,10 @@ human decision, operator or independent client.
 
 ## Verification
 
+For lifecycle or parser changes, name the invariant, the [model or corpus](https://github.com/dills122/session-chat/blob/master/docs/GENERATED_TESTING.md)
+you exercised, and any uncovered cases. Include a sanitized replay command
+for new regressions and measured runtime when changing exploration budgets.
+
 List exact local commands and results, including anything that could not run:
 
 ```text

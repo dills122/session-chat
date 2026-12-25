@@ -38,6 +38,7 @@ for claim limits.
 
 - [Product](PRODUCT_V2.md) · [Architecture](ARCHITECTURE_V2.md) · [Identity and admission](IDENTITY_AND_ADMISSION.md) · [Transports](TRANSPORTS.md)
 - [Threat model](THREAT_MODEL.md) · [Secure development](SECURE_DEVELOPMENT.md) · [Rust coverage](CODE_COVERAGE.md)
+- [State machines, property tests and fuzzing](GENERATED_TESTING.md)
 - [Research backlog](RESEARCH_BACKLOG.md) · [Reference ledger](REFERENCES.md)
 
 ### Protocol contracts and proposals
