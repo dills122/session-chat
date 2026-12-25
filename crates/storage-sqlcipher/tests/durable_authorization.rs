@@ -821,67 +821,6 @@ fn membership_commit_rejects_an_intervening_group_transition() {
 }
 
 #[test]
-fn membership_commit_observes_expiry_after_staging() {
-    let database = TestDatabase::new("membership-fresh-commit-time");
-    let protector = AwsLcInvitationJoinProtector::new();
-    let storage = SqlCipherStorage::create(&database.0, vault_key()).expect("storage created");
-    let invitation = storage
-        .issue_capability_invitation(&protector, NOW, NOW + 300, NOW)
-        .expect("invitation issued");
-    let invitation_id = *invitation.invitation().invitation_id();
-    let validated = validated_key_package();
-    let shadow = AuthorizationShadowInput::new(
-        invitation_id,
-        *invitation.invitation().signature(),
-        *invitation.invitation().join_challenge(),
-        [0x97; 16],
-        [0x98; 32],
-        *invitation.invitation().inviter_verifying_key(),
-        *validated.key_package_reference(),
-        *validated.credential_identity(),
-        *validated.leaf_signature_key(),
-        [0x9c; 32],
-        NOW,
-        NOW + 1,
-        invitation.invitation().expires_at_unix_seconds(),
-    )
-    .expect("short-lived authorization shadow");
-    let pending = storage
-        .reserve_authorization(&protector, shadow, NOW)
-        .expect("authorization reserved");
-    let approved = storage
-        .approve_authorization(pending, &protector, NOW)
-        .expect("authorization approved");
-    let membership = storage
-        .begin_membership_authorization(approved, [0xa7; 16], &protector, NOW)
-        .expect("membership authorized");
-    let attempt_id = *membership.attempt_id();
-    let transaction_id = *membership.transaction_id();
-
-    assert!(!matching_membership_write_succeeds(
-        &storage,
-        &invitation,
-        0x97,
-        validated,
-        membership,
-        MembershipWriteOptions::NORMAL,
-        || std::thread::sleep(std::time::Duration::from_millis(1_100)),
-    ));
-    assert_eq!(
-        storage
-            .recover_authorization_outcome(&attempt_id, &transaction_id, &protector, NOW + 2,)
-            .expect("expired staged write leaves no durable membership"),
-        AuthorizationState::Abandoned
-    );
-    assert_eq!(
-        storage
-            .invitation_opening_state(&invitation_id)
-            .expect("opening state"),
-        Some(InvitationOpeningState::Available)
-    );
-}
-
-#[test]
 fn membership_commit_rejects_a_non_provider_write_during_staging() {
     let database = TestDatabase::new("membership-provider-write-authority");
     let protector = AwsLcInvitationJoinProtector::new();

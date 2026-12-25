@@ -101,9 +101,14 @@ delegating wrapper that substitutes state fails closed.
 The write transaction revalidates its exact KeyPackage reference, credential
 identity, leaf key, group, epoch transition, Welcome, and one-shot authorization
 under the same database lock used for MLS, outbox, authorization, and invitation
-updates. Expiry is evaluated there using staging time advanced by monotonic
-elapsed time, so lock wait, suspension, or application delay cannot preserve a
-stale authorization. A recovery that first proves the exact
+updates. After acquiring that lock, the owner reads its monotonic clock once and
+advances staging time by the whole elapsed seconds. Measured database lock wait
+or application delay between staging and commit therefore counts toward expiry.
+A reading earlier than staging, or an unrepresentable result, rejects before any
+write. Partial seconds and time before the staging reading do not count, so this
+check can trail real time. System suspension is not a measured duration: the
+monotonic clock may pause during it, and the owner neither detects nor rejects
+that case. A recovery that first proves the exact
 transaction absent records `Abandoned` and fences any staged writer. An
 ambiguous, unavailable, malformed, or conflicting recovery result remains
 `MembershipOutcomeUnknown`. Only the atomic authorized commit consumes the
