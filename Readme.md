@@ -2,11 +2,16 @@
 
 [![CI](https://github.com/dills122/session-chat/actions/workflows/ci.yml/badge.svg)](https://github.com/dills122/session-chat/actions/workflows/ci.yml)
 
-Session Chat is a protocol-first project for disposable, end-to-end encrypted
-conversations with pluggable admission and delivery. The project is currently a
-research laboratory with a [two-person terminal client](apps/sessionctl/README.md#interactive-terminal-chat).
-It supports explicit host approval, live text, status and close. Production
-deployment and recovery remain future work.
+Session Chat is building an open platform for temporary, end-to-end encrypted
+conversations between two people. The goal is for independent clients to
+work together and for people to choose who runs each delivery service.
+The [terminal client](apps/sessionctl/README.md#interactive-terminal-chat)
+is an experiment. Use synthetic data only.
+
+**Current work** starts with [29 first-contact scenarios](docs/plans/FIRST_CONTACT_GAP_REVIEW.md).
+We’re testing who can join, what each party can verify, and how clients
+handle interruptions before investing in another interface. See the
+[engineering queue](docs/ROADMAP_V2.md#build-queue) for the order of work.
 
 ## Two-computer test
 
@@ -21,7 +26,8 @@ authenticated confidential channel. Online runs use public Iroh N0 services.
 - **Talk to someone** with [sessionctl-chat](apps/sessionctl/TERMINAL_BUILD.md).
   Choose **H** to host. Type `/invite` to see the file path and time left.
   Share the file privately. The guest can choose **J** or run
-  `sessionctl-chat open <file>` and type `/join`. Compare codes before approving.
+  `sessionctl-chat open <file>` and type `/join`. Compare codes independently
+  through a separate trusted channel before approving.
 - **Test delivery** with [sessionctl-fast-adapter](apps/sessionctl/FAST_HANDOFF.md).
   Run loopback first. The separate mailbox authority file grants test access.
 
@@ -31,9 +37,9 @@ relevant master pushes and manual runs, and checks packaging changes on PRs.
 
 ## Current implementation
 
-**Publish the door, not the key.** A signature protects invitation bytes.
-It cannot identify a person. Admission binds the exact proposed MLS device.
-Only the group transition grants membership.
+Keep the invitation private. Anyone who obtains the secret can request
+access. The comparison helps match a pending request to the intended
+guest’s device. Only the MLS group transition grants membership.
 
 - [Phase 1](docs/evidence/phase1-closeout.md) passed on Linux, macOS and
   Windows. Headless runs simulate approval. The SQLCipher laboratory recovers
@@ -45,9 +51,13 @@ Only the group transition grants membership.
   The [RC3 chat](docs/evidence/sessionctl-chat-rc3.md) and
   [Fast adapter](docs/evidence/transport-iroh-fast.md) have separate evidence.
 - See the [audit brief](docs/INDEPENDENT_AUDIT_BRIEF.md) for crate boundaries
-  and the [RC9 build queue](docs/ROADMAP_V2.md#build-queue) for product priorities.
+  and the [source and release status](docs/ROADMAP_V2.md#terminal-and-release-status)
+  for the controls added after RC8.
 
 ## Local checks
+
+The independent-process evidence runner requires a clean Git checkout.
+Run it against the exact committed revision you want to assess.
 
 ```sh
 cargo fetch --locked

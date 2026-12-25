@@ -73,7 +73,7 @@ Terminal chat
 Run the test build on two computers. One person hosts and the other joins.
 Explore the architecture →
 01 Send a private invitation
-Press H to host. Send your guest the invitation file privately. It expires in five minutes.
+Press H to host. Send the file privately to your guest. The host waits up to five minutes for a request.
 02 Open the invitation
 Your guest presses J and enters the path to the invitation file to request access.
 03 Compare codes
@@ -254,17 +254,17 @@ The
 Phase 1 test report
 lists the tested revision and remaining limits. Online delivery through `transport-iroh` is experimental.
 ## Project roadmap
-We’re testing the terminal version before choosing a desktop interface. The order may change, and we haven’t set release dates.
+The terminal is our first client. Our goal is for different apps to work together and for people to choose who runs each service.
 Phase 1
 Protocol prototype — Invitations, two-person encryption, invalid input, delivery failures and restart tests passed on Linux, macOS and Windows.
 complete
 Current work
-Usability testing —
-RC8 passed six standard Mac/Linux runs and two extra conversations.
-Next, check whether people understand device approval, identity checks and network privacy.
+First contact — We’re using
+29 scenarios
+to check who can join, what each person can verify and how a conversation handles interruptions.
 in progress
 Phase 2
-Optional identity checks — Let guests prove they control a GitHub account. Keep invitations working without one.
+Optional identity checks — Test account checks with simulated GitHub accounts before connecting to GitHub. Keep invitations working without an account.
 planned
 Phase 3
 Message delivery — Add offline mailboxes, direct and relayed delivery, and self-hosting.
