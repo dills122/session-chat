@@ -3,7 +3,10 @@
 Research proposal · 2026-12-25 · Baseline `d91d57f57aec` · Decision owner is
 the Session Chat maintainer. [Pilot 1 results](../evidence/invitation-model-pilot.md)
 record the implemented invitation model and supersede its trial budgets
-below. Decoder fuzzing remains proposed.
+below. The [LocalV1 history tests](../../crates/transport-conformance/README.md#generated-localv1-histories)
+and [envelope boundary corpus](../../crates/session-protocol/tests/opaque_envelope.rs)
+now run in ordinary workspace tests. Coverage-guided decoder fuzzing remains
+proposed.
 
 **Start with an invitation lifecycle model in ordinary Rust tests.** Let an
 agent generate sequences of actions, then make a small, independently reviewed

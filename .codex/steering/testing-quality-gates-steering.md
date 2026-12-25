@@ -16,6 +16,18 @@ and adapter boundaries.
   Separate modeled outcomes, human decisions, local integration, deployed
   measurements and interoperability. Test forbidden effects on both clients.
 
+## State machines, properties and fuzzing
+
+- Start with the contract and a named example. Identify what must change
+  and which effects are forbidden, including on another client's state.
+- Extend the nearest model when outcomes depend on history. Compare after
+  each action, including rejected attempts and ambiguous failures before retry.
+- For wire changes, keep independent valid vectors and malformed boundary
+  cases. Replay minimized fuzz findings in portable tests.
+- Follow the [generated testing guide](../../docs/GENERATED_TESTING.md)
+  for budgets, replay commands and failure handling. Verify that a plausible
+  faulty implementation fails and report which transitions the run reached.
+
 ## Before Finishing Work
 
 Run the smallest reliable command that validates the changed area:

@@ -45,7 +45,14 @@ jobs:
         timeout-minutes: 5
         env:
           INVITATION_MODEL_SEED: ${{ github.run_id }}
-        run: cargo test -p session-core --test invitation_model --locked --offline -- --ignored --exact extended_histories --nocapture
+        run: cargo test --workspace --all-features --locked --offline --test invitation_model -- --ignored --exact extended_histories --nocapture
+
+      - name: Explore longer transport histories
+        if: runner.os == 'Linux' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        timeout-minutes: 5
+        env:
+          TRANSPORT_MODEL_SEED: ${{ github.run_id }}
+        run: cargo test --workspace --all-features --locked --offline --test memory -- --ignored --exact model::extended_histories --nocapture
 
   l2-evidence:
     permissions:

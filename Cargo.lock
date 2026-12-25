@@ -4065,6 +4065,7 @@ dependencies = [
 name = "transport-conformance"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "session-protocol",
  "session-transport",
  "transport-memory",
