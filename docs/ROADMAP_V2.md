@@ -27,15 +27,16 @@ phase gates below. Research can proceed ahead of a live integration.
 | --- | --- | --- | --- |
 | 1 | [Forwarded invitation test](plans/FIRST_CONTACT_GAP_REVIEW.md#first-implementation-ticket) | Copied proof, a second holder, decline, late approval and commit recovery are tested. | Human comparison stays an assumption. Keep these as regression controls. |
 | 2 | [Local policy and lifecycle decision table](plans/POLICY_BEFORE_CONTACT.md) | The terminal decides its route before an endpoint. Retry is gated and [modeled on both sides](../apps/sessionctl/tests/route_history_model.rs), but no client uses that gate. [Commit histories](../crates/storage-sqlcipher/src/commit_history.rs) cover expiry and reopening. | Decide [commit rounding](plans/POLICY_BEFORE_CONTACT.md#rounding-elapsed-time) and whether to save a route for restart. System sleep is not covered. |
-| 3 | Second admission provider in the laboratory | A [test-only signed review](IDENTITY_AND_ADMISSION.md#run-the-signed-admission-laboratory) checks consent, target, device and replay. It does not implement `PendingAdmission` and nothing live uses it. | Show capability chat works through provider failure ([#484](https://github.com/dills122/session-chat/issues/484), [#511](https://github.com/dills122/session-chat/issues/511)). Real shared support then needs a reviewed change to [ADR 0022](adr/0022-use-a-provider-neutral-approval-context.md) and the approval record. |
+| 3 | Second admission provider in the laboratory | A [test-only signed review](IDENTITY_AND_ADMISSION.md#run-the-signed-admission-laboratory) checks consent, target, device and replay. [Alternating runs](IDENTITY_AND_ADMISSION.md#alternate-capability-and-targeted-runs) show capability sessions joining through provider failure with no account calls. Targeted runs are simulated and end at review. They do not implement `PendingAdmission`, and nothing live uses them. | Shared approval support needs a reviewed change to [ADR 0022](adr/0022-use-a-provider-neutral-approval-context.md) and the approval record. |
 | 4 | Recipient authentication research | A [replayable B01–B07 table](research/RECIPIENT_AUTHENTICATION.md#decisions-to-replay) compares early and late creator authorization on paper. It recommends keeping the mode unavailable. | Review the trust decision. Executable fixtures ([#512](https://github.com/dills122/session-chat/issues/512)) are blocked until then. |
 | 5 | Mailbox ownership and recovery contracts | A [proposed Welcome contract](specs/GUEST_WELCOME_RECOVERY_V1.md) says who may acknowledge. It is not adopted or implemented. | Decide first how a guest keeps a durable identity before it knows the group ID. Reusable queues need a provider that checks checkpoints. |
 | 6 | Delayed join across components | Host commit, guest import and local mailbox are tested separately. | [#513](https://github.com/dills122/session-chat/issues/513) needs the contract from step 5 accepted and a runnable guest import owner. |
 | 7 | Independent hosting and client interoperability | Shared fixtures run against one implementation. | [#514](https://github.com/dills122/session-chat/issues/514) waits for two independent implementations of one versioned profile. [#515](https://github.com/dills122/session-chat/issues/515) waits for a freshness source outside the restored store and belongs to Phase 3. |
 
-**Picking up work.** Step 3 can continue with synthetic providers. Steps 4 and 5
-need a reviewed decision before more code, so review is the useful contribution
-there. Do not start 6 or 7 by weakening their prerequisites.
+**Picking up work.** Steps 3, 4 and 5 each wait for a reviewed decision before
+more code: how approval names a second method, who may vouch for the recipient,
+and how a guest keeps its identity. They can be reviewed independently. Step 6
+depends on 5. Do not start 6 or 7 by weakening their prerequisites.
 
 ### Platform milestones
 

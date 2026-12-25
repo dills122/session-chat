@@ -23,7 +23,9 @@ Only the MLS transition adds that member. Invitation ownership, a preview or a
 matching code alone cannot admit anyone. Check the selected peer, the losing
 holder and the final member count.
 [ADR 0009](adr/0009-bind-admission-to-the-mls-key-package.md) ·
-[Holder tests](../crates/admission-capability/tests/capability_approval/holders.rs).
+[Holder tests](../crates/admission-capability/tests/capability_approval/holders.rs) ·
+[Alternating admission methods](../apps/sessionctl/tests/admission_sequence_model.rs).
+In that model only capability runs can add a member. Account review is simulated.
 A mistaken human choice can still admit the wrong person.
 
 ## SEC-003 · Authority stays within its scope

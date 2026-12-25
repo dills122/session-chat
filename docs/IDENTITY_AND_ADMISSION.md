@@ -183,7 +183,8 @@ cargo test --locked --offline -p sessionctl --test mixed_admission -- --nocaptur
 
 Every run gets a fresh invitation, host group, mailbox and device. Capability
 runs use the real admission, MLS and local mailbox code. Targeted runs end at
-review. The driver counts account lookups, bridge contacts, signed evidence
+review. The test supplies every decision, so an approval here is not evidence that
+a person compared anything. The driver counts account lookups, bridge contacts, signed evidence
 and reviews, then prints categories and counts only.
 
 | Run | Lookup | Bridge | Evidence | Review | Host group members |
