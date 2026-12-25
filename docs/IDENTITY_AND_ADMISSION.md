@@ -130,10 +130,18 @@ With workspace dependencies cached, run the headless example from the repository
 cargo run -p sessionctl --example github_preview --locked --offline
 ```
 
-Two synthetic accounts share the display name Demo Guest. Only the signed
-request for the targeted numeric account reaches host review. The preview then
-rejects a replay and exits. It has no GitHub connection, approval action or
-membership authority. See [ADR 0039](adr/0039-preview-github-targeting-offline.md).
+Read the guest view first. Demo Host is the expected test destination.
+The preview cannot verify who sent the invitation. It shows which account
+and device details the host would see. Nothing goes to GitHub or a peer.
+
+- Press Enter to cancel before the preview creates a proof. A different
+  destination also stops the preview, even before the prompt.
+- Type `/share` and press Enter to try host review. Two synthetic accounts
+  share the name Demo Guest. The host rejects the other account, reviews
+  the targeted numeric account once and rejects a replay.
+
+The example cannot approve anyone or grant membership.
+See [ADR 0039](adr/0039-preview-github-targeting-offline.md).
 
 ### Recommended flow
 

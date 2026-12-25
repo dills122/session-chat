@@ -1,5 +1,7 @@
 //! Offline GitHub invitation preview. No external accounts or membership decisions.
 
+use std::io::{self, BufRead, Write};
+
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use session_crypto_mls::{MlsAdapterError, create_client, create_key_package_validator};
 use zeroize::Zeroizing;
@@ -8,6 +10,7 @@ const NOW: u64 = 1_800_000_000; // Simulated clock.
 const LIFETIME: u64 = 60;
 const TARGET: u64 = u64::MAX;
 const OTHER: u64 = TARGET - 1;
+const EXPECTED_HOST: [u8; 32] = [4; 32]; // Guest's independent fixture for Demo Host.
 
 fn synthetic_issuer() -> SigningKey {
     let mut seed = Zeroizing::new([0; 32]);
@@ -104,10 +107,43 @@ impl Host {
     }
 }
 
-fn main() -> Result<(), MlsAdapterError> {
-    println!("Offline GitHub invitation preview (synthetic accounts only)");
-    let issuer = synthetic_issuer();
-    let request = Request::fixture()?;
+fn preview(
+    request: Request,
+    input: impl BufRead,
+    mut output: impl Write,
+    make_issuer: impl FnOnce() -> SigningKey,
+) -> io::Result<()> {
+    writeln!(
+        output,
+        "Offline GitHub invitation preview (synthetic accounts only)"
+    )?;
+    if request.verifier != EXPECTED_HOST {
+        return writeln!(
+            output,
+            "Destination differs from Demo Host. No proof created."
+        );
+    }
+    writeln!(
+        output,
+        "Guest review for Demo Guest\n\
+         Destination matches Demo Host in this simulation.\n\
+         The inviter's real identity is unverified.\n\
+         Demo Host would see your numeric account ID and three details\n\
+         this device generates for the session.\n\
+         - Session credential identity\n\
+         - Public signing key\n\
+         - MLS KeyPackage reference\n\
+         Nothing leaves this computer.\n\
+         Type /share to simulate sharing or press Enter to cancel."
+    )?;
+    output.flush()?;
+    let mut answer = Vec::new();
+    input.take(8).read_until(b'\n', &mut answer)?; // Longest valid reply includes CRLF.
+    if !matches!(answer.as_slice(), b"/share\n" | b"/share\r\n") {
+        return writeln!(output, "Cancelled. No proof created.");
+    }
+
+    let issuer = make_issuer();
     let other = request.sign(&issuer, OTHER);
     let target = request.sign(&issuer, TARGET);
     let mut host = Host {
@@ -117,15 +153,24 @@ fn main() -> Result<(), MlsAdapterError> {
     for proof in [&other, &target, &target] {
         match host.review(proof, NOW) {
             Ok(()) => {
-                println!("Host review for Demo Guest");
-                println!("  Numeric account ID matches the invitation.");
-                println!("  Proof matches this request and device key.");
-                println!("  Host approval still required.");
+                writeln!(output, "Host review for Demo Guest")?;
+                writeln!(output, "  Numeric account ID matches the invitation.")?;
+                writeln!(output, "  Proof matches this request and device key.")?;
+                writeln!(output, "  Host approval still required.")?;
             }
-            Err(reason) => println!("Demo Guest declined before review ({reason})."),
+            Err(reason) => writeln!(output, "Host rejected Demo Guest before review ({reason}).")?,
         }
     }
-    println!("Preview ended. No membership granted.");
+    writeln!(output, "Preview ended. No membership granted.")
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    preview(
+        Request::fixture()?,
+        io::stdin().lock(),
+        io::stdout().lock(),
+        synthetic_issuer,
+    )?;
     Ok(())
 }
 
@@ -141,6 +186,55 @@ mod tests {
             pending: Some(request.clone()),
         };
         (issuer, request, host)
+    }
+
+    fn transcript(request: Request, answer: &str, issuer: fn() -> SigningKey) -> String {
+        let mut output = Vec::new();
+        preview(request, answer.as_bytes(), &mut output, issuer).unwrap();
+        String::from_utf8(output).unwrap()
+    }
+
+    fn unexpected_issuer() -> SigningKey {
+        panic!("must stop before creating the issuer")
+    }
+
+    #[test]
+    fn github_preview_stops_before_signing_without_explicit_consent() {
+        let request = Request::fixture().unwrap();
+        for answer in ["", "\n", "no\n/share\n", "/share", "/share \r\n"] {
+            let text = transcript(request.clone(), answer, unexpected_issuer);
+            assert!(text.contains("Cancelled. No proof created."));
+            assert!(!text.contains("Host review"));
+        }
+    }
+
+    #[test]
+    fn github_preview_stops_before_signing_for_a_substituted_host() {
+        let mut request = Request::fixture().unwrap();
+        request.verifier[0] ^= 1;
+        let text = transcript(request, "/share\n", unexpected_issuer);
+        assert!(text.contains("Destination differs from Demo Host. No proof created."));
+        assert!(!text.contains("/share"));
+        assert!(!text.contains("Host review"));
+    }
+
+    #[test]
+    fn github_preview_discloses_facts_before_consent_and_reviews_once() {
+        for answer in ["/share\n", "/share\r\n"] {
+            let text = transcript(Request::fixture().unwrap(), answer, synthetic_issuer);
+            let (guest, host) = text.split_once("Type /share").unwrap();
+            assert!(guest.contains("Demo Host"));
+            assert!(guest.contains("inviter's real identity is unverified"));
+            assert!(guest.contains("numeric account ID"));
+            assert!(guest.contains("credential identity"));
+            assert!(guest.contains("Public signing key"));
+            assert!(guest.contains("MLS KeyPackage reference"));
+            assert!(host.contains("different account"));
+            assert_eq!(host.matches("Host review for Demo Guest").count(), 1);
+            assert!(host.contains("Host approval still required"));
+            assert!(host.contains("request already reviewed"));
+            assert!(host.contains("No membership granted"));
+        }
     }
 
     #[test]
