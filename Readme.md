@@ -10,18 +10,19 @@ deployment and recovery remain future work.
 
 ## Two-computer test
 
-[RC8 passed six standard runs and two extra conversations](docs/evidence/rc8-mac-droplet.md)
+[RC9 passed six standard runs and two extra conversations](docs/evidence/rc9-mac-droplet.md)
 with Mac and Linux each hosting. Windows and human approval checks remain separate.
 
-[Download RC8](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.8) on both computers.
+[Download RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9) on both computers.
 Choose Windows x64, macOS arm64 or Linux x64. These are unsigned experiments.
 Verify the builds, use test data only and share fresh handoffs through an
 authenticated confidential channel. Online runs use public Iroh N0 services.
 
 - **Talk to someone** with [sessionctl-chat](apps/sessionctl/TERMINAL_BUILD.md).
-  Choose **H** to host. Type `/invite` to see the file path and time left.
-  Share the file privately. The guest can choose **J** or run
-  `sessionctl-chat open <file>` and type `/join`. Compare codes before approving.
+  Choose **H** to host. While waiting, use `/invite` to see the path and time
+  left or `/new` to replace the invitation. Share only the current file privately.
+  The guest chooses **J** or runs `sessionctl-chat open <file>` and types `/join`.
+  Use `/verify` to see the code again. Compare independently before `/approve`.
 - **Test delivery** with [sessionctl-fast-adapter](apps/sessionctl/FAST_HANDOFF.md).
   Run loopback first. The separate mailbox authority file grants test access.
 
@@ -45,7 +46,7 @@ Only the group transition grants membership.
   The [RC3 chat](docs/evidence/sessionctl-chat-rc3.md) and
   [Fast adapter](docs/evidence/transport-iroh-fast.md) have separate evidence.
 - See the [audit brief](docs/INDEPENDENT_AUDIT_BRIEF.md) for crate boundaries
-  and the [RC9 build queue](docs/ROADMAP_V2.md#build-queue) for product priorities.
+  and the [RC10 build queue](docs/ROADMAP_V2.md#build-queue) for product priorities.
 
 ## Local checks
 

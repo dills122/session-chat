@@ -1,9 +1,10 @@
 # Chat and Fast adapter on a disposable Droplet
 
-**[RC8 passed all six standard Mac/Linux runs](../../docs/evidence/rc8-mac-droplet.md).**
+**[RC9 passed all six standard Mac/Linux runs](../../docs/evidence/rc9-mac-droplet.md).**
 Each side hosted menu chat and the Fast adapter in both routing modes.
-The two extra RC8 conversations used a temporary extension. The commands
-below do not exercise `/invite`, direct `open` or oversized messages.
+The [two extra conversations](../../docs/evidence/rc9-mac-droplet.md#extra-rc9-conversations)
+used a temporary extension. The commands below do not exercise `/new`,
+`/invite`, direct `open`, `/verify` or oversized messages.
 
 ## Offline
 

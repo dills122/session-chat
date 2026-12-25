@@ -10,8 +10,9 @@ credentials, pseudonyms or no external persona. Avoid permanent accounts,
 server-readable history and a durable social graph.
 
 **Available for testing.** [Terminal chat](../apps/sessionctl/TERMINAL_BUILD.md)
-uses a confidential capability invitation, host approval and one live Fast
-link. Use disposable test data. The profiles and promises below are goals.
+uses a confidential invitation, independent code comparison, host approval
+and one live Fast link. See the [RC9 evidence](evidence/rc9-mac-droplet.md).
+Use disposable test data. The promises below are goals.
 
 ## Product promises
 
@@ -60,11 +61,12 @@ and traffic correlation while participants remain identified.
 
 ## User-visible profiles
 
-The UI should present profiles in terms of their concrete guarantees, not a
-single ambiguous "secure" toggle.
+The terminal currently offers invitation-only Fast. The other profiles
+are design goals. The UI should explain what each choice exposes.
 
 | Profile | Admission | Delivery | Intended guarantee |
 | --- | --- | --- | --- |
+| Invitation only · Fast | Confidential file and host approval | Live Iroh link | No account required. Identity stays unverified. Peers and services may observe addresses and timing. |
 | GitHub Fast | Targeted GitHub proof and approval | Direct or encrypted relay | Strong content security with low latency |
 | GitHub Private | Targeted GitHub proof and approval | Mixnet | Identified participants with stronger network-metadata protection |
 | Credential Private | Trusted credential and approval | Mixnet | Policy-based admission with stronger network-metadata protection |

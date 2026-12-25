@@ -50,5 +50,5 @@ Each tool used one disposable Droplet. Both runners exited successfully.
 DigitalOcean API checks found zero matching Droplets or firewalls after
 teardown. Windows and Explorer, human trust decisions and oversized input
 on macOS remain untested in these runs. Chat closure does not exercise MLS
-removal. See [remaining transport work](transport-iroh-fast.md#open-task-10-evidence)
-and the [product queue](../ROADMAP_V2.md#build-queue).
+removal. See [remaining transport work](transport-iroh-fast.md#open-task-10-evidence),
+[subsequent RC9 results](rc9-mac-droplet.md) and the [product queue](../ROADMAP_V2.md#build-queue).

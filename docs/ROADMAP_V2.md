@@ -7,48 +7,51 @@ own claims. A release candidate is a test build.
 
 ## Current target
 
-**RC9 proposal — give hosts more control over who joins.** A host who
-sent an invitation to the wrong person should be able to replace it.
-Both people should be able to recheck the request before approval.
+**RC10 proposal — make it easier to start the right conversation.**
+A host should be able to find the current file without navigating a
+temporary directory. A guest should know what will happen before connecting.
 
-[RC8](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.8)
-shipped `/invite` and direct `open` with guest confirmation. Chat now
-discards lines of 1,025 to 4,096 bytes without disconnecting.
-[Six standard runs and two extra conversations](evidence/rc8-mac-droplet.md)
-passed on Mac/Linux. Windows, human approval and long Mac pastes need
-separate evidence.
+[RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9)
+shipped invitation replacement (`/new`) and local code review (`/verify`).
+[All eight automated Mac/Linux runs](evidence/rc9-mac-droplet.md) passed.
+The [GitHub example](adr/0039-preview-github-targeting-offline.md) uses
+synthetic accounts and ships only in source. Live GitHub admission remains open.
 
 ### Build queue
 
-Three proposed PRs, in priority order. Keep the existing terminal, signed
-invitation format and explicit host approval on Windows, macOS and Linux.
+Three small PRs in priority order. Keep Chat terminal-based on Windows,
+macOS and Linux. Preserve the confidential file format, independent code
+comparison and explicit [host decision](adr/0038-interactive-fast-terminal.md#host-approval).
 
-1. **Replace a waiting invitation.** In menu hosting, let `/new` cancel
-   the current wait and start a fresh host session after checked cleanup.
-   Reuse the existing cancel and host actions. Retire the old endpoint
-   and invitation before publishing the new file. An old copy must fail
-   to join. Stop on cleanup failure. Once a request reaches approval,
-   require an explicit decision and leave `/new` unavailable.
-2. **Recheck a pending request.** Let either person type `/verify` while
-   waiting for approval to see the same comparison code and what it
-   means. Explain that the host checks possession of the invitation
-   and the guest's identity remains unverified. Show the host the time
-   left without resetting the 60-second deadline. Keep the command local and preserve the
-   [original request and decision](adr/0038-interactive-fast-terminal.md#host-approval).
-3. **Preview a GitHub-targeted invitation offline.** Begin
-   [Phase 2](#phase-2-prove-identity-independence) with a clearly labelled
-   demo in the headless client. Show how a host reviews a matching test
-   account. Refuse a different account even with the same display name.
-   Use signed synthetic evidence bound to the stable subject and
-   [exact request and device](adr/0009-bind-admission-to-the-mls-key-package.md).
-   Reject expiry, replay and mismatched bindings before review. The demo
-   cannot grant membership or contact GitHub. Keep test issuers out of
-   live Chat.
+1. **Find the invitation.** Let a waiting menu host type `/show` to reveal
+   the current file in the system file manager. If unavailable, show the
+   path and time left as `/invite` does. Use the host’s own path through a
+   narrow platform adapter. Never execute the file, invoke a shell or make
+   another copy. After `/new`, show only the replacement. Keep the original
+   wait running and stop offering the command at approval. Check that
+   closing the session leaves no missing-folder alert.
+2. **Review before connecting.** After **J** checks the file offline,
+   ask for `/join` as direct `open` already does. Explain that the sender is
+   unverified and Fast can expose addresses and timing. An empty line cancels.
+   Cancellation must clean up the private copy, leave the download intact
+   and make no network request. Keep the separate RC6 import path working.
+   Update the menu driver in this PR so it confirms only after review.
+3. **Let the guest decide what to share.** Extend the source-only
+   [GitHub preview](IDENTITY_AND_ADMISSION.md#try-the-offline-preview)
+   with a guest view before host review. Show the simulated destination,
+   what is known about the inviter and which account and device facts
+   would be shared. Stop before creating proof if the guest declines or
+   the destination differs from the expected host in the fixture. Only a
+   matching test account with guest consent reaches host review.
+   Keep same-name refusal, expiry and replay checks. No OAuth, real
+   credentials, membership or fallback to a secret invitation.
 
-The two live changes can ship independently. Keep the demo out of the
-Chat and Fast adapter downloads. Use focused checks in each PR and the existing
-[Droplet runner](../infra/do-smoke/README.md) for regressions. Check `/new`
-and `/verify` directly since the standard runner exercises neither command.
+The first two changes can ship independently. Keep the third outside
+both downloads. Use focused checks and the [existing runner](../infra/do-smoke/README.md).
+For the next hands-on check, have a Windows host find the replacement
+file and a Mac guest cancel once, then join. Confirm the host can still
+approve and both people reach a first reply. Watch for stale folders after
+close. Automated approval cannot establish whether people trust the right guest.
 
 ## Guiding approach
 
@@ -108,8 +111,9 @@ metadata exposure. Results inform UX only. Select the shell in a separate ADR.
 
 ## Phase 2: prove identity independence
 
-Start with signed test attestations and negative fixtures for the wrong
-subject, verifier, invitation or device. Resolve [OAuth and bridge trust](RESEARCH_BACKLOG.md#github-identity)
+The [offline preview](adr/0039-preview-github-targeting-offline.md) covers signed
+fixtures for subject, verifier, invitation and device mismatches. A shared
+join flow is still open. Resolve [OAuth and bridge trust](RESEARCH_BACKLOG.md#github-identity)
 before live integration. A minimal GitHub bridge must leave capability
 admission working unchanged.
 

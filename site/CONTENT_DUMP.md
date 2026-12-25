@@ -32,7 +32,7 @@ What’s protected? Encryption and its limits Security
 Test results Device approval, SQLCipher and FastV1 Security
 What could go wrong? Threats and design requirements Security
 Privacy limits What people and network services can see Security
-Try terminal chat Download RC8 test builds and read the guide Project
+Try terminal chat Download RC9 test builds and read the guide Project
 Roadmap Desktop client and release plans Project
 Contribute Review the source on GitHub Project
 No results. Try “security” or “flow”.
@@ -55,7 +55,7 @@ Page title: Session Chat · Encrypted terminal chat for two
 
 Meta description: Try an experimental, end-to-end encrypted chat for two in your terminal. No account required.
 
-RC8 Experimental build
+RC9 Experimental build
 # Two people. One session.
 Invite one person to an encrypted chat in your terminal. Talk for up to 30 minutes without creating an account.
 Try terminal chat
@@ -73,11 +73,11 @@ Terminal chat
 Run the test build on two computers. One person hosts and the other joins.
 Explore the architecture →
 01 Send a private invitation
-Press H to host. Send your guest the invitation file privately. It expires in five minutes.
+Press H to host. Send your guest the invitation file privately. The host waits up to five minutes for a request.
 02 Open the invitation
 Your guest presses J and enters the path to the invitation file to request access.
 03 Compare codes
-Compare the codes shown in your terminals using a separate channel you trust. Matching codes alone can’t tell you who’s on the other end.
+Compare the codes over a separate channel you trust. Type /verify to see the code again. Matching codes alone can’t tell you who’s on the other end.
 04 Approve or reject the request
 If the codes match and you trust your guest, type /approve within 60 seconds. Otherwise, type /reject.
 05 Start chatting
@@ -231,7 +231,7 @@ Route: `/session-chat/project/`
 
 Page title: Project status · Session Chat
 
-Meta description: Download the RC8 terminal chat test build, follow the setup guide and see what’s planned.
+Meta description: Download the RC9 terminal chat test build, follow the setup guide and see what’s planned.
 
 Project
 # Try terminal chat
@@ -239,15 +239,15 @@ You’ll need two computers and a person you trust. Use test messages only. Publ
 Test builds
 Roadmap
 Contribute
-## RC8 test builds
+## RC9 test builds
 Choose the same tool on both computers. Each person downloads the version for their operating system.
 ### Terminal chat
-Choose `sessionctl-chat` to talk. Share the invitation privately. Approve only if the codes match and you trust your guest.
+Choose `sessionctl-chat` to talk. Share the invitation privately. A waiting host can type `/new` in a menu session to replace it. Approve only if the codes match and you trust your guest.
 Read the chat guide ↗
 ### Network delivery test
 Choose `sessionctl-fast-adapter` to test how messages travel between computers. Keep the mailbox file private.
 Read the delivery guide ↗
-Get RC8 test builds ↗
+Get RC9 test builds ↗
 What the local tests cover
 The `sessionctl` demo simulates approval, exchanges encrypted messages and checks that a removed guest can’t read later messages. Separate tests cover recovery after a restart.
 The
@@ -260,11 +260,11 @@ Protocol prototype — Invitations, two-person encryption, invalid input, delive
 complete
 Current work
 Usability testing —
-RC8 passed six standard Mac/Linux runs and two extra conversations.
-Next, check whether people understand device approval, identity checks and network privacy.
+RC9 passed six standard Mac/Linux runs and two extra conversations.
+Next, help hosts find the right file and guests review it before connecting.
 in progress
 Phase 2
-Optional identity checks — Let guests prove they control a GitHub account. Keep invitations working without one.
+Optional identity checks — An offline demo uses fictional GitHub accounts. Live account checks are planned.
 planned
 Phase 3
 Message delivery — Add offline mailboxes, direct and relayed delivery, and self-hosting.

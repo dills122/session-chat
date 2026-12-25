@@ -6,15 +6,15 @@ Terminal scrollback can retain messages.
 
 ## Download and verify
 
-1. For [RC8](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.8), choose
-   `sessionctl-chat` and use its [build summary](https://github.com/dills122/session-chat/actions/runs/51673925344).
+1. For [RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9), choose
+   `sessionctl-chat` and use its [build summary](https://github.com/dills122/session-chat/actions/runs/51714590523).
    For other revisions, choose one trusted **Terminal builds** Actions run
    for both computers. Pull requests can contain unreviewed code.
 2. Download and extract the matching chat ZIP on each computer. Choose
    `windows-x64`, `macos-arm64` (Apple silicon) or `linux-x64`. Open a
    terminal in the extracted folder. No Rust or Node installation is needed.
 3. Check the revision in `BUILD.txt` and compare the executable's SHA-256
-   with the RC8 release checksums or the Actions summary for your build.
+   with the RC9 release checksums or the Actions summary for your build.
 
 | Platform | Display SHA-256 |
 | --- | --- |
@@ -34,11 +34,15 @@ Use an interactive terminal. Choose one host and one guest.
 
 Run `.\sessionctl-chat.exe` in Windows PowerShell or `./sessionctl-chat` on
 macOS or Linux. Choose **H** to host.
-While waiting, type `/invite` to see the current file path and time left.
-This keeps the same five-minute deadline.
+The host waits up to five minutes for a request. Type `/invite` to see
+the current file path and remaining time. In menu hosting, type `/new`
+while waiting to retire the invitation and start a fresh session. Send
+only the new file. A retired copy may still pass an offline check, but
+it cannot join the replacement session. Once a request arrives, approve
+or reject it before starting over.
 
 On the guest, choose **J** and paste the full path to the downloaded
-invitation. RC7 and RC8 files include the signed host ID. With an RC6 file,
+invitation. RC7–RC9 files include the signed host ID. With an RC6 file,
 enter the host ID first. Windows **Copy as path** works with its quotes.
 The menu checks the file offline and joins with a temporary private copy.
 You have three attempts per prompt. Type `/quit` to cancel.
@@ -47,7 +51,7 @@ For older RC5 builds, follow the [RC5 checklist](https://github.com/dills122/ses
 
 ### Optional direct commands
 
-In RC8, a guest can open an RC7 or RC8 invitation directly. Use the
+RC9 can open a signed RC7–RC9 invitation directly. Use the
 absolute path to the download in one of these commands.
 
 - macOS or Linux — `./sessionctl-chat open "$HOME/Downloads/invitation.v2"`
@@ -68,14 +72,17 @@ The older `join` command requires a separate import.
 
 The host shares the invitation file through an authenticated, confidential
 channel within five minutes. Include the displayed ID for RC6 or the
-`join` command. RC6 cannot read RC7 or RC8 files. Windows hosts can open
+`join` command. RC6 cannot read RC7–RC9 files. Windows hosts can open
 `%TEMP%\Session Chat Invitations` in Explorer and copy the exact
 `invitation-<id>.v2` file shown by the terminal. The host removes that file
 and leaves the folder in place. On the guest, replace `invitation.v2` in
 the example with the actual downloaded filename. For `import`, choose a
 new destination. For `join`, replace `HOST_ID` with that ID.
-Compare the displayed codes through the trusted channel. A match alone cannot verify
-the guest’s identity. If they match and you trust the guest, type **`/approve`**
+
+While approval is pending, either person can type `/verify` to see the
+same code again. The host also sees the time left. This does not restart
+the clock. Compare the codes through the trusted channel. A match alone
+cannot verify the guest’s identity. If they match and you trust the guest, type **`/approve`**
 on the **host only** within 60 seconds. You can leave off the code. Otherwise use
 `/reject`. The guest waits for **Connected** or types `/quit` to cancel.
 
