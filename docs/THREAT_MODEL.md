@@ -693,9 +693,13 @@ the canonical KeyPackage reference, credential identity, leaf signature key,
 invitation challenge, request identifier, ciphersuite, and verifier under ADR 0009.
 
 The [offline GitHub preview](adr/0039-preview-github-targeting-offline.md)
-models a same-name account substitution with a temporary synthetic signer.
-It checks one request in memory and stops at review. It provides no evidence
-of real account control, bridge trust or replay protection across restarts.
+models a substituted destination and a same-name account substitution.
+The guest checks the request verifier against the expected test host and
+must explicitly consent before the synthetic issuer creates either proof.
+This comparison cannot identify the person who sent an invitation. The
+host checks one request in memory and stops at review. The preview provides
+no evidence of real account control, bridge trust or replay protection
+across restarts.
 
 ### MLS and session state
 
