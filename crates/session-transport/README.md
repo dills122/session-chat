@@ -113,6 +113,11 @@ restriction and one provider manifest, performs no I/O and offers no alternative
 after a refusal. Only profiles with a binder above can be permitted, so a
 required Private profile always refuses. It does not verify a realm.
 
+`run_once_on_route` repeats that decision before each delivery attempt and
+requires the originally bound route. A refusal leases nothing, so it spends no
+attempt. The adapter must connect inside `deposit`. `run_once` checks no route
+policy and is for adapters that stay on this machine.
+
 ## Verification
 
 ```sh

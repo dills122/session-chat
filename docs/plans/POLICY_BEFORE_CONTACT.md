@@ -1,7 +1,8 @@
 # Policy before contact
 
 2026-12-25 · Decision table for [#480](https://github.com/dills122/session-chat/issues/480),
-checked against source at `479e4fd`. Rows changed by [#481](https://github.com/dills122/session-chat/issues/481) say so.
+checked against source at `479e4fd`. Rows changed by [#481](https://github.com/dills122/session-chat/issues/481)
+and [#482](https://github.com/dills122/session-chat/issues/482) say so.
 
 Each client decides whether it may make contact, using its own policy,
 before it starts an endpoint or calls a provider. This table says who decides,
@@ -10,7 +11,8 @@ can implement it without sharing code. It covers P01, P02, A05, B05 and D07
 from the [scenario catalog](FIRST_CONTACT_SCENARIOS.md).
 
 This is a design contract. It adds no wire field or trust authority. The
-terminal applies its startup rows. Most later rows have no gate yet. [Current behavior](#current-behavior-and-gaps)
+terminal applies its startup rows. Tests exercise the retry gate, but no
+client uses it yet. [Current behavior](#current-behavior-and-gaps)
 separates what the code does from what remains open. All values are synthetic.
 
 ## Which routes are eligible
@@ -319,11 +321,11 @@ exists on this path. A component check does not establish the whole flow.
 | S3 | Partial | Live admission supports [secret capability only](../../crates/session-admission/src/lib.rs), so there is no provider to call. The [GitHub example](../adr/0039-preview-github-targeting-offline.md) is offline and separate. | Refusal and issuer egress with a second provider, [#483](https://github.com/dills122/session-chat/issues/483) and [#484](https://github.com/dills122/session-chat/issues/484) |
 | S4-H reserve, approve | Enforced | [Admission](../../crates/admission-capability/tests/capability_approval.rs) rechecks request, endpoint and invitation expiry at decision, prepare and apply. The [prompt test](../../apps/sessionctl/src/l1_process/chat.rs) covers just before, equality and after. | Prompt behavior across system sleep is untested. Human comparison cannot be observed. |
 | S4-H commit | Partial | [`commit_inviter`](../../crates/storage-sqlcipher/src/transactions.rs) samples elapsed time after taking the lock and rechecks before writing. [One test](../../crates/storage-sqlcipher/tests/durable_authorization.rs) lets a request expire between staging and commit. | [Rounding down](#rounding-elapsed-time) can accept a commit less than one second late. The wait for the store mutex before the staging reading is not counted and has no bound. The clock is not injected, and system sleep is not covered. [#398](https://github.com/dills122/session-chat/issues/398). |
-| S5-H deliver | Partial | The [coordinator](../../crates/session-transport/src/coordinator.rs) makes one attempt per lease within a time budget. [Three attempts at most](../../crates/storage-sqlcipher/tests/durable_outbox.rs) are stored per Welcome. | It takes no route policy. An item with less life left than one full lease is not leased, although it has not expired. [#482](https://github.com/dills122/session-chat/issues/482). |
+| S5-H deliver | Partial | The [coordinator](../../crates/session-transport/src/coordinator.rs) makes one attempt per lease within a time budget. [Three attempts at most](../../crates/storage-sqlcipher/tests/durable_outbox.rs) are stored per Welcome. Since #482, `run_once_on_route` also checks the route before leasing. | Current clients still call the ungated `run_once`, with in-process or local file adapters. The terminal sends its Welcome on the open link without rechecking policy. An item with less life left than one full lease is not leased, although it has not expired. |
 | S5-G import | Partial | The laboratory guest imports into memory, then acknowledges its own local mailbox. The [durable joiner commit](../../crates/storage-sqlcipher/tests/joiner_transaction.rs) is atomic but receives no time. | Expiry at guest commit and acknowledgement after restart, [#486](https://github.com/dills122/session-chat/issues/486) |
 | S5-G ready, S5-H ready | Partial | The guest sends an encrypted ready message after MLS validation. The host waits for it. | The guest does not compare the creator with an expectation, [#485](https://github.com/dills122/session-chat/issues/485) |
-| S6 retry | Partial | Fast declares that its coordinator owns retries. A [failed connection cannot be reused](../../crates/transport-iroh/tests/conformance.rs). The host accepts at most 32 candidates under one deadline. The terminal guest has no retry. | No policy recheck before a new connection. Activity inside the Fast library is not counted. [#482](https://github.com/dills122/session-chat/issues/482). |
-| S6 restart | Partial | [Store recovery](../../crates/storage-sqlcipher/tests/durable_authorization.rs) abandons approvals from before a restart and resolves the exact commit result. Handles from an earlier open are refused. The terminal never resumes. | The store keeps no selected profile or operator, so a restarted owner cannot compare its route. [#482](https://github.com/dills122/session-chat/issues/482). |
+| S6 retry | Partial | Fast declares that its coordinator owns retries. A [failed connection cannot be reused](../../crates/transport-iroh/tests/conformance.rs). The host accepts at most 32 candidates under one deadline. The terminal guest has no retry. Since #482, [`decide_retry_v1`](../../crates/session-transport/src/route_policy.rs) reruns the whole decision and requires the original profile, operator settings and adapter. A new terminal session [reads policy again](../../apps/sessionctl/src/l1_process/chat/route.rs). | A change during a running attempt needs cancellation. Time is compared only with the original selection. Activity inside the Fast library is not counted. |
+| S6 restart | Partial | [Store recovery](../../crates/storage-sqlcipher/tests/durable_authorization.rs) abandons approvals from before a restart and resolves the exact commit result. Handles from an earlier open are refused. The terminal never resumes. Since #482, a gated retry without a binding [refuses](../../apps/sessionctl/tests/route_retry.rs). | The store keeps no selected profile or operator, so a restarted host cannot resume a gated delivery. Persisting the binding is [not adopted](#boundary-changes-not-adopted). |
 
 ### Current clocks
 
@@ -382,9 +384,19 @@ for a relay path, and lookup with connection. Attempts count before they can
 fail. Iroh performs DNS and directory work inside those calls, so they have no
 separate counters. The terminal has no identity-provider call to count.
 
+The #482 traces start from a real committed Welcome in SQLCipher and reconnect
+the Fast adapter over loopback for each attempt. Two operators count arrivals
+separately from the client. The traces cover a removed route, another operator,
+restart without a binding, exhausted attempts and expiry. Each runs twice with
+fresh keys and must give the same decisions and counts. The durable attempt
+count stays visible after a refusal, because earlier exposure is still possible.
+A test resolver supplies the Fast right, since the store holds only LocalV1 endpoints.
+
 ```sh
 cargo test --locked --offline -p session-transport --test route_policy
+cargo test --locked --offline -p session-transport --test coordinator
 cargo test --locked --offline -p sessionctl --lib l1_process::chat::route
+cargo test --locked --offline -p sessionctl --test route_retry
 node scripts/check-repository.mjs
 git diff --check
 ```

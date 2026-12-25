@@ -7,7 +7,7 @@ use session_transport::{
     AdapterExecutionV1, AdapterId, AdapterLimitsV1, AdapterManifestV1, AdapterOperationsV1,
     AdapterVersionV1, BackgroundWorkV1, BindingFingerprint, EgressDeclarationV1, InternalRetryV1,
     InvitationRouteV1, LocalRoutePolicyV1, ProviderRouteV1, RealmRouteV1, RouteInputsV1,
-    RouteRefusalV1, TransportProfileId, decide_route_v1,
+    RouteRefusalV1, TransportProfileId, decide_retry_v1, decide_route_v1,
 };
 
 use TransportProfileId::{FastV1, LocalV1, OffGridV1, PrivateInteractiveV1, PrivateMixnetV1};
@@ -269,6 +269,8 @@ fn diagnostics_name_no_profile_provider_or_operator() {
         RouteRefusalV1::InvitationConflict,
         RouteRefusalV1::OperatorConflict,
         RouteRefusalV1::ProviderIncompatible,
+        RouteRefusalV1::NoRouteBinding,
+        RouteRefusalV1::RouteChanged,
     ];
     let permit = decide_route_v1(fast()).expect("K1");
     let policy = LocalRoutePolicyV1::require(FastV1).only_configuration(operator(OPERATOR_A));
@@ -291,4 +293,91 @@ fn diagnostics_name_no_profile_provider_or_operator() {
             assert!(!line.contains(private), "{line}");
         }
     }
+}
+
+#[test]
+fn a_retry_is_permitted_only_on_the_originally_bound_route() {
+    use RouteRefusalV1 as Refusal;
+    let first = decide_route_v1(fast()).expect("first attempt");
+    let later = || RouteInputsV1 {
+        now_unix_seconds: Some(NOW + 1),
+        ..fast()
+    };
+    // The same second is not a regression.
+    for inputs in [fast(), later()] {
+        let retry = decide_retry_v1(Some(first.binding()), inputs).expect("same route");
+        assert_eq!(retry.binding().profile(), FastV1);
+        assert!(
+            retry.binding().configuration_fingerprint()
+                == first.binding().configuration_fingerprint()
+        );
+    }
+    let cases = [
+        (
+            "policy tightened to private",
+            RouteInputsV1 {
+                local: private(),
+                ..later()
+            },
+            Refusal::ProviderIncompatible,
+        ),
+        (
+            "policy became unreadable",
+            RouteInputsV1 {
+                local: None,
+                ..later()
+            },
+            Refusal::NoLocalPolicy,
+        ),
+        (
+            "provider removed",
+            RouteInputsV1 {
+                provider: None,
+                ..later()
+            },
+            Refusal::ProviderIncompatible,
+        ),
+        (
+            "another operator, which current policy would accept first time",
+            RouteInputsV1 {
+                provider: Some(provider(FastV1, OPERATOR_B)),
+                ..later()
+            },
+            Refusal::RouteChanged,
+        ),
+        (
+            "another profile, which current policy would accept first time",
+            RouteInputsV1 {
+                local: Some(LocalRoutePolicyV1::require(LocalV1)),
+                provider: Some(provider(LocalV1, OPERATOR_A)),
+                ..later()
+            },
+            Refusal::RouteChanged,
+        ),
+        (
+            "time is unknown",
+            RouteInputsV1 {
+                now_unix_seconds: None,
+                ..later()
+            },
+            Refusal::TimeUnknown,
+        ),
+        (
+            "time is earlier than the original selection",
+            RouteInputsV1 {
+                now_unix_seconds: Some(NOW - 1),
+                ..later()
+            },
+            Refusal::TimeUnknown,
+        ),
+    ];
+    for (case, inputs, expected) in cases {
+        let refusal = decide_retry_v1(Some(first.binding()), inputs).err();
+        assert_eq!(refusal, Some(expected), "{case}");
+    }
+    // A restart that kept no binding cannot tell which route it was using.
+    assert_eq!(
+        decide_retry_v1(None, later()).err(),
+        Some(Refusal::NoRouteBinding)
+    );
 }

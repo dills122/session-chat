@@ -434,6 +434,39 @@ mod tests {
         }
     }
 
+    /// S6. The terminal has no automatic retry, so its next attempt is a new
+    /// session. Each one reads current policy and inherits nothing.
+    #[test]
+    fn a_policy_tightened_after_contact_blocks_the_next_attempt() {
+        let dir = test_private_dir::PrivateDir::new().unwrap();
+        let path = invitation(&dir);
+        let fast = RoutePolicy::explicit_fast();
+        for (host, fail, reason) in [
+            (true, Fail::Online, "Fast offline"),
+            (false, Fail::Connect, "host unavailable"),
+        ] {
+            let network = Offline::new(fail);
+            let attempt = |policy: &RoutePolicy| {
+                let role = if host {
+                    ChatRole::Host
+                } else {
+                    ChatRole::Join(HOST, &path)
+                };
+                alone(policy, &network, role).0
+            };
+            assert_eq!(attempt(&fast), Err(stage(reason)));
+            let exposed = network.attempts.get();
+            assert!(exposed.endpoint == 1 && exposed.relay == 1);
+            for (row, policy) in refusing_policies() {
+                assert_eq!(attempt(&policy), Err(stage(NO_ROUTE)), "{row}");
+                assert_eq!(network.attempts.get(), exposed, "{row}");
+            }
+            // Positive control: the same route, allowed again, is tried once more.
+            assert_eq!(attempt(&fast), Err(stage(reason)));
+            assert_eq!(network.attempts.get().endpoint, 2);
+        }
+    }
+
     /// K1 on both clients: each permitted operation runs once and the pair chats.
     #[test]
     fn an_explicit_fast_choice_reaches_a_real_conversation_once() {

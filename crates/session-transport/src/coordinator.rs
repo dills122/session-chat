@@ -5,7 +5,8 @@ use thiserror::Error;
 
 use crate::{
     CanonicalEnvelope, DepositRequest, DepositRight, DispatchControl, EnvelopeDeposit,
-    OperationBudget, OutboxPortError, TransportFailure, WelcomeOutboxPort,
+    OperationBudget, OutboxPortError, RouteInputsV1, RouteRefusalV1, TransportBindingRecordV1,
+    TransportFailure, WelcomeOutboxPort, decide_retry_v1,
 };
 
 /// Hard ceiling for one owner lease in the initial local coordinator.
@@ -63,6 +64,10 @@ pub enum CoordinatorError {
     InvalidOwnerWork,
     #[error("transport deposit failed")]
     Transport(TransportFailure),
+    /// Current policy refused before the owner leased work. Earlier attempts
+    /// may still have made contact.
+    #[error("route refused before delivery")]
+    Route(RouteRefusalV1),
 }
 
 /// Coarse endpoint resolution failure that exposes no route or authority bytes.
@@ -119,7 +124,44 @@ impl WelcomeDeliveryCoordinator {
         Self { policy }
     }
 
+    /// Rechecks the route, then attempts at most one exact deposit.
+    ///
+    /// Use this for every attempt that can leave the process. A refusal leases
+    /// nothing, so it spends no attempt and moves no deadline. `current` must be
+    /// read for this attempt. Its time is replaced by the control's clock.
+    ///
+    /// The adapter must connect inside its deposit operation. One that connects
+    /// earlier has already made contact before this check. A policy change
+    /// during a running attempt needs cancellation through the control.
+    pub async fn run_once_on_route<S, R, D>(
+        &self,
+        bound: Option<&TransportBindingRecordV1>,
+        current: RouteInputsV1,
+        store: &mut S,
+        resolver: &mut R,
+        adapter: &mut D,
+        control: &dyn DispatchControl,
+    ) -> Result<CoordinatorOutcome, CoordinatorError>
+    where
+        S: WelcomeOutboxPort,
+        D: EnvelopeDeposit,
+        R: DepositEndpointResolver<D>,
+    {
+        decide_retry_v1(
+            bound,
+            RouteInputsV1 {
+                now_unix_seconds: control.wall_now_unix_seconds(),
+                ..current
+            },
+        )
+        .map_err(CoordinatorError::Route)?;
+        self.run_once(store, resolver, adapter, control).await
+    }
+
     /// Attempts at most one exact deposit under one owner lease.
+    ///
+    /// This checks no route policy. Use it only with an adapter that
+    /// stays on this machine.
     pub async fn run_once<S, R, D>(
         &self,
         store: &mut S,

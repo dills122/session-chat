@@ -80,7 +80,8 @@ refuse without starting Fast or direct contact.
 [Decision table](plans/POLICY_BEFORE_CONTACT.md) ·
 [Profile binding](../crates/session-transport/tests/profile_binding.rs) ·
 [Route decision](../crates/session-transport/tests/route_policy.rs) ·
-[Terminal startup](../apps/sessionctl/src/l1_process/chat/route.rs).
+[Terminal startup](../apps/sessionctl/src/l1_process/chat/route.rs) ·
+[Retry and restart](../apps/sessionctl/tests/route_retry.rs).
 A rejected unsupported profile gives no evidence of working Private delivery.
 
 ## SEC-008 · Resource use stays bounded

@@ -59,7 +59,7 @@ pub use receive_state::{
 };
 pub use route_policy::{
     InvitationRouteV1, LocalRoutePolicyV1, ProviderRouteV1, RealmRouteV1, RouteInputsV1,
-    RoutePermitV1, RouteRefusalV1, decide_route_v1,
+    RoutePermitV1, RouteRefusalV1, decide_retry_v1, decide_route_v1,
 };
 pub use supervisor::{
     BlockingFutureSupervisor, CancellationHandle, SupervisionError, ThreadDispatchControl,

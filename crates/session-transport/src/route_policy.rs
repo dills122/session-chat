@@ -134,6 +134,10 @@ pub enum RouteRefusalV1 {
     OperatorConflict,
     #[error("no compatible provider for the required route")]
     ProviderIncompatible,
+    #[error("no valid route binding to retry")]
+    NoRouteBinding,
+    #[error("retry would change the bound route")]
+    RouteChanged,
 }
 
 /// Decides whether this client may start an endpoint. Performs no I/O.
@@ -184,4 +188,34 @@ pub fn decide_route_v1(inputs: RouteInputsV1) -> Result<RoutePermitV1, RouteRefu
     }
     .map_err(|_| RouteRefusalV1::ProviderIncompatible)?;
     Ok(RoutePermitV1 { binding })
+}
+
+/// Decides whether one more attempt may use the originally bound route.
+///
+/// Supply current inputs, not the ones used before. An adapter's retry advice,
+/// a durable outbox item or an earlier permit is not permission. A different
+/// profile, operator configuration, adapter or enforcement refuses even if
+/// current policy would accept it for a fresh session.
+///
+/// A refusal says nothing about earlier attempts, which may already have
+/// exposed this client. Attempt counts and expiry stay with the work's owner.
+pub fn decide_retry_v1(
+    bound: Option<&TransportBindingRecordV1>,
+    current: RouteInputsV1,
+) -> Result<RoutePermitV1, RouteRefusalV1> {
+    let bound = bound.ok_or(RouteRefusalV1::NoRouteBinding)?;
+    let permit = decide_route_v1(current)?;
+    let route = &permit.binding;
+    if route.selected_at_unix_seconds() < bound.selected_at_unix_seconds() {
+        return Err(RouteRefusalV1::TimeUnknown);
+    }
+    if route.profile() != bound.profile()
+        || route.adapter_id() != bound.adapter_id()
+        || route.adapter_version() != bound.adapter_version()
+        || route.configuration_fingerprint() != bound.configuration_fingerprint()
+        || route.enforcement() != bound.enforcement()
+    {
+        return Err(RouteRefusalV1::RouteChanged);
+    }
+    Ok(permit)
 }

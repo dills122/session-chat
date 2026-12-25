@@ -171,7 +171,9 @@ fn app(
             Ok(()) => {}
             Err(SessionCtlError::Stage("join declined")) => (ui.show)("Join declined."),
             Err(SessionCtlError::Stage(NO_ROUTE)) => {
-                (ui.show)("No permitted route. No connection was attempted.");
+                (ui.show)(
+                    "No permitted route. This attempt made no connection. Earlier attempts may already have made contact.",
+                );
             }
             Err(SessionCtlError::Stage(
                 reason @ ("hosting cancelled"
@@ -1123,7 +1125,12 @@ mod tests {
     fn menu_ignores_stale_commands_and_stops_on_cleanup_failure() {
         let (tx, input) = mpsc::channel(4);
         let mut selections = ["?", "J", "H", "H", "H", "H", "H"].into_iter();
+        let mut refusals = 0;
         let mut show = |line: &str| {
+            if line.starts_with("No permitted route.") {
+                assert!(line.contains("Earlier attempts may already have made contact."));
+                refusals += 1;
+            }
             if line.starts_with("[H]") {
                 type_line(&tx, selections.next().unwrap());
             } else if line.ends_with('>') {
@@ -1156,6 +1163,7 @@ mod tests {
             },
         );
         assert_eq!(result, Err(stage("process root removal")));
+        assert_eq!(refusals, 1);
         assert!(selections.next().is_none());
         assert!(run_terminal_app(std::io::empty(), |_| {}).is_ok());
     }

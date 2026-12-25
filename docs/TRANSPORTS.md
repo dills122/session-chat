@@ -38,7 +38,10 @@ required evidence and first prohibited effect at each step.
 
 The Fast terminal [checks local policy](../crates/session-transport/src/route_policy.rs)
 on each client before endpoint startup. Its only permitted choice is explicit
-Fast. Other Fast evidence tools and delivery retries do not use this check.
+Fast. Other Fast evidence tools do not use this check. The coordinator's
+[gated retry](../crates/session-transport/src/coordinator.rs) checks current
+policy against the original route before leasing work. [Tests](../apps/sessionctl/tests/route_retry.rs)
+use it. No client does yet.
 For a fresh session on another operator, require fresh scoped rights and
 test a successful same-scope resume before interpreting negative results.
 [ADR 0032](adr/0032-reject-unbound-adapter-checkpoints.md) requires both
