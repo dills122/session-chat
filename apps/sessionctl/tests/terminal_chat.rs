@@ -643,3 +643,68 @@ fn cli_refuses_redirects_and_invalid_arguments_before_network_use() {
         assert!(result.stdout.is_empty());
     }
 }
+
+// SEC-003 and SEC-009. Leave an unrelated host waiting during each exit.
+// The driver also checks that guest-owned imports survive host cleanup.
+#[test]
+fn ending_one_conversation_only_releases_its_own_handoff() {
+    std::thread::scope(|scope| {
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        let mut waiting = Driver::start(scope, ChatRole::LoopbackHost(tx));
+        let live = waiting.invitation();
+        let original = std::fs::read(&live).unwrap();
+        let mut retired = Vec::new();
+
+        for decision in ["/reject", "/quit", "/approve"] {
+            after_import(
+                |_, path| {
+                    assert!(path != live && path.is_file());
+                    assert!(
+                        retired
+                            .iter()
+                            .all(|old: &PathBuf| old != path && !old.exists())
+                    );
+                    retired.push(path.to_owned());
+                },
+                |mut host, mut guest, _| {
+                    host.type_line(decision);
+                    if decision == "/approve" {
+                        host.expect("Connected.");
+                        guest.expect("Connected.");
+                        guest.type_line("fresh conversation");
+                        assert!(host.expect("Peer:") == "Peer: fresh conversation");
+                        guest.type_line("/quit");
+                        host.expect("Peer ended");
+                        host.task.join().unwrap().unwrap();
+                        guest.task.join().unwrap().unwrap();
+                        for output in [host.output, guest.output] {
+                            assert!(output.recv().unwrap() == "Session closed.");
+                            assert!(output.try_recv().is_err());
+                        }
+                    } else {
+                        assert!(matches!(
+                            host.task.join().unwrap(),
+                            Err(SessionCtlError::Stage("join declined"))
+                        ));
+                        assert!(guest.task.join().unwrap().is_err());
+                        assert!(guest.output.try_recv().is_err());
+                    }
+                },
+            );
+            assert!(retired.iter().all(|path| !path.exists()));
+            assert!(std::fs::read(&live).unwrap() == original);
+            waiting.type_line("/invite");
+            assert!(
+                waiting.expect("Invitation: ").lines().next()
+                    == Some(format!("Invitation: {}", live.display()).as_str())
+            );
+        }
+
+        waiting.type_line("/quit");
+        assert!(matches!(
+            waiting.task.join().unwrap(),
+            Err(SessionCtlError::Stage("hosting cancelled"))
+        ));
+        assert!(!live.exists());
+    });
+}
