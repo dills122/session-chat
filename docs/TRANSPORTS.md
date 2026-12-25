@@ -33,6 +33,8 @@ endpoint before a guest appears. Check allowed effects separately on both
 clients before startup, discovery, sign-in, connection and every retry.
 If a required Private route is unavailable, refuse without a Fast attempt.
 A retryable provider error gives no permission to change profile or operator.
+The [policy before contact table](plans/POLICY_BEFORE_CONTACT.md) lists the
+required evidence and first prohibited effect at each step.
 
 The current Fast experiment does not implement this cross-profile policy.
 For a fresh session on another operator, require fresh scoped rights and

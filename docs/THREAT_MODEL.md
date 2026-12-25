@@ -536,6 +536,9 @@ A copied invitation can still win the race to a prompt, exhaust the wait
 or trick a distracted operator.
 The short code grants no authority and cannot establish who holds the key.
 A refusal ends the run. The lab clock cannot establish wall-clock freshness.
+Elapsed time may omit system sleep, so an open prompt after waking gives no
+evidence that the request is still live. [Clock decisions and gaps](plans/POLICY_BEFORE_CONTACT.md#time-after-suspension)
+record the required recheck, which the terminal does not yet perform.
 The terminal reader timestamps each completed line. A queued response from
 before the approval prompt cannot authorize Add. Text completed before chat
 opens is discarded, and a queued local quit still ends the session. This

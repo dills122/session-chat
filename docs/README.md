@@ -64,6 +64,7 @@ are background. [Contributor guidance](../AGENTS.md) defines security rules.
 ### Plans and test evidence
 
 - [Platform validation](plans/FIRST_CONTACT_VALIDATION.md) · [Scenario catalog](plans/FIRST_CONTACT_SCENARIOS.md) · [Evidence and gaps](plans/FIRST_CONTACT_GAP_REVIEW.md)
+- [Policy before contact](plans/POLICY_BEFORE_CONTACT.md) covers route decisions, expiry, retry and restart
 - [Real-world test strategy and scenario IDs](plans/REAL_WORLD_E2E_TESTING.md)
 - [Transport implementation](plans/TRANSPORT_ABSTRACTION_IMPLEMENTATION.md)
 

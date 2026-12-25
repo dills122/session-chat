@@ -77,6 +77,7 @@ The client and transport selector must enforce the chosen profile and operator
 before contact, including on retry and restart. If Private is unavailable,
 refuse without starting Fast or direct contact.
 [ADR 0003](adr/0003-private-transport-fails-closed.md) ·
+[Decision table](plans/POLICY_BEFORE_CONTACT.md) ·
 [Profile binding](../crates/session-transport/tests/profile_binding.rs).
 A rejected unsupported profile gives no evidence of working Private delivery.
 
@@ -99,6 +100,8 @@ operation separately. Terminal cleanup must release owned handoff artifacts.
 [Invitation model](../crates/session-core/tests/invitation_model.rs) ·
 [Terminal tests](../apps/sessionctl/tests/terminal_chat.rs).
 Closing a local client cannot ensure remote erasure or revoke copies.
+These checks use supplied or laboratory time. Expiry across system sleep or a
+regressing clock [remains open](plans/POLICY_BEFORE_CONTACT.md#current-clocks).
 
 ## SEC-010 · Claims stay within the evidence
 
