@@ -692,6 +692,11 @@ Mallory's MLS KeyPackage. Verification must fail because the presentation binds
 the canonical KeyPackage reference, credential identity, leaf signature key,
 invitation challenge, request identifier, ciphersuite, and verifier under ADR 0009.
 
+The [offline GitHub preview](adr/0039-preview-github-targeting-offline.md)
+models a same-name account substitution with a temporary synthetic signer.
+It checks one request in memory and stops at review. It provides no evidence
+of real account control, bridge trust or replay protection across restarts.
+
 ### MLS and session state
 
 Relevant attacks include invalid KeyPackages, malformed or conflicting Commits,

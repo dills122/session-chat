@@ -92,7 +92,8 @@ Later changes need their own evidence.
   [0009 Admission-to-KeyPackage](adr/0009-bind-admission-to-the-mls-key-package.md),
   [0014 Protected capability join](adr/0014-use-hpke-psk-and-a-local-welcome-deposit-for-phase-1.md),
   [0022 Provider-neutral approval context](adr/0022-use-a-provider-neutral-approval-context.md),
-  [0023 Durable capability authorization](adr/0023-use-restartable-durable-capability-authorization-shadows.md).
+  [0023 Durable capability authorization](adr/0023-use-restartable-durable-capability-authorization-shadows.md),
+  [0039 Offline GitHub invitation preview](adr/0039-preview-github-targeting-offline.md).
 - MLS — [0011 Superseded OpenMLS](adr/0011-select-openmls-for-the-phase-1-laboratory.md),
   [0012 Current MLS implementation](adr/0012-select-mls-rs-for-the-phase-1-laboratory.md),
   [0013 Provider-neutral message interface](adr/0013-use-a-provider-neutral-message-session-interface.md),
