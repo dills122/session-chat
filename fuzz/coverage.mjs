@@ -20,3 +20,10 @@ export function compare(seeded, empty) {
   const shared = seeded.intersection(empty).size;
   return { shared, seededOnly: seeded.size - shared, emptyOnly: empty.size - shared };
 }
+
+export function replayOverlap(output, label) {
+  const line = output.split(/\r?\n/).find(row => row.startsWith('shared_' + label + '='));
+  const delta = line?.match(/^shared_\w+=(\d+) seeded_only=(\d+) empty_only=(\d+)$/);
+  if (!delta) throw new Error('missing replay comparison');
+  return { shared: Number(delta[1]), seededOnly: Number(delta[2]), emptyOnly: Number(delta[3]) };
+}

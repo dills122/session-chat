@@ -13,9 +13,27 @@ pub fn seeds(hex: &str) -> Vec<Vec<u8>> {
         .collect()
 }
 
-pub fn compare<T: Hash + Eq, R: IntoIterator<Item = T>>(limit: usize, check: fn(&[u8]) -> R) {
+// Adjacency is local to one input. Directory iteration has no semantic order.
+pub fn adjacent<T: Copy>(history: &[T]) -> impl Iterator<Item = (T, T)> {
+    history.windows(2).map(|pair| (pair[0], pair[1]))
+}
+
+fn overlap<T: Eq + Hash>(label: &str, seeded: &HashSet<T>, control: &HashSet<T>) {
+    let shared = seeded.intersection(control).count();
+    println!(
+        "shared_{label}={shared} seeded_only={} empty_only={}",
+        seeded.len() - shared,
+        control.len() - shared
+    );
+}
+
+pub fn compare<T: Hash + Eq + Copy, R: IntoIterator<Item = T>>(
+    limit: usize,
+    check: fn(&[u8]) -> R,
+) {
     let replay = |dir: &OsStr| {
         let mut outcomes = HashSet::new();
+        let mut pairs = HashSet::new();
         let mut count = 0;
         for entry in fs::read_dir(dir).unwrap() {
             count += 1;
@@ -28,20 +46,20 @@ pub fn compare<T: Hash + Eq, R: IntoIterator<Item = T>>(limit: usize, check: fn(
                 .read_to_end(&mut bytes)
                 .unwrap();
             assert!(bytes.len() <= limit);
-            outcomes.extend(check(&bytes));
+            let history: Vec<_> = check(&bytes).into_iter().collect();
+            pairs.extend(adjacent(&history));
+            outcomes.extend(history);
         }
         assert!(count > 0);
-        (count, outcomes)
+        (count, outcomes, pairs)
     };
-    let (count, outcomes) = replay(&env::var_os("SCENARIO_CORPUS").unwrap());
+    let (count, outcomes, pairs) = replay(&env::var_os("SCENARIO_CORPUS").unwrap());
     println!("units={count} outcomes={}", outcomes.len());
     if let Some(dir) = env::var_os("SCENARIO_SEEDED_CORPUS") {
-        let (_, seeded) = replay(&dir);
-        println!(
-            "shared_outcomes={} seeded_only={} empty_only={}",
-            seeded.intersection(&outcomes).count(),
-            seeded.difference(&outcomes).count(),
-            outcomes.difference(&seeded).count()
-        );
+        let (_, seeded, seeded_pairs) = replay(&dir);
+        overlap("outcomes", &seeded, &outcomes);
+        if !pairs.is_empty() || !seeded_pairs.is_empty() {
+            overlap("pairs", &seeded_pairs, &pairs);
+        }
     }
 }

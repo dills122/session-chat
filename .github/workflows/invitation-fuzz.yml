@@ -13,6 +13,10 @@ on:
       - 'fuzz/*.mjs'
       - 'fuzz/replay.rs'
       - 'fuzz/seeds/*.hex'
+      - 'crates/session-inviter-transaction/Cargo.toml'
+      - 'crates/session-inviter-transaction/src/lib.rs'
+      - 'crates/session-inviter-transaction/tests/join_history.rs'
+      - 'crates/session-inviter-transaction/tests/support/join_history.rs'
       - 'crates/session-storage/src/lib.rs'
       - 'crates/session-storage/tests/inbox_history.rs'
       - 'crates/session-storage/tests/support/inbox_history.rs'
@@ -38,6 +42,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
       FUZZ_TOOLCHAIN: nightly-2026-08-11
     steps:
       - name: Check out source without retained credentials
@@ -63,9 +68,7 @@ jobs:
         run: node --test fuzz/*.test.mjs
 
       - name: Prepare stable replay and run portable checks
-        run: >-
-          cargo test --locked -p session-protocol -p session-storage
-          --test invitation_decoder --test envelope_encoding --test inbox_history
+        run: node fuzz/ci.mjs --prepare
 
       - name: Install pinned discovery toolchain
         run: rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
@@ -77,6 +80,4 @@ jobs:
         run: cargo fetch --locked --manifest-path fuzz/Cargo.toml
 
       - name: Run seeded discovery with a control for baseline and benchmark runs
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node fuzz/ci.mjs

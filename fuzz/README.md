@@ -1,7 +1,8 @@
 # Coverage-guided tests
 
 This isolated, publish-disabled Cargo workspace uses libFuzzer to exercise
-the v2 invitation decoder, envelope encoding and sealed inbox histories.
+the v2 invitation decoder, envelope encoding, sealed inbox histories and
+inviter join recovery.
 The invitation target shares the [contract checks](../crates/session-protocol/tests/support/invitation_decoder.rs)
 with ordinary tests. Production code and signature verification stay unchanged.
 Use disposable generated data only. Never supply live invitations or credentials.
@@ -25,14 +26,15 @@ check that a decoder returning only errors cannot pass.
 
 ## Generated scenarios
 
-The two additional targets interpret small synthetic inputs as typed values
-or actions. Only locally encoded envelopes reach the decoder. Both share
+The three scenario targets interpret small synthetic inputs as typed values
+or actions. Only locally encoded envelopes reach the decoder. All share
 their Rust checks and [hex seed files](seeds/) with ordinary tests.
 
 | Target | What the input selects | Stable replay requirement for a seeded run |
 | --- | --- | --- |
 | [envelope_encoding](../crates/session-protocol/tests/support/envelope_encoding.rs) | Up to 64 bytes. Big-endian two-byte payload length capped at 60 KiB, eight-byte expiry, 16-byte ID, then a repeating payload pattern. Missing fields default to zero and an absent pattern uses 0x5a. | All 15 combinations of five timestamp and three length widths. Check the expected header, byte order, payload and round trip. |
 | [inbox_history](../crates/session-storage/tests/support/inbox_history.rs) | Up to 32 actions. Each byte modulo eight chooses a short append (0–2), large append (3–5) for one of the same IDs, or a clock advance of one or three seconds (6–7). | All eight observations including retry, conflict, count and byte limits, expiry and ID reuse. Compare the append result, count, retained bytes and sealed state after every step. |
+| [join_history](../crates/session-inviter-transaction/tests/support/join_history.rs) | Up to 32 actions interleaving two inviter transactions, injected commit faults, delivery workers and virtual time. | All 18 outcomes. Check both recovery views, membership epochs, invitation consumption, the pending set and live delivery material after each step. |
 
 The inbox model uses a virtual clock, three logical IDs, two available slots
 and 96 bytes. One large and one short entry fill the byte budget exactly.
@@ -41,9 +43,11 @@ durability, live delivery or concurrent behavior.
 
 ```sh
 cargo test --locked --offline -p session-protocol -p session-storage --test envelope_encoding --test inbox_history
+cargo test --locked --offline -p session-inviter-transaction --test join_history
 node --test fuzz/*.test.mjs
 node fuzz/run.mjs --target envelope_encoding --seconds 30 --seed 20261225 --compare
 node fuzz/run.mjs --target inbox_history --seconds 30 --seed 20261225 --compare
+node fuzz/run.mjs --target join_history --seconds 30 --seed 20261225 --compare
 ```
 
 For a local replay use the corresponding test name and package, for example
@@ -54,6 +58,33 @@ SCENARIO_CORPUS=/path/to/run/corpus cargo test -p session-storage --locked --off
 
 See the [paired results](../docs/evidence/generated-scenarios.md) for the
 first control-only width combination and how it became a fixed example.
+
+### Join recovery and delivery
+
+The [join baseline](../docs/evidence/join-history.md) checks whether an
+ambiguous commit can be retried while another Welcome is in flight. The
+clock starts at 100. Transaction A expires at 106 and B at 109. Each has
+two one-second leases available. Bit 4 of each byte selects B when set.
+The low four bits select an action. Higher bits are ignored.
+
+| Value | Action |
+| --- | --- |
+| 0, 15 | Commit or retry exactly |
+| 1–5 | Inject a failure at each successive precommit stage |
+| 6 | Lose the response after commit |
+| 7, 14 | Request a lease |
+| 8, 9 | Report failure or success for the latest worker |
+| 10, 11 | Report success or failure for the previous worker |
+| 12, 13 | Advance the shared clock by one or three seconds |
+
+Reports without a matching worker are skipped. Each step still checks both
+transactions. The harness uses synthetic records in the in-memory model.
+It never performs a real membership change or sends a Welcome.
+
+The driver enables the optional `join-history` Cargo feature only for this
+target. Building it also requires the native build tools for the workspace's
+transport dependency. For direct cargo-fuzz builds pass `--features join-history`.
+Use `--all-features` when linting every bin in the fuzz workspace.
 
 ## Coverage-guided runs
 
@@ -104,10 +135,12 @@ temporary run directory once the results have been reviewed.
 The portable tests run in ordinary Rust jobs on all three platforms. The
 [Linux workflow](../.github/workflows/invitation-fuzz.yml) is independent of
 Gate. [Target selection](targets.mjs) uses the PR merge diff against its base.
-Storage changes run the inbox target. Envelope changes run both scenarios.
+Storage changes run the inbox target. Envelope changes run encoding and
+inbox histories. Inviter transaction changes run join histories. The
+`--prepare` step compiles only selected replay suites in the discovery job.
 Shared driver changes run all targets. A target absent from the base gets
 a paired baseline. Established targets run seeded discovery on matching PRs.
-Manual dispatch and the Monday 04:23 UTC benchmark compare all three targets.
+Manual dispatch and the Monday 04:23 UTC benchmark compare all four targets.
 Omitting `--target` selects `signed_invitation_v2`.
 
 ```sh
@@ -120,7 +153,11 @@ node fuzz/run.mjs --seed 20261225 --seconds 30 --compare
 The paired run uses separate `corpus` and `control` directories with the
 same seed, budget and binary. For invitations, stable replay
 requires a valid seeded input and compares refusal variants without payloads.
-Generated scenarios compare the sets of width pairs or inbox observations. The control's `replayMs` includes rereading the seeded reference.
+Generated scenarios compare sets of width pairs or model observations.
+For multi-event histories, `pairs` compares consecutive observations inside
+each input. These counts exclude input boundaries. They do not distinguish
+which transaction caused an event or how much time passed between events.
+The control's `replayMs` includes rereading the seeded reference.
 
 To compare coverage, replay both retained corpora separately with libFuzzer
 merge mode into fresh output directories. The driver compares the sets of
