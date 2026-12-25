@@ -32,6 +32,9 @@ source build instead.
 On macOS and Linux, run `chmod +x ./sessionctl-chat` after verification.
 Use an interactive terminal. Choose one host and one guest.
 
+If the host prompt offers `/show`, type it while waiting to find the
+current invitation in your file manager or see its path and time left.
+
 Run `.\sessionctl-chat.exe` in Windows PowerShell or `./sessionctl-chat` on
 macOS or Linux. Choose **H** to host.
 While waiting, type `/invite` to see the current file path and time left.

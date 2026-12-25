@@ -108,6 +108,15 @@ starting Host again. Discard input completed before the new invitation
 prompt. A validated request takes priority over a simultaneous command.
 During approval, `/new` cannot replace the request or extend its deadline.
 
+While waiting, a menu host can type `/show` to select the current invitation
+in Explorer, Finder or a Linux file manager supporting FileManager1.
+Use the same path and time display as `/invite` even when the desktop is
+unavailable or busy. Keep the pending accept, deadline and candidate budget.
+After `/new`, only the replacement is eligible. Approval ignores `/show`.
+Loopback tests skip desktop launches. On each native desktop, check that
+`/show` selects the replacement and that leaving the window open through
+session cleanup causes no missing-folder alert.
+
 One bounded reader stays with the terminal so a blocked session reader
 cannot consume the next menu command. Discard lines completed before each
 new menu prompt. Menu paths and the reader in both modes are bounded at

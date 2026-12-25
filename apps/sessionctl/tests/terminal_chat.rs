@@ -75,6 +75,7 @@ impl<'a> Driver<'a> {
         assert!(info.contains("Waiting up to 5 minutes for a guest."));
         assert!(info.contains("/invite"));
         assert!(!info.contains("/new"));
+        assert!(!info.contains("/show"));
         PathBuf::from(
             info.lines()
                 .nth(1)
@@ -202,7 +203,7 @@ fn host_input_before_arrival_neither_approves_nor_becomes_chat() {
                 assert!((1..=remaining).contains(&seconds));
                 remaining = seconds;
             }
-            for line in ["", "/quitt", "/new", "private draft", "/approve"] {
+            for line in ["", "/quitt", "/new", "/show", "private draft", "/approve"] {
                 alice.type_line(line);
                 assert_eq!(
                     alice.expect("Still waiting"),
@@ -289,7 +290,7 @@ fn guest_input_while_waiting_neither_cancels_nor_becomes_chat() {
 #[test]
 fn blank_and_mistyped_approval_keep_the_same_request_open() {
     pending_guest(|mut alice, mut bob, _| {
-        for input in ["", "/aprove", "/invite", "/new", "private draft"] {
+        for input in ["", "/aprove", "/invite", "/new", "/show", "private draft"] {
             alice.type_line(input);
             assert_eq!(alice.expect("Type /approve"), "Type /approve or /reject.");
             assert!(bob.output.try_recv().is_err());

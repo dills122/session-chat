@@ -48,8 +48,11 @@ The older direct `join` command still requires a separate import.
    the uniquely named invitation when the handoff ends and keeps that
    folder separate from session data. See [handoff help](FAST_HANDOFF.md).
    While waiting, type `/invite` to see the same file path and time left
-   or `/quit` to cancel. If you chose **H** in the menu, type `/new` before
-   a guest requests access to replace the invitation. Send the new file.
+   or `/quit` to cancel. If you chose **H** in the menu, type `/show` to
+   select the file in Explorer, Finder or a compatible Linux file manager.
+   The terminal also shows the path and time left if no window appears.
+   Before a guest requests access, type `/new` to replace the invitation.
+   Use `/show` again to find the replacement and send only the new file.
    Copies of the old file cannot join the new session.
    After timeout and cleanup, choose **H** in the menu for a fresh invitation.
 2. Compare the twelve hexadecimal digits on both screens through that trusted channel.

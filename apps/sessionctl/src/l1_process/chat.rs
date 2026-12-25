@@ -1,5 +1,7 @@
 //! Single-use two-party terminal session over the explicit Fast link.
 
+mod reveal;
+
 use super::chat_invitation::prepare_join;
 use super::ipc::{IpcFrame, read_bounded_regular_file};
 use super::resources::{ProcessRoot, direct_invitation_path, relay_in};
@@ -197,7 +199,7 @@ fn run_role(role: ChatRole<'_>, ui: &mut Terminal<'_>, root: &Path, from_menu: b
             .at_stage("loopback endpoint")
     };
     match role {
-        ChatRole::Host => host_session(rt, root, public()?, ui, from_menu),
+        ChatRole::Host => host_session(rt, root, public()?, ui, from_menu, reveal::request),
         ChatRole::Join(id, _) => {
             let id = FastEndpointId::parse(id).at_stage("invalid host ID")?;
             let link = rt
@@ -210,7 +212,8 @@ fn run_role(role: ChatRole<'_>, ui: &mut Terminal<'_>, root: &Path, from_menu: b
             address
                 .send(endpoint.address())
                 .at_stage("loopback address")?;
-            host_session(rt, root, endpoint, ui, from_menu)
+            // Loopback sessions never launch desktop programs.
+            host_session(rt, root, endpoint, ui, from_menu, |_| {})
         }
         ChatRole::LoopbackJoin(address, _) => {
             let link = rt
@@ -396,6 +399,7 @@ fn host_session(
     endpoint: IrohFastEndpoint,
     ui: &mut Terminal<'_>,
     from_menu: bool,
+    mut reveal: impl FnMut(&Path),
 ) -> Result<()> {
     let mut accepted = None;
     let state = init_host(
@@ -403,10 +407,10 @@ fn host_session(
         Some(endpoint.id()),
         ui,
         |ui, invitation, validate| with_host_invitation(root, invitation, |path| {
-            let replace = if from_menu { "\nType /new to replace this invitation." } else { "" };
+            let commands = if from_menu { "\nType /new to replace this invitation. Type /show to find the file in your file manager." } else { "" };
             let prompt = Instant::now();
             (ui.show)(&format!(
-                "Host ID: {}\nInvitation: {}\nShare only the file over an authenticated confidential channel. Waiting up to 5 minutes for a guest. Type /invite for the path and time left or /quit to cancel.{replace}",
+                "Host ID: {}\nInvitation: {}\nShare only the file over an authenticated confidential channel. Waiting up to 5 minutes for a guest. Type /invite for the path and time left or /quit to cancel.{commands}",
                 endpoint.id().as_text(),
                 path.display()
             ));
@@ -423,7 +427,11 @@ fn host_session(
                             Some(line) if from_menu && line.since(prompt).is_none() => continue,
                             Some(line) if from_menu && line.text.as_str() == "/new" =>
                                 return Err(stage(REPLACE_INVITATION)),
-                            Some(line) if line.text.as_str() == "/invite" => {
+                            Some(line) if line.text.as_str() == "/invite"
+                                || (from_menu && line.text.as_str() == "/show") => {
+                                if line.text.as_str() == "/show" {
+                                    reveal(path);
+                                }
                                 let seconds = deadline.saturating_duration_since(Instant::now()).as_secs();
                                 (ui.show)(&format!("Invitation: {}\n{seconds}s left to request access.", path.display()));
                             }
@@ -725,21 +733,25 @@ mod tests {
         let (tx, input) = mpsc::channel(4);
         let mut selections = ["H", "Q"].into_iter();
         let mut paths = Vec::new();
+        let mut shown = Vec::new();
         let mut show = |line: &str| {
             if line.starts_with("[H]") {
                 type_line(&tx, selections.next().unwrap());
             } else if line.starts_with("Host ID:") {
                 assert!(line.contains("/new"));
+                assert!(line.contains("/show"));
                 let mut lines = line.lines();
                 let id = lines.next().unwrap().strip_prefix("Host ID: ").unwrap();
                 let path = Path::new(lines.next().unwrap().strip_prefix("Invitation: ").unwrap());
                 assert!(path.is_file());
                 paths.push(path.to_owned());
+                type_line(&tx, "/show");
                 match paths.len() {
                     1 => {
                         crate::import_chat_invitation(path, &copy).unwrap();
                         type_line(&tx, "/new");
                         type_line(&tx, "/new"); // Already queued before the next prompt.
+                        type_line(&tx, "/show");
                     }
                     2 => {
                         assert!(!paths[0].exists());
@@ -752,6 +764,10 @@ mod tests {
                     }
                     _ => panic!("queued input replaced a second invitation"),
                 }
+            } else if let Some(info) = line.strip_prefix("Invitation: ") {
+                let (path, wait) = info.split_once('\n').unwrap();
+                assert!(wait.ends_with("s left to request access."));
+                shown.push(Path::new(path).to_owned());
             } else {
                 assert!(!line.starts_with("Still waiting"));
             }
@@ -769,7 +785,57 @@ mod tests {
         )
         .unwrap();
         assert_eq!(paths.len(), 2);
+        assert_eq!(shown, paths);
         assert!(!paths[1].exists());
+    }
+
+    #[test]
+    fn menu_reveals_only_its_own_file_and_keeps_the_wait() {
+        let mut root = ProcessRoot::new().unwrap();
+        let rt = Runtime::new().unwrap();
+        let endpoint = rt.block_on(IrohFastEndpoint::bind_loopback()).unwrap();
+        let (tx, input) = mpsc::channel(5);
+        let mut selected = Vec::new();
+        let mut output = Vec::new();
+        let mut show = |line: &str| {
+            if line.starts_with("Host ID:") {
+                for command in ["/show other.v2", "/invite", "/show", "/show", "/quit"] {
+                    type_line(&tx, command);
+                }
+            }
+            output.push(line.to_owned());
+        };
+        let result = host_session(
+            rt.handle(),
+            root.path(),
+            endpoint,
+            &mut Terminal {
+                input,
+                show: &mut show,
+            },
+            true,
+            |path| selected.push(path.to_owned()),
+        );
+        root.cleanup().unwrap();
+        assert_eq!(result, Err(stage("hosting cancelled")));
+        assert_eq!(selected.len(), 2);
+        assert_eq!(selected[0], selected[1]);
+        assert!(!selected[0].exists());
+        assert!(output[1].starts_with("Still waiting"));
+        assert!(!output[1].contains("other.v2"));
+        let mut remaining = 300;
+        assert_eq!(output.len(), 5);
+        for line in &output[2..] {
+            let (path, wait) = line.split_once('\n').unwrap();
+            assert_eq!(path, format!("Invitation: {}", selected[0].display()));
+            let seconds = wait
+                .strip_suffix("s left to request access.")
+                .unwrap()
+                .parse::<u64>()
+                .unwrap();
+            assert!((1..=remaining).contains(&seconds));
+            remaining = seconds;
+        }
     }
 
     #[test]
