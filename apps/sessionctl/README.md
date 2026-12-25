@@ -2,7 +2,7 @@
 
 The terminal is one experimental client of the [planned platform](../../docs/PRODUCT_V2.md).
 Use the [scripted client](#scripted-client) for repeatable protocol evidence.
-The controls below describe current source. For the RC9 download follow the
+The controls below describe current source. For the RC10 download follow the
 [build guide](TERMINAL_BUILD.md).
 
 ## Interactive terminal chat
@@ -33,7 +33,7 @@ If you trust the sender, type `/join` to connect. Press Enter to cancel
 without connecting.
 The menu removes its private copy on return and leaves the download intact.
 
-To skip the menu with a signed RC7–RC9 invitation, run
+To skip the menu with a signed RC7–RC10 invitation, run
 `./target/debug/sessionctl-chat open "$HOME/Downloads/invitation.v2"` or
 `.\target\debug\sessionctl-chat.exe open "$HOME\Downloads\invitation.v2"`
 in PowerShell. Use the actual file's absolute path. After the offline

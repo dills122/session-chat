@@ -1,7 +1,7 @@
 # First-contact platform validation
 
-Engineering plan · Baseline `d91d57f`. The [roadmap](../ROADMAP_V2.md),
-[threat model](../THREAT_MODEL.md) and accepted ADRs remain authoritative.
+[Tracked work](../ROADMAP_V2.md#platform-milestones) follows the [roadmap](../ROADMAP_V2.md),
+[threat model](../THREAT_MODEL.md) and accepted ADRs.
 
 **Start with the existing headless join and change one assumption at a time.**
 Can two independently built clients agree on who may join, what each side
@@ -25,10 +25,12 @@ the human decision from what the core can establish.
 | Join and reply | Guest validates the Welcome and the required peer evidence, then sends an authenticated response | The peer device participated | Employment, real-world identity or a human read receipt |
 | End | Local close, remote removal and retention each follow distinct rules | Report only the transition actually observed | Closing a terminal evicted a peer or erased another device |
 
-The current terminal requires a confidential handoff and independent request
-comparison under [ADR 0038](../adr/0038-interactive-fast-terminal.md).
-Count both interactions when evaluating friction. A comparison code is
-neither an additional bearer secret nor evidence of the host's identity.
+In [RC10](../ROADMAP_V2.md#terminal-and-release-status), the guest checks
+the confidential file offline and chooses `/join` before connecting. Both
+people still need an independent comparison before host approval under
+[ADR 0038](../adr/0038-interactive-fast-terminal.md). Count these interactions
+separately. Offline review cannot establish the host’s identity or enforce
+the proposed policy on both clients.
 
 ## Cases and evidence
 
@@ -181,6 +183,9 @@ applicable ADR and threat-model updates, then versioned compatibility and
 refusal fixtures. Preserve the existing canonical test identifiers.
 
 ## Checks on the starting point
+
+These results predate RC10. The [current example](../IDENTITY_AND_ADMISSION.md#try-the-offline-preview)
+requires an explicit `/share` before generating synthetic proof.
 
 The single-process evidence command passed on the working tree. It
 reported two messages, an epoch update, removal and rejection after removal.

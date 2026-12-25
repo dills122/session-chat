@@ -3,7 +3,7 @@
 Plan dated 2026-08-20. ADR 0015 accepted. [Phase 1 closed](../evidence/phase1-closeout.md).
 **Task 10 remains in progress.** The [RC9 matrix](../evidence/rc9-mac-droplet.md)
 records chat and connected delivery separately. Use the
-[roadmap](../ROADMAP_V2.md#build-queue) for release work.
+[roadmap](../ROADMAP_V2.md#terminal-and-release-status) for release evidence.
 
 ## Overview
 

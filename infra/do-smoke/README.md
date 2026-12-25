@@ -3,7 +3,8 @@
 **[RC9 passed all six standard Mac/Linux runs](../../docs/evidence/rc9-mac-droplet.md).**
 Each side hosted menu chat and the Fast adapter in both routing modes.
 The [two extra conversations](../../docs/evidence/rc9-mac-droplet.md#extra-rc9-conversations)
-used a temporary extension. The commands below do not exercise `/new`,
+used a temporary extension. See [release status](../../docs/ROADMAP_V2.md#terminal-and-release-status)
+for the current build. The standard runs do not exercise `/show`, `/new`,
 `/invite`, direct `open`, `/verify` or oversized messages.
 
 ## Offline

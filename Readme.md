@@ -11,24 +11,23 @@ is an experiment. Use synthetic data only.
 **Current work** starts with [29 first-contact scenarios](docs/plans/FIRST_CONTACT_GAP_REVIEW.md).
 We’re testing who can join, what each party can verify, and how clients
 handle interruptions before investing in another interface. See the
-[engineering queue](docs/ROADMAP_V2.md#build-queue) for the order of work.
+[roadmap](docs/ROADMAP_V2.md#build-queue) for priorities and
+[platform milestones](docs/ROADMAP_V2.md#platform-milestones) for the issue order.
 
 ## Two-computer test
 
-[RC9 passed six standard runs and two extra conversations](docs/evidence/rc9-mac-droplet.md)
-with Mac and Linux each hosting. Windows and human approval checks remain separate.
-
-[Download RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9) on both computers.
-Choose Windows x64, macOS arm64 or Linux x64. These are unsigned experiments.
-Verify the builds, use test data only and share fresh handoffs through an
-authenticated confidential channel. Online runs use public Iroh N0 services.
+[Download RC10](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.10) on both computers.
+Choose Windows x64, macOS arm64 or Linux x64. Verify the checksums and
+revision (`4ee0684`). These unsigned experiments use public Iroh N0 services.
+Use synthetic data. [Release status](docs/ROADMAP_V2.md#terminal-and-release-status)
+separates RC10 build checks from earlier internet tests.
 
 - **Talk to someone** with [sessionctl-chat](apps/sessionctl/TERMINAL_BUILD.md).
-  Choose **H** to host. While waiting, use `/invite` to see the path and time
-  left or `/new` to replace the invitation. Share only the current file privately.
-  The guest chooses **J** and enters the path. For direct opening, run
-  `sessionctl-chat open <file>` and type `/join`. Use `/verify` to see the code
-  again. Compare over a separate trusted channel before `/approve`.
+  Choose **H** to host. Use `/show` to locate the file or `/new` to replace it.
+  Send only the current file through an authenticated, confidential channel.
+  The guest chooses **J**, enters the path and reviews the file offline.
+  Type `/join` to connect or press Enter to cancel. Compare codes over a
+  separate trusted channel before the host types `/approve`.
 - **Test delivery** with [sessionctl-fast-adapter](apps/sessionctl/FAST_HANDOFF.md).
   Run loopback first. The separate mailbox authority file grants test access.
 
@@ -114,7 +113,7 @@ documents. The Pages workflow builds only static output from `master`.
 - `scripts/` contains tested repository setup tooling.
 - `site/` contains the static Astro project and its portable design tokens.
 
-Start with [the v2 document index](docs/README.md). Security claims are bounded
+Start with [the document index](docs/README.md) and [contributor guidance](AGENTS.md). Security claims are bounded
 by the evidence recorded there and in the tests. The
 [secure-development policy](docs/SECURE_DEVELOPMENT.md) explains the required
 merge gate and the repository settings that must back it.

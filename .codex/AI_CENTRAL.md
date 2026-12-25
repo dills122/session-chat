@@ -1,15 +1,11 @@
 # AI Central integration
 
-AI Central pin refreshed on 2026-08-24. Project guidance is maintained separately.
+[AGENTS.md](../AGENTS.md) owns goals and security rules. [CLAUDE.md](../CLAUDE.md)
+imports it. Keep [steering](steering/) specific to each task. The
+[roadmap](../docs/ROADMAP_V2.md#build-queue) owns priorities.
 
-Session Chat commits its repository-specific instructions, selected steering,
-AI Central revision pin, and link-management script. The large skill catalog is
-not committed. It is recreated as local symlinks into a verified snapshot of a developer-owned
-AI Central checkout.
-
-This matches the repository-managed link pattern used by the other projects:
-Git stores the reproducible setup and reviewed revision, while each machine owns
-the absolute filesystem targets of its generated links.
+Git tracks the guidance, revision pin and setup script. Skills are local
+links to a verified snapshot. They are optional for reading the guidance.
 
 ## Installed source
 
@@ -17,26 +13,11 @@ the absolute filesystem targets of its generated links.
 - Reviewed revision: `57e37b043b4366c395434cb534c243b599d158d1`
 - Profiles: `base,javascript-typescript,shell-scripting,rust`
 - Skill bundles: `all`
-- Installation: committed steering copies and ignored local skill links
+- Installation: project-owned steering and ignored local skill links
 
-The JavaScript/TypeScript and shell profiles cover retained repository tooling
-and the invitation-provider spike. The Rust profile covers the v2 protocol
-laboratory. Angular and frontend-design steering were retired with v1.
-The full skill catalog includes the Technical Writing bundle:
-`technical-blog-writer`, `project-story-miner`, and `humanizer`.
-
-## Repository-owned files
-
-- [AGENTS.md](../AGENTS.md) owns shared instructions. [CLAUDE.md](../CLAUDE.md) imports them.
-- `.codex/AI_CENTRAL.md`
-- `.codex/ai-central-pin.json`
-- `.codex/steering/*.md`
-- `scripts/setup-codex-links.mjs`
-- `scripts/setup-codex-links.test.mjs`
-
-Generated `.agents/skills/` and `.codex/skills/` links are excluded through the
-shared `.gitignore`, not a developer-specific Git exclude. No machine-specific
-AI Central path is stored in the Git tree.
+The [setup script](../scripts/setup-codex-links.mjs) uses the
+[reviewed pin](ai-central-pin.json). The shared `.gitignore` excludes
+`.agents/skills/` and `.codex/skills/`. Keep machine paths out of Git.
 
 ## Source discovery and pinning
 
@@ -62,9 +43,8 @@ revision, record it with:
 node scripts/setup-codex-links.mjs --record-pin
 ```
 
-Commit the pin change together with any reviewed steering updates. Preserve
-project-specific guidance when refreshing the generic copies, especially
-the [platform priorities](../docs/ROADMAP_V2.md#build-queue).
+Review the pin and any steering changes together. Preserve repository
+guidance on refresh.
 
 ## Refresh
 

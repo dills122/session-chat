@@ -9,8 +9,8 @@ Passing CI cannot establish production readiness.
 
 | Job | Enforced evidence |
 | --- | --- |
-| Rust | Exact toolchain and locked graph, all-target/all-feature Clippy and tests on Linux and Windows, plus formatting, doctests and warning-free rustdoc on Linux |
-| L2 evidence | Linux and Windows recovery and candidate checks. Non-PR runs add the full I/O matrix and attestation. Verify provenance separately (ADRs 0028/0030). |
+| Rust | Pinned toolchain, locked graph, Clippy and tests on Linux and Windows, plus macOS outside PRs. Linux also checks formatting and warning-free rustdoc. |
+| L2 evidence | Linux and Windows recovery and candidate checks. Non-PR runs add macOS, the full I/O matrix and attestation. Verify provenance separately (ADRs 0028/0030). |
 | Retained Node tools | Pinned Node, coverage policy, setup and sealed-provider tests |
 | Astro project site | Locked install, type check, static build and generated copy comparison |
 | Rust production coverage | Pinned source-based driver; integration-target production measurement; 92.23% workspace lines, 88.00% regions, 85.64% functions, and 90% lines for every vital library component |
@@ -107,8 +107,14 @@ master pushes and scheduled checks. Dependency review compares PR base and head.
 The root and SQLCipher spike enable release overflow checks to catch wrapped
 lengths, counters and epochs. The separate [Terminal builds workflow](../.github/workflows/terminal-builds.yml)
 builds chat and Fast adapter in release mode, smoke tests offline and records
-SHA-256. [RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9)
-provides unsigned test archives. Checksums alone cannot authenticate a publisher.
+SHA-256. [Terminal releases](ROADMAP_V2.md#terminal-and-release-status)
+provide unsigned test archives. Checksums alone cannot authenticate a publisher.
+
+When a test build ships, verify the tag, CI run, package revision and checksums.
+Update [release status](ROADMAP_V2.md#terminal-and-release-status), download
+links in the [README](../Readme.md), [docs index](README.md), [Chat](../apps/sessionctl/TERMINAL_BUILD.md) and
+[Fast](../apps/sessionctl/FAST_HANDOFF.md) guides and [site](../Readme.md#project-site).
+Keep live results tied to the tested revision.
 
 ## GitHub settings that complete the gate
 

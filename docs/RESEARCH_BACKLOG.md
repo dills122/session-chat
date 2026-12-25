@@ -15,7 +15,8 @@ Update design docs and record foundational decisions in ADRs before adoption.
 ## Questions for the platform plan
 
 Use the [scenario review](plans/FIRST_CONTACT_GAP_REVIEW.md#implementation-order)
-for dependencies. The decisions below precede claims about deployed systems.
+for acceptance criteria and the [milestones](ROADMAP_V2.md#platform-milestones)
+for active issues. The decisions below precede claims about deployed systems.
 
 | Cases | Open decision | Evidence needed |
 | --- | --- | --- |
