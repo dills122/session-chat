@@ -458,7 +458,7 @@ fn join_and_close_over_loopback(open: bool) {
         let id = lines.next().unwrap().strip_prefix("Host ID: ").unwrap();
         let source = lines.next().unwrap().strip_prefix("Invitation: ").unwrap();
         std::fs::copy(source, &download).unwrap();
-        let menu = format!("J\n\"{}\"\n", download.display());
+        let menu = format!("J\n\"{}\"\n/join\n", download.display());
         let mut imported = None;
         let join = |role: ChatRole<'_>| {
             let ChatRole::Join(parsed, path) = role else {

@@ -40,8 +40,10 @@ This keeps the same five-minute deadline.
 On the guest, choose **J** and paste the full path to the downloaded
 invitation. RC7 and RC8 files include the signed host ID. With an RC6 file,
 enter the host ID first. Windows **Copy as path** works with its quotes.
-The menu checks the file offline and joins with a temporary private copy.
-You have three attempts per prompt. Type `/quit` to cancel.
+You have three attempts per ID or path. Type `/quit` to cancel.
+The menu checks the file offline and makes a temporary private copy.
+If prompted, type `/join` to connect or press Enter to cancel.
+RC6–RC9 connect after the check.
 
 For older RC5 builds, follow the [RC5 checklist](https://github.com/dills122/session-chat/blob/v0.1.0-rc.8/docs/releases/v0.1.0-rc.5.md).
 

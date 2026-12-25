@@ -17,6 +17,7 @@ const HELP: &str = "Session Chat
   sessionctl-chat join <host-id> <file>      Request approval from the host
 
 Choose J and paste the full invitation file path. For RC6, enter the host ID first.
+After the offline check, type /join to connect or press Enter to cancel.
 The direct join command requires an imported file. Use absolute paths.
 Share the invitation over an authenticated, confidential channel.
 While approval is pending, either side can type /verify to see the code again.

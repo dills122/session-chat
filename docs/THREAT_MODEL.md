@@ -262,8 +262,11 @@ Assumptions:
   network use. A complete replacement can still be self-signed. Legacy
   raw files rely on a separately authenticated host ID. Both flows need
   a confidential, authenticated transfer, code comparison and approval.
-  The temporary import is cleaned up on return. The operator still owns
-  the original download, and abnormal exit may leave temporary data.
+  [Guest review](adr/0038-interactive-fast-terminal.md#guest-review-rc10)
+  warns that the sender is unverified and Fast can expose addresses and
+  timing. Only a fresh `/join` after the check allows contact with N0 or
+  the host. Cancellation removes the temporary copy and leaves the download
+  intact. Abnormal exit may leave temporary data.
 - [Direct open](adr/0038-interactive-fast-terminal.md#direct-open-rc8)
   requires the signed host binding, a trusted terminal and explicit
   `/join` confirmation before contacting N0 or the host. A valid signature

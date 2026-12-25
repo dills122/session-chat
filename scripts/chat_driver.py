@@ -18,6 +18,10 @@ class Failure(Exception):
 
 MENU = r"\[J\]\s*Import and join\s*\[Q\]\s*Quit\s*>"
 JOIN = r"(?:(?P<legacy>Host ID)|Invitation file path or RC6 host ID) \(or /quit\) >"
+REVIEW = (r"Invitation checked offline\. The sender is unverified\.\s+"
+          r"Fast can expose addresses and timing to peers and N0 services\.\s+"
+          r"If you trust the sender, type /join to connect\. Otherwise press Enter to cancel\.")
+GUEST_CODE = r"Compare (?P<code>[0-9a-f]{12}) with your host separately\."
 ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 WINDOWS = os.name == "nt"
 LIMIT = 65536
@@ -194,9 +198,13 @@ def run_pair(host, guest, transfer, scenario=None):
         guest.send(identifier)
         guest.expect(r"Full path to the downloaded invitation file \(or /quit\) >", "guest path")
     guest.send(f'"{download}"')
-    their_code = guest.expect(r"Compare ([0-9a-f]{12}) with your host separately\.", "guest compare")[1]
+    # RC6–RC9 proceed straight to comparison. Never queue consent with the path.
+    reply = guest.expect(f"{REVIEW}|{GUEST_CODE}", "guest review or compare")
+    if reply["code"] is None:
+        guest.send("/join")
+        reply = guest.expect(GUEST_CODE, "guest compare")
     our_code = host.expect(r"Join request\. Compare ([0-9a-f]{12}) with your guest separately\.", "host compare")[1]
-    if their_code != our_code:
+    if reply["code"] != our_code:
         raise Failure("comparison mismatch")
     host.expect(r"Otherwise type /reject\.", "approval prompt")
     (scenario or happy_chat)(host, guest)
