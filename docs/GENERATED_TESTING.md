@@ -1,5 +1,8 @@
 # State machines, property tests and fuzzing
 
+For security boundaries, cite the relevant [invariant](SECURITY_INVARIANTS.md)
+and identify which component owns the decision.
+
 Start with one claim from a contract, ADR or [scenario](plans/REAL_WORLD_E2E_TESTING.md#canonical-scenario-catalog).
 Write down the observable result and a forbidden side effect before changing
 the code. Keep a named example that a reviewer can understand without running
