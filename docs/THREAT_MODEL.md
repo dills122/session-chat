@@ -516,7 +516,9 @@ distinguish events within a clock tick or detect pasted, partial or buffered
 input that the client has yet to read. The [repeating menu](adr/0038-interactive-fast-terminal.md#repeating-menu)
 uses the same timestamp rule for each prompt. It cannot resume a previous
 session or reuse approval. Cleanup failure stops the app before another
-conversation starts.
+conversation starts. A menu host can replace a waiting invitation with
+`/new`. Copies can still pass offline signature checks, but they name the
+retired endpoint and cannot join the new session.
 
 Local terminal input and output are trusted. The CLI refuses redirected chat,
 bounds input and filters peer control characters before display. Peers can

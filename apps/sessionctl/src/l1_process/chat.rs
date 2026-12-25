@@ -28,6 +28,7 @@ use zeroize::Zeroizing;
 
 const MAGIC: &[u8] = b"SCCHAT01";
 const FRAME_LIMIT: usize = MAX_IPC_FRAME_BYTES + MAGIC.len();
+const REPLACE_INVITATION: &str = "replace waiting invitation";
 const APPROVAL_WAIT: Duration = Duration::from_secs(60);
 const SESSION_LIMIT: Duration = Duration::from_secs(30 * 60);
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
@@ -80,7 +81,7 @@ pub fn run_terminal_chat(
         input: input_reader(reader, false)?,
         show: &mut show,
     };
-    session(role, &mut ui)
+    session(role, &mut ui, false)
 }
 
 /// Drive a trusted terminal until the user quits the menu. Each selection
@@ -93,7 +94,7 @@ pub fn run_terminal_app(
         input: input_reader(reader, true)?,
         show: &mut show,
     };
-    app(&mut ui, session)
+    app(&mut ui, |role, ui| session(role, ui, true))
 }
 
 fn app(
@@ -127,7 +128,14 @@ fn app(
             return Ok(());
         }
         // Only resume for known session outcomes. Cleanup failures are fatal.
-        match choice.dispatch(|role| start(role, ui)) {
+        let mut outcome = choice.dispatch(|role| start(role, ui));
+        while matches!(outcome, Err(SessionCtlError::Stage(REPLACE_INVITATION))) {
+            if ui.input.is_closed() {
+                return Ok(());
+            }
+            outcome = start(ChatRole::Host, ui);
+        }
+        match outcome {
             Ok(()) => {}
             Err(SessionCtlError::Stage("join declined")) => (ui.show)("Join declined."),
             Err(SessionCtlError::Stage(
@@ -155,14 +163,14 @@ fn app(
     }
 }
 
-fn session(role: ChatRole<'_>, ui: &mut Terminal<'_>) -> Result<()> {
+fn session(role: ChatRole<'_>, ui: &mut Terminal<'_>, from_menu: bool) -> Result<()> {
     let mut root = ProcessRoot::new()?;
-    let result = run_role(role, ui, root.path());
+    let result = run_role(role, ui, root.path(), from_menu);
     root.cleanup()?;
     result
 }
 
-fn run_role(role: ChatRole<'_>, ui: &mut Terminal<'_>, root: &Path) -> Result<()> {
+fn run_role(role: ChatRole<'_>, ui: &mut Terminal<'_>, root: &Path, from_menu: bool) -> Result<()> {
     match &role {
         ChatRole::Join(id, path) => prepare_join(
             path,
@@ -189,7 +197,7 @@ fn run_role(role: ChatRole<'_>, ui: &mut Terminal<'_>, root: &Path) -> Result<()
             .at_stage("loopback endpoint")
     };
     match role {
-        ChatRole::Host => host_session(rt, root, public()?, ui),
+        ChatRole::Host => host_session(rt, root, public()?, ui, from_menu),
         ChatRole::Join(id, _) => {
             let id = FastEndpointId::parse(id).at_stage("invalid host ID")?;
             let link = rt
@@ -202,7 +210,7 @@ fn run_role(role: ChatRole<'_>, ui: &mut Terminal<'_>, root: &Path) -> Result<()
             address
                 .send(endpoint.address())
                 .at_stage("loopback address")?;
-            host_session(rt, root, endpoint, ui)
+            host_session(rt, root, endpoint, ui, from_menu)
         }
         ChatRole::LoopbackJoin(address, _) => {
             let link = rt
@@ -373,6 +381,7 @@ fn host_session(
     root: &Path,
     endpoint: IrohFastEndpoint,
     ui: &mut Terminal<'_>,
+    from_menu: bool,
 ) -> Result<()> {
     let mut accepted = None;
     let state = init_host(
@@ -380,8 +389,10 @@ fn host_session(
         Some(endpoint.id()),
         ui,
         |ui, invitation, validate| with_host_invitation(root, invitation, |path| {
+            let replace = if from_menu { "\nType /new to replace this invitation." } else { "" };
+            let prompt = Instant::now();
             (ui.show)(&format!(
-                "Host ID: {}\nInvitation: {}\nShare only the file over an authenticated confidential channel. Waiting up to 5 minutes for a guest. Type /invite for the path and time left or /quit to cancel.",
+                "Host ID: {}\nInvitation: {}\nShare only the file over an authenticated confidential channel. Waiting up to 5 minutes for a guest. Type /invite for the path and time left or /quit to cancel.{replace}",
                 endpoint.id().as_text(),
                 path.display()
             ));
@@ -395,6 +406,9 @@ fn host_session(
                         biased;
                         result = &mut guest => break result.at_stage("invitation timed out")?,
                         line = session_line(&mut ui.input) => match line {
+                            Some(line) if from_menu && line.since(prompt).is_none() => continue,
+                            Some(line) if from_menu && line.text.as_str() == "/new" =>
+                                return Err(stage(REPLACE_INVITATION)),
                             Some(line) if line.text.as_str() == "/invite" => {
                                 let seconds = deadline.saturating_duration_since(Instant::now()).as_secs();
                                 (ui.show)(&format!("Invitation: {}\n{seconds}s left to request access.", path.display()));
@@ -688,6 +702,60 @@ mod tests {
     }
 
     #[test]
+    fn menu_replaces_only_the_waiting_invitation_after_cleanup() {
+        let dir = test_private_dir::PrivateDir::new().unwrap();
+        let copy = dir.path().join("copy.v2");
+        let (tx, input) = mpsc::channel(4);
+        let mut selections = ["H", "Q"].into_iter();
+        let mut paths = Vec::new();
+        let mut show = |line: &str| {
+            if line.starts_with("[H]") {
+                type_line(&tx, selections.next().unwrap());
+            } else if line.starts_with("Host ID:") {
+                assert!(line.contains("/new"));
+                let mut lines = line.lines();
+                let id = lines.next().unwrap().strip_prefix("Host ID: ").unwrap();
+                let path = Path::new(lines.next().unwrap().strip_prefix("Invitation: ").unwrap());
+                assert!(path.is_file());
+                paths.push(path.to_owned());
+                match paths.len() {
+                    1 => {
+                        crate::import_chat_invitation(path, &copy).unwrap();
+                        type_line(&tx, "/new");
+                        type_line(&tx, "/new"); // Already queued before the next prompt.
+                    }
+                    2 => {
+                        assert!(!paths[0].exists());
+                        let host = FastEndpointId::parse(id).unwrap();
+                        assert_eq!(
+                            prepare_join(&copy, &dir.path().join("join.v2"), host),
+                            Err(stage("invitation host mismatch"))
+                        );
+                        type_line(&tx, "/quit");
+                    }
+                    _ => panic!("queued input replaced a second invitation"),
+                }
+            } else {
+                assert!(!line.starts_with("Still waiting"));
+            }
+        };
+        app(
+            &mut Terminal {
+                input,
+                show: &mut show,
+            },
+            |role, ui| {
+                assert!(matches!(role, ChatRole::Host));
+                let (address, _endpoint) = tokio::sync::oneshot::channel();
+                session(ChatRole::LoopbackHost(address), ui, true)
+            },
+        )
+        .unwrap();
+        assert_eq!(paths.len(), 2);
+        assert!(!paths[1].exists());
+    }
+
+    #[test]
     fn menu_hosts_two_independent_loopback_chats() {
         let (tx, input) = mpsc::channel(4);
         let (send, mut paths) = std::sync::mpsc::channel();
@@ -731,11 +799,12 @@ mod tests {
                             input,
                             show: &mut show,
                         },
+                        false,
                     )
                     .unwrap();
                     path
                 });
-                session(ChatRole::LoopbackHost(address), ui).unwrap();
+                session(ChatRole::LoopbackHost(address), ui, true).unwrap();
                 assert!(!Path::new(&guest.join().unwrap()).exists());
             });
             Ok(())
