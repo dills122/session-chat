@@ -103,6 +103,19 @@ verifier-context and proof versions rather than overloading those 32 bytes.
 
 ## GitHub admission
 
+### Try the offline preview
+
+With workspace dependencies cached, run the headless example from the repository root.
+
+```sh
+cargo run -p sessionctl --example github_preview --locked --offline
+```
+
+Two synthetic accounts share the display name Demo Guest. Only the signed
+request for the targeted numeric account reaches host review. The preview then
+rejects a replay and exits. It has no GitHub connection, approval action or
+membership authority. See [ADR 0039](adr/0039-preview-github-targeting-offline.md).
+
 ### Recommended flow
 
 1. The recipient creates or loads local device material and generates a fresh

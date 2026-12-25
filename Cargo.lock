@@ -3294,6 +3294,7 @@ dependencies = [
  "admission-capability",
  "aws-lc-rs",
  "cap-std",
+ "ed25519-dalek",
  "git2",
  "libc",
  "mls-rs-core",
