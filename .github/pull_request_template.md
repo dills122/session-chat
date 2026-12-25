@@ -3,6 +3,10 @@
 - [ ] The change is one bounded behavior, contract, test, documentation, or tooling increment.
 - [ ] Unrelated formatting, generated files, and dependency churn are excluded.
 
+For platform work, name the relevant [first-contact cases](https://github.com/dills122/session-chat/blob/master/docs/plans/FIRST_CONTACT_GAP_REVIEW.md),
+the existing protocol test IDs, and any evidence that still depends on a
+human decision, operator or independent client.
+
 ## Security and protocol contracts
 
 - [ ] I classified every changed claim as implemented, accepted-but-unimplemented, proposed, or deferred.
