@@ -113,6 +113,14 @@ pub trait DispatchControl: Send + Sync {
 /// fn require_clone<T: Clone>() {}
 /// require_clone::<DepositRight<()>>();
 /// ```
+///
+/// Equal provider representations do not make rights interchangeable.
+///
+/// ```compile_fail,E0308
+/// use session_transport::{DepositRight, ReceiveRight};
+/// let right = DepositRight::from_provider([0u8; 32]);
+/// let _: ReceiveRight<[u8; 32]> = right;
+/// ```
 pub struct DepositRight<T>(T);
 
 impl<T> DepositRight<T> {
@@ -154,6 +162,14 @@ impl<T> DepositRight<T> {
 /// fn require_clone<T: Clone>() {}
 /// require_clone::<ReceiveRight<()>>();
 /// ```
+///
+/// Equal provider representations do not make rights interchangeable.
+///
+/// ```compile_fail,E0308
+/// use session_transport::{ReceiveRight, AcknowledgementRight};
+/// let right = ReceiveRight::from_provider([0u8; 32]);
+/// let _: AcknowledgementRight<[u8; 32]> = right;
+/// ```
 pub struct ReceiveRight<T>(T);
 
 impl<T> ReceiveRight<T> {
@@ -191,6 +207,14 @@ impl<T> ReceiveRight<T> {
 /// use session_transport::AcknowledgementRight;
 /// fn require_clone<T: Clone>() {}
 /// require_clone::<AcknowledgementRight<()>>();
+/// ```
+///
+/// Equal provider representations do not make rights interchangeable.
+///
+/// ```compile_fail,E0308
+/// use session_transport::{AcknowledgementRight, DepositRight};
+/// let right = AcknowledgementRight::from_provider([0u8; 32]);
+/// let _: DepositRight<[u8; 32]> = right;
 /// ```
 pub struct AcknowledgementRight<T>(T);
 
