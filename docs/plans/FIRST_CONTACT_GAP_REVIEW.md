@@ -129,7 +129,7 @@ lifetimes and acknowledgement semantics differ. The
 [proposed Welcome contract](../specs/GUEST_WELCOME_RECOVERY_V1.md) covers D03–D09
 for the one-time Welcome. It is not implemented, so the rows below keep their status.
 
-[Commit histories](../../crates/storage-sqlcipher/src/commit_history.rs) add
+[Commit histories](../../crates/storage-sqlcipher/tests/unit/commit_history.rs) add
 expiry between staging and commit, lost replies and a reopened store to D01 and
 D02. They run in one process and do not cover system sleep or an older snapshot.
 

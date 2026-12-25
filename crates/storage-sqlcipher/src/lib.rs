@@ -14,7 +14,9 @@ mod authorization;
 use authorization::authorization_matches_inviter;
 mod commit_clock;
 use commit_clock::{CommitClock, StagedTime};
+// Test-only, so it stays outside `src` and out of production coverage.
 #[cfg(test)]
+#[path = "../tests/unit/commit_history.rs"]
 mod commit_history;
 mod mls_storage;
 mod outbox;

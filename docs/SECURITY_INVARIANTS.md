@@ -68,7 +68,7 @@ second membership, revive an acknowledged delivery or repeat an application
 event. Resolve uncertain commits with the authoritative owner before retrying.
 [ADR 0008](adr/0008-use-an-inviter-owned-transactional-invitation-lifecycle.md) ·
 [Outbox tests](../crates/storage-sqlcipher/tests/durable_outbox.rs) ·
-[Commit histories](../crates/storage-sqlcipher/src/commit_history.rs) ·
+[Commit histories](../crates/storage-sqlcipher/tests/unit/commit_history.rs) ·
 [Mailbox tests](../crates/session-transport/tests/local_welcome_mailbox.rs).
 [ADR 0029](adr/0029-split-phase-one-crash-atomicity-from-rollback-resistance.md)
 separates crash recovery from stale snapshot rejection. The latter still needs

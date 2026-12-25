@@ -148,7 +148,7 @@ cargo clippy -p storage-sqlcipher --all-targets --all-features --locked --offlin
 
 ### Commit expiry histories
 
-`src/commit_history.rs` stages a real MLS Add, moves a controlled clock, runs or
+`tests/unit/commit_history.rs` stages a real MLS Add, moves a controlled clock, runs or
 stops before the provider callback, then drops every handle and reopens the
 SQLCipher file. It checks authorization, invitation, MLS membership and Welcome
 rows before retry, after reopening, after recovery and after a fresh request.
