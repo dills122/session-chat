@@ -2,13 +2,15 @@ name: Invitation fuzz pilot
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * 1'
   pull_request:
     paths:
       - '.github/workflows/invitation-fuzz.yml'
       - 'fuzz/Cargo.*'
       - 'fuzz/deny.exceptions.toml'
       - 'fuzz/fuzz_targets/**'
-      - 'fuzz/run.mjs'
+      - 'fuzz/*.mjs'
       - 'crates/session-protocol/src/invitation.rs'
       - 'crates/session-protocol/tests/invitation_decoder.rs'
       - 'crates/session-protocol/tests/support/hex.rs'
@@ -19,11 +21,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: invitation-fuzz-${{ github.event.pull_request.number || github.ref }}
+  group: invitation-fuzz-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  compare:
+  discovery:
     name: Signed invitation discovery (Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -34,6 +36,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          # The first parent of a PR merge commit is its base.
+          fetch-depth: 2
 
       - name: Audit isolated dependencies against repository policy
         uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
@@ -47,6 +51,9 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
 
+      - name: Test the coverage comparison
+        run: node --test fuzz/coverage.test.mjs
+
       - name: Prepare stable replay and run portable checks
         run: cargo test --locked -p session-protocol --test invitation_decoder
 
@@ -59,9 +66,17 @@ jobs:
       - name: Fetch locked discovery dependencies
         run: cargo fetch --locked --manifest-path fuzz/Cargo.toml
 
-      # Same seed and budget, separate corpora. Report build time independently.
-      - name: Seeded discovery and stable replay
-        run: node fuzz/run.mjs --seed 20261225 --seconds 30 --replay
-
-      - name: Empty control and stable replay
-        run: node fuzz/run.mjs --seed 20261225 --seconds 30 --replay --empty
+      - name: Run seeded discovery with a control for baseline and benchmark runs
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mode=--compare
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            existing=$(git ls-tree --name-only "$BASE_SHA" -- fuzz/fuzz_targets/signed_invitation_v2.rs)
+            if [[ -n "$existing" ]]; then
+              mode=--replay
+            fi
+          fi
+          echo "Invitation discovery mode $mode"
+          node fuzz/run.mjs --seed 20261225 --seconds 30 "$mode"

@@ -75,23 +75,25 @@ fn catches_skipped_size_check() {
     let _ = check_result(&[0; 513], Err(WireError::Malformed));
 }
 
-#[test]
-#[ignore = "local replay of one synthetic fuzz/run.mjs corpus"]
-fn replay_local_fuzz_corpus() {
-    use std::{collections::HashSet, fs, io::Read, mem::discriminant};
+#[derive(Default)]
+struct Replay {
+    units: usize,
+    accepted: usize,
+    refusals: std::collections::HashSet<std::mem::Discriminant<WireError>>,
+}
 
-    let path = std::env::var_os("INVITATION_CORPUS").expect("set INVITATION_CORPUS");
-    let mut outcomes = HashSet::new();
-    let mut accepted = 0;
-    let mut count = 0;
+fn replay(path: &std::path::Path) -> Replay {
+    use std::{fs, io::Read, mem::discriminant};
+
+    let mut stats = Replay::default();
     for entry in fs::read_dir(path).expect("local corpus directory") {
         let entry = entry.expect("read local entry");
         assert!(
             entry.file_type().unwrap().is_file(),
             "expected a regular unit"
         );
-        count += 1;
-        assert!(count <= 4096, "too many corpus units");
+        stats.units += 1;
+        assert!(stats.units <= 4096, "too many corpus units");
         let mut bytes = Vec::new();
         fs::File::open(entry.path())
             .unwrap()
@@ -100,15 +102,37 @@ fn replay_local_fuzz_corpus() {
             .unwrap();
         assert!(bytes.len() <= 513, "unit exceeds pilot limit");
         match check(&bytes) {
-            Ok(()) => accepted += 1,
+            Ok(()) => stats.accepted += 1,
             Err(error) => {
-                outcomes.insert(discriminant(&error));
+                stats.refusals.insert(discriminant(&error));
             }
         }
     }
-    assert!(count > 0, "empty replay directory");
+    assert!(stats.units > 0, "empty replay directory");
+    stats
+}
+
+#[test]
+#[ignore = "replay synthetic fuzz/run.mjs corpora"]
+fn replay_local_fuzz_corpus() {
+    use std::{env, path::Path};
+
+    let path = env::var_os("INVITATION_CORPUS").expect("set INVITATION_CORPUS");
+    let stats = replay(Path::new(&path));
     println!(
-        "units={count} accepted={accepted} distinct_refusals={}",
-        outcomes.len()
+        "units={} accepted={} distinct_refusals={}",
+        stats.units,
+        stats.accepted,
+        stats.refusals.len()
     );
+    if let Some(reference) = env::var_os("INVITATION_SEEDED_CORPUS") {
+        let seeded = replay(Path::new(&reference));
+        assert!(seeded.accepted > 0, "missing valid seed");
+        println!(
+            "shared_refusals={} seeded_only={} empty_only={}",
+            seeded.refusals.intersection(&stats.refusals).count(),
+            seeded.refusals.difference(&stats.refusals).count(),
+            stats.refusals.difference(&seeded.refusals).count()
+        );
+    }
 }

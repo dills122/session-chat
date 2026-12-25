@@ -18,8 +18,22 @@ For a single straightforward outcome, a focused example can be sufficient.
 These offline checks complement the [integration and recovery gates](plans/REAL_WORLD_E2E_TESTING.md#ci-and-execution-policy).
 They cannot establish concurrency safety, durable recovery, human intent or
 live provider behavior. The [decoder measurements](evidence/invitation-fuzz-pilot.md)
-cover local discovery. A [separate Linux job](../fuzz/README.md#hosted-comparison)
-compares seeded and empty runs. The envelope matrix is deterministic corpus testing.
+cover local discovery. The envelope matrix is deterministic corpus testing.
+
+## When to run discovery
+
+- **Every PR** runs deterministic examples and regressions in ordinary tests.
+- **Changes to an established decoder or harness** run bounded discovery
+  from reviewed synthetic seeds and replay the retained inputs on stable Rust.
+- **New targets** start with a matched seeded and empty baseline. Register
+  each target's own paths, fixtures, replay test and introduction check.
+  Record the overlap and cost before switching to seeded-only PR runs.
+- **Weekly benchmarks and manual comparisons** run both starts with the same
+  budget and seed. Compare actual coverage sets and public outcomes. Investigate
+  repeatable control-only behavior and retain useful small synthetic examples.
+
+The [Linux workflow](../fuzz/README.md#hosted-comparison) implements this
+policy for signed v2 invitations. Other parsers still need their own harnesses.
 
 ## Build a check that can fail for the right reason
 

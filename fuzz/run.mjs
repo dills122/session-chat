@@ -6,13 +6,16 @@ import {
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
+import { compare, counters } from './coverage.mjs';
 
 const { values } = parseArgs({ options: {
   empty: { type: 'boolean' },
+  compare: { type: 'boolean' },
   replay: { type: 'boolean' },
   seconds: { type: 'string', default: '30' },
   seed: { type: 'string', default: '20261225' },
 } });
+if (values.compare && values.empty) throw new Error('choose --compare or --empty');
 function bounded(value, maximum) {
   if (!/^[1-9][0-9]*$/.test(value) || Number(value) > maximum) {
     throw new Error(`expected an integer in 1..${maximum}`);
@@ -24,11 +27,9 @@ const seed = bounded(values.seed, 0xffffffff);
 const root = new URL('../', import.meta.url);
 const nightly = process.env.FUZZ_TOOLCHAIN ?? 'nightly-2026-08-11';
 const work = mkdtempSync(join(tmpdir(), 'session-invitation-'));
-const corpus = join(work, 'corpus');
 const artifacts = join(work, 'artifacts');
-mkdirSync(corpus);
 mkdirSync(artifacts);
-if (!values.empty) {
+function seedCorpus(corpus) {
   for (const version of [1, 2]) {
     const fixture = new URL(`crates/session-protocol/tests/fixtures/signed-invitation-v${version}.hex`, root);
     const hex = readFileSync(fixture, 'utf8').trim();
@@ -46,16 +47,15 @@ if (!values.empty) {
 }
 
 if (!process.env.GITHUB_ACTIONS) console.log(`Local directory: ${work}`);
-const log = join(work, 'run.log');
 const offline = { ...process.env, CARGO_NET_OFFLINE: 'true', RUSTUP_AUTO_INSTALL: '0' };
-function cargo(args, timeout) {
+function cargo(args, timeout, log = join(work, 'run.log')) {
   const fd = openSync(log, 'a', 0o600);
   try {
     const result = spawnSync('cargo', [`+${nightly}`, ...args], {
       cwd: root, timeout, stdio: ['ignore', fd, fd],
       env: offline,
     });
-    if (result.status !== 0) throw new Error(`cargo ${args[0]} ${args[1]} failed, reproduce locally to inspect run.log`);
+    if (result.status !== 0) throw new Error(`cargo ${args[0]} failed, reproduce locally to inspect private logs`);
   } finally {
     closeSync(fd);
   }
@@ -63,40 +63,75 @@ function cargo(args, timeout) {
 
 cargo(['metadata', '--format-version', '1', '--locked', '--offline', '--manifest-path', 'fuzz/Cargo.toml'], 30000);
 const target = ['--no-cfg-fuzzing', 'signed_invitation_v2'];
-const start = performance.now();
-cargo(['fuzz', 'build', ...target], 300000);
-const built = performance.now();
-cargo(['fuzz', 'run', ...target, corpus, '--', `-seed=${seed}`, '-max_len=513',
-  '-timeout=2', '-rss_limit_mb=1024', `-max_total_time=${seconds}`,
-  '-print_final_stats=1', `-artifact_prefix=${artifacts}${sep}`], (seconds + 60) * 1000);
-const end = performance.now();
-function replay() {
+const limits = ['-max_len=513', '-timeout=2', '-rss_limit_mb=1024', `-artifact_prefix=${artifacts}${sep}`];
+
+function replay(corpus, empty, reference) {
+  const env = { ...offline, INVITATION_CORPUS: corpus };
+  if (reference) env.INVITATION_SEEDED_CORPUS = reference;
+  else delete env.INVITATION_SEEDED_CORPUS;
+  const started = performance.now();
   const result = spawnSync('cargo', ['test', '--locked', '--offline', '-p', 'session-protocol',
     '--test', 'invitation_decoder', '--', '--ignored', '--exact', 'replay_local_fuzz_corpus',
-    '--nocapture'], {
-    cwd: root, timeout: 120000, encoding: 'utf8',
-    env: { ...offline, INVITATION_CORPUS: corpus },
-  });
+    '--nocapture'], { cwd: root, timeout: 120000, encoding: 'utf8', env });
   const counts = result.stdout?.match(/^units=(\d+) accepted=(\d+) distinct_refusals=(\d+)$/m);
-  if (result.status !== 0 || !counts || (!values.empty && Number(counts[2]) === 0)) {
+  if (result.status !== 0 || !counts || (!empty && Number(counts[2]) === 0)) {
     throw new Error('stable replay failed or missing expected vector, reproduce locally');
   }
-  return {
-    replayMs: Math.round(performance.now() - end), units: Number(counts[1]),
+  const metrics = {
+    replayMs: Math.round(performance.now() - started), units: Number(counts[1]),
     accepted: Number(counts[2]), distinctRefusals: Number(counts[3]),
   };
+  if (reference) {
+    const delta = result.stdout.match(/^shared_refusals=(\d+) seeded_only=(\d+) empty_only=(\d+)$/m);
+    if (!delta) throw new Error('missing refusal comparison');
+    metrics.refusals = { shared: Number(delta[1]), seededOnly: Number(delta[2]), emptyOnly: Number(delta[3]) };
+  }
+  return metrics;
 }
-const replayMetrics = values.replay ? replay() : {};
-const text = readFileSync(log, 'utf8');
-function metric(pattern) {
-  const match = text.match(pattern);
-  if (!match) throw new Error('missing libFuzzer metric');
-  return Number(match[1]);
+
+function trial(empty, reference) {
+  const corpus = join(work, reference ? 'control' : 'corpus');
+  const log = join(work, reference ? 'control.log' : 'run.log');
+  mkdirSync(corpus);
+  if (!empty) seedCorpus(corpus);
+  const start = performance.now();
+  cargo(['fuzz', 'run', ...target, corpus, '--', ...limits, `-seed=${seed}`,
+    `-max_total_time=${seconds}`, '-print_final_stats=1'], (seconds + 60) * 1000, log);
+  const runMs = Math.round(performance.now() - start);
+  const text = readFileSync(log, 'utf8');
+  function metric(pattern) {
+    const match = text.match(pattern);
+    if (!match) throw new Error('missing libFuzzer metric');
+    return Number(match[1]);
+  }
+  const metrics = {
+    seed, seconds, seeded: !empty, runMs, executions: metric(/stat::number_of_executed_units:\s+(\d+)/),
+    initialCoverage: metric(/INITED\s+cov: (\d+)/), finalCoverage: metric(/DONE\s+cov: (\d+)/),
+    peakMiB: metric(/stat::peak_rss_mb:\s+(\d+)/),
+  };
+  if (values.replay || values.compare) Object.assign(metrics, replay(corpus, empty, reference));
+  console.log(JSON.stringify(metrics));
+  return { corpus, units: metrics.units };
 }
-console.log(JSON.stringify({
-  seed, seconds, seeded: !values.empty, buildMs: Math.round(built - start),
-  runMs: Math.round(end - built), executions: metric(/stat::number_of_executed_units:\s+(\d+)/),
-  initialCoverage: metric(/INITED\s+cov: (\d+)/), finalCoverage: metric(/DONE\s+cov: (\d+)/),
-  peakMiB: metric(/stat::peak_rss_mb:\s+(\d+)/),
-  ...replayMetrics,
-}));
+
+function coverage({ corpus, units }) {
+  // Replay each side independently on the same instrumented build. Only
+  // merge into a fresh directory, never into either discovery corpus.
+  const output = corpus + '-merged';
+  const control = corpus + '-coverage';
+  mkdirSync(output);
+  cargo(['fuzz', 'run', ...target, output, corpus, '--', ...limits,
+    '-merge=1', `-merge_control_file=${control}`], 120000);
+  return counters(readFileSync(control, 'utf8'), units);
+}
+
+const start = performance.now();
+cargo(['fuzz', 'build', ...target], 300000);
+console.log(JSON.stringify({ buildMs: Math.round(performance.now() - start) }));
+const first = trial(Boolean(values.empty));
+if (values.compare) {
+  const control = trial(true, first.corpus);
+  const started = performance.now();
+  const coveragePoints = compare(coverage(first), coverage(control));
+  console.log(JSON.stringify({ coveragePoints, comparisonMs: Math.round(performance.now() - started) }));
+}

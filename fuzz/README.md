@@ -68,22 +68,36 @@ temporary run directory once the results have been reviewed.
 
 ## Hosted comparison
 
-The [Linux pilot](../.github/workflows/invitation-fuzz.yml) runs on manual
-dispatch or PRs changing the listed invitation decoder, fixtures, harness
-or pilot configuration. It has no schedule and runs independently of Gate.
-Ordinary Rust jobs on all three platforms still run the six fixed checks.
+All three platforms run the six fixed checks in ordinary Rust jobs. The
+[Linux pilot](../.github/workflows/invitation-fuzz.yml) runs independently
+of Gate. Its PR paths cover the invitation decoder, fixtures, harness and
+pilot configuration. The first PR gets a paired baseline because the target
+file is absent from the PR base. Later matching PRs run only seeded discovery.
+Manual dispatch and the Monday 04:23 UTC benchmark run both starts.
 
-The comparison passes `--replay` to each command above. After discovery
-the driver runs the stable replay test offline, requires its counts and
-checks that the seeded corpus retains a valid input. GitHub receives
-aggregate metrics only. The job uploads no generated files or raw logs.
-To investigate a failure, reproduce locally with the same commit, toolchain,
-seed and budget.
+```sh
+# Routine decoder change
+node fuzz/run.mjs --seed 20261225 --seconds 30 --replay
+# Introduction, scheduled benchmark or manual comparison
+node fuzz/run.mjs --seed 20261225 --seconds 30 --compare
+```
 
-Measure the whole job for runner cost. Compare `runMs` and `replayMs` for
-the two trials separately from `buildMs`. The seeded trial pays the cold
-instrumented build cost. The empty trial reuses that binary. Coverage counts
-include dependencies, so also compare `accepted` and `distinctRefusals`.
+The paired run uses separate `corpus` and `control` directories with the
+same seed, budget and binary. Stable replay requires a valid seeded input.
+It compares refusal variants without payloads. Acceptance is counted
+separately. The control's `replayMs` includes rereading the seeded reference.
+
+To compare coverage, replay both retained corpora separately with libFuzzer
+merge mode into fresh output directories. The driver compares the sets of
+`COV` identifiers from that same build. These include dependencies and the
+harness. Replay totals can differ from discovery counters. IDs are meaningful
+only within one build. A control-only point warrants investigation and does
+not establish a decoder defect. See the [observed overlap](../docs/evidence/invitation-fuzz-pilot.md#what-the-empty-control-added).
+
+GitHub receives aggregate metrics only. The job uploads no generated files
+or raw logs. Reproduce failures locally at the same commit and toolchain.
+Measure whole-job cost separately from build, discovery, stable replay and
+coverage comparison time.
 
 ## Dependency review
 

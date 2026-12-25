@@ -53,6 +53,38 @@ on stable Rust. The next useful experiment would vary valid claims through
 the existing synthetic signing path, since random bytes rarely produce new
 valid invitations.
 
+## What the empty control added
+
+The original hosted run retained totals only. The four saved local corpora
+above allowed a direct comparison. For the matched pair at seed 20261225,
+the empty corpus contained 133 files and the seeded corpus 228. Replaying
+each alone avoids counting any paths reached by the fixed tests.
+
+| Observation | Shared | Seeded only | Empty only |
+| --- | ---: | ---: | ---: |
+| Stable decoder refusal variants | 13 | 10 | 0 |
+| Executed LLVM source regions in the v2 decoder | 92 | 72 | 0 |
+| Instrumented coverage points across the complete fuzz binary | 303 | 673 | 3 |
+
+The three control-only points resolved to `minicbor::Decoder::bytes` in
+the local instrumented binary. Compared with the seed 1 corpus, one of
+the three remained unique to the control. Seed 42 covered all three.
+Only seeded corpora retained the known valid vector. These observations
+support routine seeded discovery and periodic independent controls.
+They do not prove that either strategy always reaches every behavior.
+
+For the source comparison, export LLVM JSON once per corpus with only
+`replay_local_fuzz_corpus` selected. Compare executed code regions by
+start and end coordinates within lines 626–722 of `src/invitation.rs`.
+For whole-binary comparison, use the [paired runner](../../fuzz/README.md#hosted-comparison).
+It compares libFuzzer's replay coverage IDs, excluding feature frequencies.
+The totals differ from the discovery counters above.
+
+```sh
+INVITATION_CORPUS=/path/to/run/control INVITATION_SEEDED_CORPUS=/path/to/run/corpus cargo test -p session-protocol --test invitation_decoder --locked --offline -- --ignored --exact replay_local_fuzz_corpus --nocapture
+INVITATION_CORPUS=/path/to/one/corpus cargo llvm-cov --offline --locked -p session-protocol --test invitation_decoder --json --output-path target/one.json -- --ignored --exact replay_local_fuzz_corpus
+```
+
 ## Cost for planning
 
 Measured on macOS arm64 from base `4ee0684` with local pilot edits,
