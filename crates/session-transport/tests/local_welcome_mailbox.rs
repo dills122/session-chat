@@ -221,3 +221,58 @@ fn mailbox_and_envelope_bounds_fail_before_storage_mutation() {
         Err(LocalTransportError::CapacityExceeded)
     ));
 }
+
+// SEC-003. Give each owner the same envelope. Only the correct combination
+// of transport, right and delivery may consume its copy.
+#[test]
+fn identical_envelopes_do_not_transfer_authority_between_owners() {
+    let mut owners = [test_transport(1), test_transport(1)];
+    let rights = owners.each_mut().map(|owner| {
+        owner
+            .create_welcome_mailbox(NOW + 120, NOW)
+            .unwrap()
+            .into_parts()
+    });
+    let shared = envelope(0x31, 0x42, NOW + 60);
+    let ids = std::array::from_fn::<_, 2, _>(|i| {
+        EnvelopeTransport::deposit(&mut owners[i], &rights[i].0, shared.clone(), NOW).unwrap()
+    });
+
+    for (i, owner) in owners.iter_mut().enumerate() {
+        let other = 1 - i;
+        let (foreign_deposit, foreign_receive, foreign_ack) = &rights[other];
+        assert_eq!(
+            EnvelopeTransport::deposit(owner, foreign_deposit, shared.clone(), NOW),
+            Err(LocalTransportError::Rejected)
+        );
+        assert!(matches!(
+            EnvelopeTransport::receive(owner, foreign_receive, NOW),
+            Err(LocalTransportError::Rejected)
+        ));
+        for (right, delivery) in [
+            (foreign_ack, ids[i]),
+            (foreign_ack, ids[other]),
+            (&rights[i].2, ids[other]),
+        ] {
+            assert_eq!(
+                EnvelopeTransport::acknowledge(owner, right, delivery, NOW),
+                Err(LocalTransportError::Rejected)
+            );
+        }
+    }
+
+    for (i, owner) in owners.iter_mut().enumerate() {
+        let (_, receive, ack) = &rights[i];
+        let retained = EnvelopeTransport::receive(owner, receive, NOW)
+            .unwrap()
+            .unwrap();
+        assert_eq!(retained.delivery_id(), &ids[i]);
+        assert!(retained.envelope() == &shared);
+        EnvelopeTransport::acknowledge(owner, ack, ids[i], NOW).unwrap();
+        assert!(
+            EnvelopeTransport::receive(owner, receive, NOW)
+                .unwrap()
+                .is_none()
+        );
+    }
+}
