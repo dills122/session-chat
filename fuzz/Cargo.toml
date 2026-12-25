@@ -1,0 +1,27 @@
+[package]
+name = "session-invitation-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Keep libFuzzer and its C++ build outside the portable workspace.
+[workspace]
+resolver = "3"
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+session-protocol = { path = "../crates/session-protocol", version = "=0.1.0" }
+
+[[bin]]
+name = "signed_invitation_v2"
+path = "fuzz_targets/signed_invitation_v2.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+overflow-checks = true

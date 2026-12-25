@@ -79,6 +79,11 @@ approval, MLS membership, mailbox delivery, or durable state.
 
 ## Verification
 
+The [signed invitation decoder tests](tests/invitation_decoder.rs) replay
+synthetic vectors and malformed boundaries on stable Rust. The optional
+[local fuzz pilot](../../fuzz/README.md) exercises the same checks outside
+the workspace and has a separate dependency review.
+
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings

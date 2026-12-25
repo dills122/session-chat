@@ -1,4 +1,8 @@
+#[path = "support/hex.rs"]
+mod hex;
+
 use ed25519_dalek::{Signer, SigningKey};
+use hex::decode_hex;
 use minicbor::Encoder;
 use session_protocol::{
     AdmissionMode, CapabilityInvitationClaims, InvitationUsePolicy, MAX_SIGNED_INVITATION_BYTES,
@@ -36,19 +40,9 @@ fn encoded_invitation() -> Vec<u8> {
         .expect("fixture encoding succeeds")
 }
 
-fn decode_hex(hex: &str) -> Vec<u8> {
-    assert!(hex.len().is_multiple_of(2));
-    (0..hex.len())
-        .step_by(2)
-        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).expect("fixture is valid hex"))
-        .collect()
-}
-
 #[test]
 fn emits_the_committed_signed_invitation_fixture() {
-    let expected = decode_hex(
-        "8c01020150111111111111111111111111111111111a6553f1001a6553ff1001015820222222222222222222222222222222222222222222222222222222222222222258203333333333333333333333333333333333333333333333333333333333333333582029e5833a915a6429a4e3a7948475c338ef436eb82be89c92f059704403db9d555840f5da78f19bbfd2c7b71133965386ff44a7c0918af9ce72e766d6a71ffee13049a0de2d1aa7be380a092d21cd6f0a1099717758429dde204cee722da697728905",
-    );
+    let expected = decode_hex(include_str!("fixtures/signed-invitation-v1.hex"));
 
     let actual = encoded_invitation();
     assert_eq!(actual.len(), expected.len());
