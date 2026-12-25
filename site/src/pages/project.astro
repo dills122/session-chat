@@ -4,7 +4,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
 <BaseLayout
   title="Project status · Session Chat"
-  description="Download the RC8 terminal chat test build, follow the setup guide and see what’s planned."
+  description="Download the RC9 terminal chat test build, follow the setup guide and see what’s planned."
 >
   <span hidden data-current-claim="current-claim:durable_authorization=implemented_laboratory"></span>
   <span hidden data-current-claim="current-claim:fast_v1_delivery=implemented_experimental"></span>
@@ -28,13 +28,13 @@ import BaseLayout from '../layouts/BaseLayout.astro';
   <section class="section" id="now" aria-labelledby="now-title">
     <div class="section-inner">
       <div class="section-head">
-        <h2 id="now-title">RC8 test builds</h2>
-        <p class="section-lede">Choose the same tool on both computers. Each person downloads the version for their operating system.</p>
+        <h2 id="now-title">RC9 test builds</h2>
+        <p class="section-lede">Choose the same tool on both computers. Each person downloads the version for their operating system. <a href="https://github.com/dills122/session-chat/blob/master/docs/evidence/rc9-mac-droplet.md">See the eight Mac/Linux test runs.</a></p>
       </div>
       <div class="split-argument">
         <article class="argument-pane">
           <h3>Terminal chat</h3>
-          <p>Choose <code>sessionctl-chat</code> to talk. Share the invitation privately. Approve only if the codes match and you trust your guest.</p>
+          <p>Choose <code>sessionctl-chat</code> to talk. Share the invitation privately. A waiting host can type <code>/new</code> in a menu session to replace it. Approve only if the codes match and you trust your guest.</p>
           <a class="text-link" href="https://github.com/dills122/session-chat/blob/master/apps/sessionctl/TERMINAL_BUILD.md">Read the chat guide ↗</a>
         </article>
         <article class="argument-pane">
@@ -43,7 +43,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           <a class="text-link" href="https://github.com/dills122/session-chat/blob/master/apps/sessionctl/FAST_HANDOFF.md">Read the delivery guide ↗</a>
         </article>
       </div>
-      <a class="button primary builds" href="https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.8">Get RC8 test builds ↗</a>
+      <a class="button primary builds" href="https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9">Get RC9 test builds ↗</a>
       <div class="evidence-callout">
         <strong>What the local tests cover</strong>
         <p>The <code>sessionctl</code> demo simulates approval, exchanges encrypted messages and checks that a removed guest can’t read later messages. Separate tests cover recovery after a restart.</p>

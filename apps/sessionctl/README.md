@@ -2,8 +2,8 @@
 
 The terminal is one experimental client of the [planned platform](../../docs/PRODUCT_V2.md).
 Use the [scripted client](#scripted-client) for repeatable protocol evidence.
-The controls below describe current source. For the RC8 download follow the
-[build guide](TERMINAL_BUILD.md). Menu `/new` and pending `/verify` arrived later.
+The controls below describe current source. For the RC9 download follow the
+[build guide](TERMINAL_BUILD.md).
 
 ## Interactive terminal chat
 
@@ -30,7 +30,7 @@ The menu verifies the file offline and uses a temporary private copy.
 You have three attempts per prompt. Type `/quit` to cancel. The original
 stays untouched.
 
-To skip the menu with an RC7 or RC8 invitation, run
+To skip the menu with a signed RC7–RC9 invitation, run
 `./target/debug/sessionctl-chat open "$HOME/Downloads/invitation.v2"` or
 `.\target\debug\sessionctl-chat.exe open "$HOME\Downloads\invitation.v2"`
 in PowerShell. Use the actual file's absolute path. After the offline
@@ -88,7 +88,7 @@ The older direct `join` command still requires a separate import.
    Forced termination may leave files behind.
 
 This [experiment](../../docs/adr/0038-interactive-fast-terminal.md) has no
-history, reconnect or offline inbox. [RC8 chat](../../docs/evidence/rc8-mac-droplet.md#chat)
+history, reconnect or offline inbox. [RC9 chat](../../docs/evidence/rc9-mac-droplet.md#chat)
 passed menu and direct joins with Mac and Linux each hosting. The
 [RC3 two-computer check](../../docs/evidence/sessionctl-chat-rc3.md)
 covered a Windows host and a Mac guest.

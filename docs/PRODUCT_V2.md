@@ -22,8 +22,9 @@ their existing channel. A session cannot promise a filing receipt, a future
 reply or deletion of a recipient’s copy.
 
 **Available for testing.** [Terminal chat](../apps/sessionctl/TERMINAL_BUILD.md)
-uses a confidential capability invitation, host approval and one live Fast
-link. Use disposable test data. The profiles and promises below are goals.
+uses a confidential invitation, independent code comparison, host approval
+and one live Fast link. See the [RC9 evidence](evidence/rc9-mac-droplet.md).
+Use disposable test data. The promises below are goals.
 
 ## Product promises
 

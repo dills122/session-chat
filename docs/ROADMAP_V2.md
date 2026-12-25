@@ -40,17 +40,23 @@ See the [dependency and acceptance plan](plans/FIRST_CONTACT_GAP_REVIEW.md#imple
 
 ### Terminal and release status
 
-[RC8](evidence/rc8-mac-droplet.md) covered `/invite`, direct `open` and
-paste handling in Mac/Linux runs. The current source also implements menu
-[`/new` and pending `/verify`](adr/0038-interactive-fast-terminal.md) and a
-[separate offline GitHub preview](adr/0039-preview-github-targeting-offline.md).
-These are outside the RC8 results. The preview cannot approve a guest or
-grant membership. Keep it out of Chat and Fast adapter downloads.
-
-For the next candidate retain exact-revision evidence for replacement,
-old copies, cleanup failure, unchanged approval deadlines and mismatches.
-Check the commands directly alongside the [Droplet runner](../infra/do-smoke/README.md).
+[RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9)
+added invitation replacement (`/new`) and local code review (`/verify`).
+[All eight automated Mac/Linux runs](evidence/rc9-mac-droplet.md) passed.
 Windows, human approval and long Mac pastes need separate evidence.
+
+**RC10 test scope.** In the [terminal client](adr/0038-interactive-fast-terminal.md),
+a waiting host can use `/show` to locate the current invitation. The guest
+reviews the file offline before choosing `/join`. In a separate
+[source-only preview](IDENTITY_AND_ADMISSION.md#try-the-offline-preview),
+the guest decides whether to share synthetic account evidence. The example
+cannot grant membership. Neither download uses GitHub admission.
+
+For the hands-on check, have a Windows host find the replacement file and a
+Mac guest cancel once, then join. Compare codes over a separate trusted
+channel before host approval. Check the first reply and watch for stale
+folder alerts after close. Use synthetic data. These checks complement the
+[Droplet runner](../infra/do-smoke/README.md).
 
 ## Guiding approach
 

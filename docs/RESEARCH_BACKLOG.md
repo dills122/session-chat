@@ -1,7 +1,7 @@
 # Research backlog
 
 Use the [build queue](ROADMAP_V2.md#build-queue) for engineering priorities
-and the [RC8 record](evidence/rc8-mac-droplet.md) for live results. Research
+and the [RC9 record](evidence/rc9-mac-droplet.md) for live results. Research
 priorities apply within each phase. Keep account proof fixtures offline until
 bridge trust is specified.
 Update design docs and record foundational decisions in ADRs before adoption.

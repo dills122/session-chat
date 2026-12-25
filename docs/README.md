@@ -17,7 +17,10 @@ first client. A working component is evidence only for the path tested.
 
 ## Current implementation
 
-[Download RC8](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.8)
+See the [RC9 Mac/Linux results](evidence/rc9-mac-droplet.md) and
+[terminal release status](ROADMAP_V2.md#terminal-and-release-status).
+
+[Download RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9)
 for Windows x64, Apple silicon or Linux x64. Choose the same tool and revision
 on both computers. Use disposable test data with these unsigned builds.
 Keep each fresh handoff confidential and authenticate the sender. The two
@@ -25,10 +28,12 @@ Keep each fresh handoff confidential and authenticate the sender. The two
 
 | Question | Run | Evidence so far |
 | --- | --- | --- |
-| Can the host approve a guest and chat? | [Interactive terminal chat](../apps/sessionctl/README.md#interactive-terminal-chat) and [build guide](../apps/sessionctl/TERMINAL_BUILD.md) | RC8 passed menu and direct joins with either host. [Two extra runs](evidence/rc8-mac-droplet.md#extra-rc8-conversations) covered Linux paste recovery. [RC3](evidence/sessionctl-chat-rc3.md) covered a Windows host. |
-| Does the connected mailbox preserve bytes through retries? | [Fast adapter](../apps/sessionctl/FAST_HANDOFF.md) | [Direct loopback](evidence/transport-iroh-fast.md) and RC8 internet runs passed. Both auto joiners moved from relay to direct. Relay-only stayed on relay at every observation. |
+| Can the host approve a guest and chat? | [Interactive terminal chat](../apps/sessionctl/README.md#interactive-terminal-chat) and [build guide](../apps/sessionctl/TERMINAL_BUILD.md) | RC9 passed menu and direct joins with either host. [Two extra runs](evidence/rc9-mac-droplet.md#extra-rc9-conversations) covered `/new`, `/verify` and Linux paste recovery. [RC3](evidence/sessionctl-chat-rc3.md) covered a Windows host. |
+| Does the connected mailbox preserve bytes through retries? | [Fast adapter](../apps/sessionctl/FAST_HANDOFF.md) | [Direct loopback](evidence/transport-iroh-fast.md) and RC9 internet runs passed. Both auto joiners moved from relay to direct. Relay-only stayed on relay at every observation. |
 | Does the scripted MLS lifecycle work over the internet? | `sessionctl-net` from source, automatic approval | [Windows and macOS each hosted successfully](evidence/sessionctl-net-2026-12-12.md), including update, removal and subsequent rejection. |
 
+The [GitHub preview](IDENTITY_AND_ADMISSION.md#try-the-offline-preview) uses
+synthetic accounts and runs offline from source. Chat uses no GitHub login.
 Online runs use public Iroh N0 services and can expose addresses and timing.
 None establishes offline delivery, anonymity, durable client storage or
 production readiness. See the [audit brief](INDEPENDENT_AUDIT_BRIEF.md)
