@@ -1,0 +1,5 @@
+# Local test tooling only. The pinned package declares (MIT OR Apache-2.0)
+# AND NCSA. Review the license and bundled LLVM notices again on upgrades.
+exceptions = [
+  { crate = "libfuzzer-sys@0.4.13", allow = ["NCSA"] },
+]

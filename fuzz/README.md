@@ -76,6 +76,10 @@ isolated graph against the repository policy with a cached advisory database.
 cargo deny --manifest-path fuzz/Cargo.toml --config deny.toml --all-features --frozen check
 ```
 
-The policy currently rejects the NCSA term in the declared license of
-`libfuzzer-sys 0.4.13`. Resolve that review before CI adoption. The main
-workspace does not depend on this package.
+The [fuzz-only exception](deny.exceptions.toml) allows the NCSA term in
+`(MIT OR Apache-2.0) AND NCSA` for `libfuzzer-sys 0.4.13` only. Review
+upgrades separately. If redistributing the tool or its source, preserve
+the [NCSA notices, conditions and disclaimers](https://opensource.org/license/ncsa),
+including in materials accompanying binaries. Respect the non-endorsement
+clause and the [bundled LLVM notices](https://github.com/llvm/llvm-project/blob/main/compiler-rt/LICENSE.TXT).
+The application workspace does not depend on this package.

@@ -3,7 +3,7 @@
 **Keep the six portable checks. Use seeded discovery locally when changing
 the decoder.** A 30-second trial found two gaps in the existing assertions
 and no production defect. The portable tests now cover both gaps. A hosted
-job would need separate dependency review and measurements.
+job would need separate measurements.
 
 ## What the experiment added
 
@@ -74,9 +74,11 @@ neither the C++ build nor nightly. No workflow changed or ran for this pilot.
 
 The isolated lockfile shares the main graph's versions and checksums and
 adds only `arbitrary 1.5.0` and `libfuzzer-sys 0.4.13` from the registry.
-The offline audit passed advisories, bans and sources. **License review
-remains open** for the NCSA term in libfuzzer-sys. The root lockfile and
-policy are unchanged. See the [local runner](../../fuzz/README.md) for
+The initial offline audit flagged the NCSA term in libfuzzer-sys. After
+review, a [fuzz-only exception](../../fuzz/deny.exceptions.toml) covered
+that exact release. Both workspaces passed the frozen advisory, ban,
+license and source checks. The root lockfile and policy are unchanged.
+See the [local runner](../../fuzz/README.md) for
 setup, limits, private artifact handling and the exact audit command.
 
 ## Reproduce
