@@ -438,6 +438,53 @@ fn concurrent_quit_and_eof_drain_in_flight_text_in_order() {
 }
 
 #[test]
+fn menu_and_open_review_a_download_without_connecting_on_cancellation() {
+    let dir = test_private_dir::PrivateDir::new().unwrap();
+    let download = dir.path().join("private download.v2");
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    std::thread::scope(|scope| {
+        let mut host = Driver::start(scope, ChatRole::LoopbackHost(tx));
+        std::fs::copy(host.invitation(), &download).unwrap();
+        host.type_line("/quit");
+        assert_eq!(
+            host.task.join().unwrap(),
+            Err(SessionCtlError::Stage("hosting cancelled"))
+        );
+    });
+
+    let mut original = std::fs::read(&download).unwrap();
+    let never = |_: ChatRole<'_>| panic!("cancelled review started a session");
+    for answer in ["\n", "/quit\n", "/join extra\n", "no\n/join\n", "", "/join"] {
+        let input = format!("J\n\"{}\"\n{answer}", download.display());
+        let mut menu = Vec::new();
+        let result = sessionctl::run_terminal_menu(input.as_bytes(), &mut menu, never);
+        assert_eq!(result.is_ok(), answer.ends_with('\n'));
+        let mut open = Vec::new();
+        sessionctl::run_terminal_open(&download, answer.as_bytes(), &mut open, never).unwrap();
+        for output in [menu, open] {
+            let review = String::from_utf8(output).unwrap();
+            assert!(review.contains("Invitation checked offline"));
+            assert!(review.contains("sender is unverified"));
+            assert!(review.contains("Fast can expose addresses and timing"));
+            assert!(review.contains("type /join") && review.contains("Enter to cancel"));
+            assert!(!review.contains("private download"));
+        }
+        assert!(std::fs::read(&download).unwrap() == original);
+    }
+
+    // A broken host binding cannot reach review, even with a queued confirmation.
+    original[40] ^= 1;
+    std::fs::write(&download, original).unwrap();
+    let input = format!("J\n{}\n/quit\n", download.display());
+    let mut output = Vec::new();
+    sessionctl::run_terminal_menu(input.as_bytes(), &mut output, never).unwrap();
+    assert!(!String::from_utf8(output).unwrap().contains("/join"));
+    let mut output = Vec::new();
+    assert!(sessionctl::run_terminal_open(&download, &b"/join\n"[..], &mut output, never).is_err());
+    assert!(output.is_empty());
+}
+
+#[test]
 fn menu_import_can_join_and_close_over_loopback() {
     join_and_close_over_loopback(false);
 }
