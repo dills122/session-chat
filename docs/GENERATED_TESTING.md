@@ -18,7 +18,10 @@ For a single straightforward outcome, a focused example can be sufficient.
 These offline checks complement the [integration and recovery gates](plans/REAL_WORLD_E2E_TESTING.md#ci-and-execution-policy).
 They cannot establish concurrency safety, durable recovery, human intent or
 live provider behavior. The [decoder measurements](evidence/invitation-fuzz-pilot.md)
-cover local discovery. The envelope matrix is deterministic corpus testing.
+cover local discovery. The envelope matrix checks fixed wire examples.
+The [generated scenarios](../fuzz/README.md#generated-scenarios) vary typed
+envelope fields and sealed inbox histories. Track domain outcomes alongside
+coverage points. Equal counter sets can hide different combinations of fields.
 
 ## When to run discovery
 
@@ -33,7 +36,9 @@ cover local discovery. The envelope matrix is deterministic corpus testing.
   repeatable control-only behavior and retain useful small synthetic examples.
 
 The [Linux workflow](../fuzz/README.md#hosted-comparison) implements this
-policy for signed v2 invitations. Other parsers still need their own harnesses.
+policy for signed v2 invitations, envelope encoding and sealed inbox histories.
+Register new targets in [the selector](../fuzz/targets.mjs) and workflow paths.
+The shared Linux job installs tooling once and runs selected targets in sequence.
 
 ## Build a check that can fail for the right reason
 

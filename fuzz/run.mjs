@@ -6,9 +6,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
+import { coversBaseline, targets } from './targets.mjs';
 import { compare, counters } from './coverage.mjs';
 
 const { values } = parseArgs({ options: {
+  target: { type: 'string', default: 'signed_invitation_v2' },
   empty: { type: 'boolean' },
   compare: { type: 'boolean' },
   replay: { type: 'boolean' },
@@ -22,14 +24,27 @@ function bounded(value, maximum) {
   }
   return Number(value);
 }
+const name = values.target;
+if (!Object.hasOwn(targets, name)) throw new Error('unknown fuzz target');
+const { crate, test, limit } = targets[name];
+const invitation = name === 'signed_invitation_v2';
 const seconds = bounded(values.seconds, 300);
 const seed = bounded(values.seed, 0xffffffff);
 const root = new URL('../', import.meta.url);
 const nightly = process.env.FUZZ_TOOLCHAIN ?? 'nightly-2026-08-11';
-const work = mkdtempSync(join(tmpdir(), 'session-invitation-'));
+const work = mkdtempSync(join(tmpdir(), `session-${name}-`));
 const artifacts = join(work, 'artifacts');
 mkdirSync(artifacts);
 function seedCorpus(corpus) {
+  if (!invitation) {
+    const fixture = new URL(`fuzz/seeds/${name}.hex`, root);
+    const lines = readFileSync(fixture, 'utf8').trim().split(/\r?\n/);
+    for (const [index, line] of lines.entries()) {
+      if (!/^(?:[0-9a-f]{2})+$/.test(line) || line.length > 2 * limit) throw new Error('invalid scenario seed');
+      writeFileSync(join(corpus, String(index)), Buffer.from(line, 'hex'));
+    }
+    return;
+  }
   for (const version of [1, 2]) {
     const fixture = new URL(`crates/session-protocol/tests/fixtures/signed-invitation-v${version}.hex`, root);
     const hex = readFileSync(fixture, 'utf8').trim();
@@ -62,29 +77,40 @@ function cargo(args, timeout, log = join(work, 'run.log')) {
 }
 
 cargo(['metadata', '--format-version', '1', '--locked', '--offline', '--manifest-path', 'fuzz/Cargo.toml'], 30000);
-const target = ['--no-cfg-fuzzing', 'signed_invitation_v2'];
-const limits = ['-max_len=513', '-timeout=2', '-rss_limit_mb=1024', `-artifact_prefix=${artifacts}${sep}`];
+const target = ['--no-cfg-fuzzing', name];
+const limits = [`-max_len=${limit}`, '-timeout=2', '-rss_limit_mb=1024', `-artifact_prefix=${artifacts}${sep}`];
 
 function replay(corpus, empty, reference) {
-  const env = { ...offline, INVITATION_CORPUS: corpus };
-  if (reference) env.INVITATION_SEEDED_CORPUS = reference;
-  else delete env.INVITATION_SEEDED_CORPUS;
+  const prefix = invitation ? 'INVITATION' : 'SCENARIO';
+  const env = { ...offline, [prefix + '_CORPUS']: corpus };
+  if (reference) env[prefix + '_SEEDED_CORPUS'] = reference;
+  else delete env[prefix + '_SEEDED_CORPUS'];
   const started = performance.now();
-  const result = spawnSync('cargo', ['test', '--locked', '--offline', '-p', 'session-protocol',
-    '--test', 'invitation_decoder', '--', '--ignored', '--exact', 'replay_local_fuzz_corpus',
+  const result = spawnSync('cargo', ['test', '--locked', '--offline', '-p', crate,
+    '--test', test, '--', '--ignored', '--exact', 'replay_local_fuzz_corpus',
     '--nocapture'], { cwd: root, timeout: 120000, encoding: 'utf8', env });
-  const counts = result.stdout?.match(/^units=(\d+) accepted=(\d+) distinct_refusals=(\d+)$/m);
-  if (result.status !== 0 || !counts || (!empty && Number(counts[2]) === 0)) {
-    throw new Error('stable replay failed or missing expected vector, reproduce locally');
+  const metrics = { replayMs: Math.round(performance.now() - started) };
+  const counts = result.stdout?.match(invitation
+    ? /^units=(\d+) accepted=(\d+) distinct_refusals=(\d+)$/m
+    : /^units=(\d+) outcomes=(\d+)$/m);
+  if (result.status !== 0 || !counts || (!empty && !coversBaseline(name, Number(counts[2])))) {
+    throw new Error('stable replay failed or missing seeded outcomes, reproduce locally');
   }
-  const metrics = {
-    replayMs: Math.round(performance.now() - started), units: Number(counts[1]),
-    accepted: Number(counts[2]), distinctRefusals: Number(counts[3]),
-  };
+  metrics.units = Number(counts[1]);
+  if (invitation) {
+    metrics.accepted = Number(counts[2]);
+    metrics.distinctRefusals = Number(counts[3]);
+  } else {
+    metrics.distinctOutcomes = Number(counts[2]);
+  }
   if (reference) {
-    const delta = result.stdout.match(/^shared_refusals=(\d+) seeded_only=(\d+) empty_only=(\d+)$/m);
-    if (!delta) throw new Error('missing refusal comparison');
-    metrics.refusals = { shared: Number(delta[1]), seededOnly: Number(delta[2]), emptyOnly: Number(delta[3]) };
+    const delta = result.stdout.match(invitation
+      ? /^shared_refusals=(\d+) seeded_only=(\d+) empty_only=(\d+)$/m
+      : /^shared_outcomes=(\d+) seeded_only=(\d+) empty_only=(\d+)$/m);
+    if (!delta) throw new Error('missing replay comparison');
+    metrics[invitation ? 'refusals' : 'outcomes'] = {
+      shared: Number(delta[1]), seededOnly: Number(delta[2]), emptyOnly: Number(delta[3]),
+    };
   }
   return metrics;
 }
@@ -105,7 +131,7 @@ function trial(empty, reference) {
     return Number(match[1]);
   }
   const metrics = {
-    seed, seconds, seeded: !empty, runMs, executions: metric(/stat::number_of_executed_units:\s+(\d+)/),
+    target: name, seed, seconds, seeded: !empty, runMs, executions: metric(/stat::number_of_executed_units:\s+(\d+)/),
     initialCoverage: metric(/INITED\s+cov: (\d+)/), finalCoverage: metric(/DONE\s+cov: (\d+)/),
     peakMiB: metric(/stat::peak_rss_mb:\s+(\d+)/),
   };
