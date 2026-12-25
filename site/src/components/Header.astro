@@ -7,70 +7,178 @@ interface Props {
 
 const { currentPath } = Astro.props;
 const items = [
-  { href: '/', label: 'Overview', description: 'What Session Chat is meant to do.' },
-  { href: '/architecture/', label: 'Architecture', description: 'Who owns keys, decisions, storage, and delivery.' },
-  { href: '/security/', label: 'Security', description: 'What is proven, missing, and impossible to promise.' },
-  { href: '/project/', label: 'Project', description: 'What runs today and what comes next.' },
+  { href: '/', label: 'Overview' },
+  { href: '/architecture/', label: 'Architecture' },
+  { href: '/security/', label: 'Security' },
+  { href: '/project/', label: 'Project' },
 ];
 ---
 
 <header class="site-header" data-site-header>
-  <div class="nav-shell">
+  <div class="container nav-shell">
     <a class="brand" href={sitePath('/')} aria-label="Session Chat home">
-      <span class="brand-mark" aria-hidden="true">SC</span>
-      <span class="brand-copy">
-        <strong>Session Chat</strong>
-        <span>Private chat research</span>
-      </span>
+      <img src={sitePath('/mark.svg')} alt="" width="36" height="36" />
+      Session Chat
     </a>
-
-    <nav class="primary-nav" aria-label="Primary navigation">
-      <a class:list={["nav-link", { active: currentPath === sitePath('/') }]} href={sitePath('/')}>Overview</a>
-      <details class="nav-menu">
-        <summary class="nav-link">Explore <span aria-hidden="true">↓</span></summary>
-        <div class="mega-panel">
-          <div class="mega-panel-inner">
-            <div class="mega-intro">
-              <p>Choose the level of detail.</p>
-              <strong>Start with the product overview, then inspect the architecture, security evidence, or current status.</strong>
-            </div>
-            <div class="mega-links">
-              {items.slice(1).map((item) => (
-                <a class:list={["mega-link", { active: currentPath === sitePath(item.href) }]} href={sitePath(item.href)}>
-                  <span>{item.label}</span>
-                  <small>{item.description}</small>
-                </a>
-              ))}
-            </div>
-          </div>
-        </div>
-      </details>
-      <a class:list={["nav-link", { active: currentPath === sitePath('/project/') }]} href={sitePath('/project/')}>Status</a>
+    <nav aria-label="Primary" id="primary-nav">
+      {items.map(({ href, label }) => (
+        <a href={sitePath(href)} aria-current={currentPath === sitePath(href) ? 'page' : undefined}>{label}</a>
+      ))}
     </nav>
-
     <div class="nav-actions">
-      <button class="command-trigger" type="button" data-command-open aria-label="Search this site">
+      <button class="command-trigger" type="button" data-command-open aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="10.5" cy="10.5" r="7.5" /><path d="m16 16 5 5" />
+        </svg>
         <span>Search</span><kbd data-command-shortcut>Ctrl K</kbd>
       </button>
-      <a class="nav-github" href="https://github.com/dills122/session-chat">GitHub ↗</a>
+      <a class="nav-github" href="https://github.com/dills122/session-chat" aria-label="GitHub repository">
+        <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" fill="currentColor">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38l-.01-1.49c-2.23.49-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.22.83 1.22.83.72 1.23 1.88.88 2.34.67.07-.52.28-.88.51-1.08-1.78-.2-3.64-.89-3.64-3.95 0-.88.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.74-3.65 3.94.29.25.54.74.54 1.5l-.01 2.31c0 .21.15.46.55.38A8.001 8.001 0 0 0 8 0Z" />
+        </svg>
+        <span>GitHub</span>
+      </a>
+      <button type="button" class="nav-toggle" aria-label="Navigation menu" aria-expanded="false" aria-controls="primary-nav">
+        <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path class="menu" d="M2 5h20M2 12h20M2 19h20" />
+          <path class="close" d="m4 4 16 16M20 4 4 20" />
+        </svg>
+      </button>
     </div>
   </div>
 </header>
 
 <script>
-  const header = document.querySelector('[data-site-header]');
-  const menu = header?.querySelector('.nav-menu');
-  const shortcut = header?.querySelector('[data-command-shortcut]');
+  const header = document.querySelector<HTMLElement>('[data-site-header]')!;
+  const toggle = header.querySelector<HTMLButtonElement>('.nav-toggle')!;
+  const shortcut = header.querySelector('[data-command-shortcut]')!;
+  if (/Mac|iPhone|iPad/.test(navigator.userAgent)) shortcut.textContent = '⌘ K';
 
-  if (shortcut) shortcut.textContent = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘ K' : 'Ctrl K';
+  const setMenu = (open: boolean) => {
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) header.querySelector<HTMLAnchorElement>('nav a')?.focus();
+  };
 
-  document.addEventListener('click', (event) => {
-    if (menu instanceof HTMLDetailsElement && event.target instanceof Node && !menu.contains(event.target)) {
-      menu.open = false;
+  toggle.addEventListener('click', () => setMenu(toggle.getAttribute('aria-expanded') !== 'true'));
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+      setMenu(false);
+      toggle.focus();
     }
   });
 
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && menu instanceof HTMLDetailsElement) menu.open = false;
+  document.addEventListener('click', (event) => {
+    if (event.target instanceof Node && !toggle.contains(event.target)) setMenu(false);
+  });
+  header.addEventListener('focusout', (event) => {
+    if (event.relatedTarget instanceof Node && !header.contains(event.relatedTarget)) setMenu(false);
   });
 </script>
+
+<style>
+  .site-header {
+    position: relative;
+    z-index: 2;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+  }
+
+  .nav-shell, nav, .nav-actions, button, .nav-github {
+    display: flex;
+    align-items: center;
+  }
+
+  .nav-shell {
+    min-height: 4.75rem;
+    justify-content: space-between;
+    gap: 1rem;
+    font-size: .9rem;
+    font-weight: 600;
+  }
+
+  nav { gap: clamp(1.4rem, 2.6vw, 2.5rem); }
+  nav a { position: relative; padding-block: .675rem; }
+  nav a:hover { color: var(--accent-ink); }
+  nav a[aria-current]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 .15rem;
+    height: 3px;
+    background: var(--accent);
+  }
+
+  .nav-actions { gap: .875rem; }
+
+  button, .nav-github {
+    justify-content: center;
+    gap: .55rem;
+    padding: 0 1rem;
+    min-height: 2.5rem;
+    border-radius: var(--radius);
+  }
+
+  .nav-github { background: var(--ink); color: var(--paper); }
+  .nav-github:hover { background: #393b36; }
+  .command-trigger {
+    border: 1px solid var(--line);
+    padding: 0 .6rem 0 .8rem;
+    color: var(--muted);
+    font-size: .85rem;
+    font-weight: 500;
+  }
+  button:hover { background: var(--paper-alt); color: var(--ink); }
+
+  kbd {
+    font: .75rem/1.2 var(--mono);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: .15rem .3rem;
+    margin-left: .75rem;
+    background: var(--paper-alt);
+  }
+
+  .nav-toggle, .nav-toggle[aria-expanded="true"] .menu,
+  .nav-toggle[aria-expanded="false"] .close { display: none; }
+
+  @media (max-width: 67rem) {
+    .nav-actions { gap: .375rem; }
+    kbd { display: none; }
+    .command-trigger span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+    .command-trigger { border: 0; padding: 0; width: 2.75rem; }
+    .command-trigger svg { width: 21px; height: 21px; }
+  }
+
+  @media (max-width: 55rem) {
+    .nav-shell { min-height: 4.25rem; flex-wrap: wrap; gap: .25rem; }
+    .nav-toggle { display: flex; padding: 0; width: 2.75rem; }
+    nav {
+      display: none;
+      position: absolute;
+      inset: 100% 0 auto;
+      padding: .75rem 5vw 1.25rem;
+      background: var(--paper);
+      border-block: 1px solid var(--line);
+      box-shadow: 0 16px 20px #191b1910;
+      font-size: 1rem;
+      gap: 0;
+    }
+    nav a[aria-current] { color: var(--accent-ink); }
+    nav a[aria-current]::after { display: none; }
+    .nav-shell:has(.nav-toggle[aria-expanded="true"]) nav { display: grid; }
+    .nav-github { order: -1; }
+  }
+
+  @media (max-width: 34rem) {
+    .nav-actions { gap: 0; margin-right: -.5rem; }
+    .nav-github { background: none; color: var(--ink); width: 2.75rem; padding: 0; }
+    .nav-github:hover { background: var(--paper-alt); }
+    .nav-github svg { width: 21px; height: 21px; }
+    .nav-github span { display: none; }
+  }
+
+  @media (scripting: none) {
+    .nav-toggle, .command-trigger { display: none; }
+    nav { display: flex; flex-wrap: wrap; gap: .8rem; position: static; order: 1; border: 0; box-shadow: none; padding: 0; }
+  }
+</style>

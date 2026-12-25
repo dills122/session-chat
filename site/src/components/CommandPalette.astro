@@ -2,14 +2,20 @@
 import { sitePath } from '../lib/paths';
 
 const commands = [
-  { href: '/', group: 'Start', title: 'Overview', detail: 'What Session Chat is meant to do' },
-  { href: '/#session-flow', group: 'Start', title: 'Session flow', detail: 'How a device joins, talks, and leaves' },
-  { href: '/architecture/', group: 'Technical', title: 'Architecture', detail: 'Who owns keys, decisions, storage, and delivery' },
-  { href: '/architecture/#crate-map', group: 'Technical', title: 'Crate map', detail: 'How the Rust workspace implements those jobs' },
-  { href: '/security/', group: 'Evidence', title: 'Security model', detail: 'What is proven, missing, and impossible to promise' },
-  { href: '/security/#claim-ledger', group: 'Evidence', title: 'Claim ledger', detail: 'Evidence status for each security property' },
-  { href: '/project/', group: 'Project', title: 'Current status', detail: 'What can be run today' },
-  { href: '/project/#roadmap', group: 'Project', title: 'Roadmap', detail: 'What must happen before people can use it' },
+  { href: '/', group: 'Overview', title: 'Session Chat', detail: 'Temporary conversations for two people' },
+  { href: '/#session-flow', group: 'Overview', title: 'How it works', detail: 'Session flow, invitations and approval' },
+  { href: '/#protections', group: 'Overview', title: 'Before you try it', detail: 'Test messages, IP addresses and timing' },
+  { href: '/architecture/', group: 'Architecture', title: 'Who holds the keys?', detail: 'Devices, invitations and message delivery' },
+  { href: '/architecture/#join', group: 'Architecture', title: 'Joining a session', detail: 'Device checks, HPKE and MLS keys' },
+  { href: '/architecture/#mailbox', group: 'Architecture', title: 'Mailbox permissions', detail: 'Who can send, receive and delete messages' },
+  { href: '/architecture/#crate-map', group: 'Architecture', title: 'Crate map', detail: 'Rust workspace and protocol components' },
+  { href: '/security/', group: 'Security', title: 'What’s protected?', detail: 'Encryption and its limits' },
+  { href: '/security/#claim-ledger', group: 'Security', title: 'Test results', detail: 'Device approval, SQLCipher and FastV1' },
+  { href: '/security/#threats', group: 'Security', title: 'What could go wrong?', detail: 'Threats and design requirements' },
+  { href: '/security/#limits', group: 'Security', title: 'Privacy limits', detail: 'What people and network services can see' },
+  { href: '/project/', group: 'Project', title: 'Try terminal chat', detail: 'Download RC8 test builds and read the guide' },
+  { href: '/project/#roadmap', group: 'Project', title: 'Roadmap', detail: 'Desktop client and release plans' },
+  { href: '/project/#contribute', group: 'Project', title: 'Contribute', detail: 'Review the source on GitHub' },
 ];
 ---
 
@@ -17,103 +23,138 @@ const commands = [
   <div class="command-surface">
     <div class="command-head">
       <label id="command-title" for="command-search">Search Session Chat</label>
-      <button class="command-close" type="button" data-command-close aria-label="Close search">Esc</button>
+      <button type="button" data-command-close>Close</button>
     </div>
-    <input id="command-search" class="command-input" type="search" placeholder="Try “security” or “flow”" autocomplete="off" />
-    <p class="sr-only" data-command-status aria-live="polite"></p>
-    <div class="command-results" role="listbox" aria-label="Site destinations">
+    <input id="command-search" type="search" placeholder="Search pages and topics" autocomplete="off"
+      role="combobox" aria-controls="destinations" aria-expanded="true" aria-autocomplete="list" autofocus />
+    <p class="sr-only" data-command-status role="status"></p>
+    <div id="destinations" role="listbox" aria-label="Site destinations">
       {commands.map((command, index) => (
         <a
-          class="command-item"
+          id={`result-${index}`}
           href={sitePath(command.href)}
           data-command-item
-          data-search={`${command.group} ${command.title} ${command.detail}`.toLowerCase()}
           role="option"
+          tabindex="-1"
           aria-selected={index === 0 ? 'true' : 'false'}
         >
-          <span class="command-group">{command.group}</span>
           <strong>{command.title}</strong>
           <small>{command.detail}</small>
+          <span>{command.group}</span>
         </a>
       ))}
     </div>
+    <p data-empty hidden>No results. Try “security” or “flow”.</p>
     <div class="command-hints" aria-hidden="true">
-      <span>↑↓ move</span><span>↵ open</span><span>esc close</span>
+      <span>↑↓ Move</span><span>↵ Open</span><span>Esc Close</span>
     </div>
   </div>
 </dialog>
 
 <script>
-  const dialog = document.querySelector('[data-command-dialog]');
-  const input = dialog?.querySelector('#command-search');
-  const items = Array.from(dialog?.querySelectorAll('[data-command-item]') ?? []);
-  const status = dialog?.querySelector('[data-command-status]');
-  let activeIndex = 0;
+  const dialog = document.querySelector<HTMLDialogElement>('[data-command-dialog]')!;
+  const input = dialog.querySelector<HTMLInputElement>('#command-search')!;
+  const items = Array.from(dialog.querySelectorAll<HTMLAnchorElement>('[data-command-item]'));
+  const status = dialog.querySelector('[data-command-status]')!;
+  const empty = dialog.querySelector<HTMLElement>('[data-empty]')!;
+  let visible = items;
+  let active = 0;
 
-  const visibleItems = () => items.filter((item) => !item.hasAttribute('hidden'));
+  function select(index: number) {
+    if (!visible.length) return;
+    active = (index + visible.length) % visible.length;
+    const target = visible[active];
+    input.setAttribute('aria-activedescendant', target.id);
+    visible.forEach(item => item.setAttribute('aria-selected', String(item === target)));
+    target.scrollIntoView({ block: 'nearest' });
+  }
 
-  const selectItem = (index: number) => {
-    const visible = visibleItems();
-    if (visible.length === 0) return;
-    activeIndex = (index + visible.length) % visible.length;
-    visible.forEach((item, itemIndex) => item.setAttribute('aria-selected', String(itemIndex === activeIndex)));
-    visible[activeIndex]?.scrollIntoView({ block: 'nearest' });
-  };
+  function filter() {
+    const terms = input.value.toLowerCase().trim().split(/\s+/);
+    visible = items.filter(item => {
+      const text = item.textContent.toLowerCase();
+      item.hidden = !terms.every(term => text.includes(term));
+      return !item.hidden;
+    });
+    status.textContent = `${visible.length} destination${visible.length === 1 ? '' : 's'} found`;
+    empty.hidden = visible.length > 0;
+    input.removeAttribute('aria-activedescendant');
+    select(0);
+  }
 
-  const openDialog = () => {
-    if (!(dialog instanceof HTMLDialogElement) || !(input instanceof HTMLInputElement)) return;
+  function openDialog() {
     dialog.showModal();
     input.value = '';
-    items.forEach((item) => item.removeAttribute('hidden'));
-    selectItem(0);
-    input.focus({ preventScroll: true });
-  };
+    input.focus();
+    filter();
+  }
 
-  document.querySelectorAll('[data-command-open]').forEach((trigger) => {
-    trigger.addEventListener('click', openDialog);
+  document.querySelector('[data-command-open]')?.addEventListener('click', openDialog);
+  dialog.querySelector('[data-command-close]')?.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog || (event.target instanceof Element && event.target.closest('a'))) dialog.close();
   });
-
-  document.querySelector('[data-command-close]')?.addEventListener('click', () => {
-    if (dialog instanceof HTMLDialogElement) dialog.close();
-  });
-
-  document.addEventListener('keydown', (event) => {
+  document.addEventListener('keydown', event => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       openDialog();
     }
   });
-
-  dialog?.addEventListener('click', (event) => {
-    if (event.target === dialog && dialog instanceof HTMLDialogElement) dialog.close();
-  });
-
-  input?.addEventListener('input', () => {
-    if (!(input instanceof HTMLInputElement)) return;
-    const query = input.value.trim().toLowerCase();
-    items.forEach((item) => {
-      const haystack = item.getAttribute('data-search') ?? '';
-      item.toggleAttribute('hidden', query.length > 0 && !haystack.includes(query));
-    });
-    const count = visibleItems().length;
-    if (status) status.textContent = `${count} destination${count === 1 ? '' : 's'} found`;
-    selectItem(0);
-  });
-
-  input?.addEventListener('keydown', (event) => {
-    if (!(event instanceof KeyboardEvent)) return;
-    if (event.key === 'ArrowDown') {
+  input.addEventListener('input', filter);
+  input.addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      selectItem(activeIndex + 1);
-    }
-    if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      selectItem(activeIndex - 1);
+      select(active + (event.key === 'ArrowDown' ? 1 : -1));
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      const target = visibleItems()[activeIndex];
-      if (target instanceof HTMLAnchorElement) target.click();
+      visible[active]?.click();
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      dialog.close();
     }
   });
 </script>
+
+<style>
+  .command-dialog {
+    width: min(92vw, 36rem);
+    max-width: none;
+    max-height: 90dvh;
+    padding: 0;
+    border: 1px solid var(--ink);
+    border-radius: .875rem;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  .command-dialog::backdrop { background: #191b1999; }
+  .command-surface { padding: 1.25rem; }
+  .command-head, .command-hints { display: flex; gap: 1rem; align-items: center; }
+  .command-head { justify-content: space-between; margin-bottom: .85rem; }
+  label { font-weight: 800; font-size: 1.2rem; letter-spacing: -.04em; }
+  button, .command-hints, a span { font: .75rem var(--mono); color: var(--muted); }
+  button { padding: .5rem .75rem; border: 1px solid var(--line); border-radius: var(--radius); }
+  input {
+    width: 100%;
+    padding: .7rem;
+    background: white;
+    border: 1px solid var(--muted);
+    border-radius: var(--radius);
+  }
+  input:focus { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+  #destinations { max-height: 47dvh; margin-top: 1rem; overflow-y: auto; overscroll-behavior: contain; }
+  a {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    padding: .75rem;
+    gap: 0 .5rem;
+    border-left: 3px solid transparent;
+  }
+  a[aria-selected="true"] { background: #ffe5ce; border-color: var(--accent); }
+  a:hover, button:hover { background: var(--paper-alt); }
+  a span { grid-column: 2; grid-row: 1; align-self: center; }
+  small { grid-column: 1/-1; color: var(--muted); }
+  .command-hints { border-top: 1px solid var(--line); margin-top: .75rem; padding-top: .875rem; }
+  @media (max-width: 36rem) { .command-hints { display: none; } }
+</style>

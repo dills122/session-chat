@@ -10,105 +10,84 @@ Generated from the production Astro build by `npm run dump:copy`. Edit the Astro
 
 ## Global navigation
 
-SC Session Chat Private chat research
+Session Chat
 Overview
-Explore ↓
-Choose the level of detail.
-Start with the product overview, then inspect the architecture, security evidence, or current status.
-Architecture Who owns keys, decisions, storage, and delivery.
-Security What is proven, missing, and impossible to promise.
-Project What runs today and what comes next.
-Status
+Architecture
+Security
+Project
 Search Ctrl K
-GitHub ↗
+GitHub
 
 ## Command palette
 
-Search Session Chat Esc
-Start Overview What Session Chat is meant to do
-Start Session flow How a device joins, talks, and leaves
-Technical Architecture Who owns keys, decisions, storage, and delivery
-Technical Crate map How the Rust workspace implements those jobs
-Evidence Security model What is proven, missing, and impossible to promise
-Evidence Claim ledger Evidence status for each security property
-Project Current status What can be run today
-Project Roadmap What must happen before people can use it
-↑↓ move ↵ open esc close
+Search Session Chat Close
+Session Chat Temporary conversations for two people Overview
+How it works Session flow, invitations and approval Overview
+Before you try it Test messages, IP addresses and timing Overview
+Who holds the keys? Devices, invitations and message delivery Architecture
+Joining a session Device checks, HPKE and MLS keys Architecture
+Mailbox permissions Who can send, receive and delete messages Architecture
+Crate map Rust workspace and protocol components Architecture
+What’s protected? Encryption and its limits Security
+Test results Device approval, SQLCipher and FastV1 Security
+What could go wrong? Threats and design requirements Security
+Privacy limits What people and network services can see Security
+Try terminal chat Download RC8 test builds and read the guide Project
+Roadmap Desktop client and release plans Project
+Contribute Review the source on GitHub Project
+No results. Try “security” or “flow”.
+↑↓ Move ↵ Open Esc Close
 
 ## Global footer
 
-Temporary conversations should not require permanent accounts.
 Session Chat
 Architecture
 Security
 Project
-Source ↗
-MIT · Phase 1 prototype
+GitHub ↗
+MIT · Experimental
 
 ## Page: Overview
 
 Route: `/session-chat/`
 
-Page title: Session Chat · Private conversations without permanent accounts
+Page title: Session Chat · Encrypted terminal chat for two
 
-Meta description: Session Chat is an experimental system for temporary, end-to-end encrypted conversations between two people without permanent chat accounts.
+Meta description: Try an experimental, end-to-end encrypted chat for two in your terminal. No account required.
 
-Phase 1 laboratory complete
-Two people can try live terminal chat. Online tests use public Iroh services that may observe addresses and timing. Use test messages only.
-# Private conversations without permanent accounts.
-Session Chat is being built as a temporary, encrypted room for two people. One person creates the room, shares a private invitation, approves the other device, and ends the session when the conversation is over.
-See the session flow
-Inspect current evidence
-Current profile Prototype
-Participants — 2 devices
-Access — private invitation + approval
-Encryption — MLS 1.0
-Join proof — one-shot HPKE
-Delivery — local test + experimental Iroh
-Interface — interactive terminal
-## How one conversation moves through the system.
-Creating an invitation, approving a device, adding it to the encrypted group, delivering messages, and ending the session are separate actions. A copied link or compromised service should not gain all of those powers at once.
-- 1.0 · invite
-### Alice creates a short-lived invitation.
-The signed invitation tells Bob how to ask for access, but it does not contain the conversation keys. Its capability is the secret value that grants the right to make that request, so Alice must share it privately.
-Boundary `InvitationDescriptor`
-- 2.0 · request
-### Bob asks to join with one exact device key.
-His request is tied to the invitation and to one exact MLS KeyPackage: the public cryptographic material for that device. Replaying the request or substituting another key must fail.
-Current evidence `RFC 9180 PSK open`
-- 3.0 · approve
-### Alice reviews the request and chooses.
-A valid proof shows that the request matches the invitation and device key. It does not prove Bob is trustworthy or add him to the group. In terminal chat, Alice compares codes with Bob over a trusted channel, then approves or rejects the request. The headless demo simulates this step.
-Authority `ApprovalContext ≠ membership`
-- 4.0 · join
-### The encrypted group adds only the approved device.
-Messaging Layer Security (MLS) consumes the approved KeyPackage once, adds that device, and creates its encrypted Welcome message. The invitation protects first contact; MLS protects group membership and later messages.
-Current evidence `Add → Commit → Welcome`
-- 5.0 · talk
-### Transport carries opaque envelopes, not chat text.
-A transport can move data but cannot approve a person or add a device. The memory adapter tests loss, duplication, delay, reordering, retry, expiry, and separate mailbox rights; the authenticated Iroh adapter adds experimental connected FastV1 delivery.
-Current limit `no offline or durable network profile`
-- 6.0 · end
-### Removing a device blocks it from future messages.
-The in-memory MLS test proves that a removed device cannot derive later message keys. A future app may delete its own keys and stored copies, but it cannot erase plaintext that another participant saved.
-Current evidence `remove → update → reject`
-## What the design protects—and what it cannot.
-Message encryption, identity evidence, network privacy, and local deletion solve different problems. The product must explain each guarantee on its own.
-### Target protections for the finished product
-- Keep message content hidden from mailbox, relay, and realm services.
-- Stop copied invitations or substituted device keys from silently changing membership.
-- Never let Private mode silently fall back to a more revealing transport.
-- Use a new cryptographic identity for each session instead of a permanent chat identity.
-- Limit how much parsing, storage, retry, and unauthenticated work hostile input can trigger.
-### Limits that remain
-- A participant can copy, export, photograph, or screenshot plaintext.
-- Malware controlling an unlocked device can read what the user can read.
-- Proof that someone controls an account does not prove they are trustworthy.
-- Different transport modes expose different amounts of IP, timing, and volume metadata.
-- A network or service operator can still refuse or disrupt service.
-Check the evidence behind each claim.
-The repository marks each property as implemented and tested, required but unimplemented, proposed, deferred, or out of scope. This site uses the same evidence states.
-Read the security model →
+RC8 Experimental build
+# Two people. One session.
+Invite one person to an encrypted chat in your terminal. Talk for up to 30 minutes without creating an account.
+Try terminal chat
+How it works
+Use test messages only.
+See privacy limits
+## No accounts
+No phone number, email address or profile required.
+## Invite only
+The invitation lets someone ask to join. You decide whether to let them in.
+## End-to-end encrypted
+Your computer encrypts each message. Your guest’s computer decrypts it.
+Terminal chat
+## How it works
+Run the test build on two computers. One person hosts and the other joins.
+Explore the architecture →
+01 Send a private invitation
+Press H to host. Send your guest the invitation file privately. It expires in five minutes.
+02 Open the invitation
+Your guest presses J and enters the path to the invitation file to request access.
+03 Compare codes
+Compare the codes shown in your terminals using a separate channel you trust. Matching codes alone can’t tell you who’s on the other end.
+04 Approve or reject the request
+If the codes match and you trust your guest, type /approve within 60 seconds. Otherwise, type /reject.
+05 Start chatting
+Once you see “Connected”, type a message and press Enter. You both need to stay online.
+06 End the chat
+Type /quit to leave early. Closing the chat won’t erase saved messages.
+Privacy limits
+## Before you try it
+Keep sensitive information out of test chats. Public Iroh services may see your IP address and when you connect. Messages can remain visible in both terminals.
+See what encryption protects →
 
 ## Page: Architecture
 
@@ -116,77 +95,78 @@ Route: `/session-chat/architecture/`
 
 Page title: Architecture · Session Chat
 
-Meta description: How Session Chat keeps conversation keys, access decisions, mailboxes, and message delivery under separate authorities.
+Meta description: How devices handle invitations, manage encryption keys and exchange messages.
 
 Architecture
-# The clients keep the keys. Each support service gets one narrow job.
-Clients own the session keys and decide membership. Identity providers supply evidence, mailboxes hold bounded ciphertext, and transports carry opaque envelopes. Opaque framing is content-agnostic; it does not itself prove encryption. Replacing one service should not change the authority of another.
-## Three services support the conversation without owning it.
-Each boundary exposes only the authority needed for one job, even when a provider or transport changes.
-Client-owned authority
-### Session protocol core
-Creates and expires invitations, approves exact device keys, owns MLS group state, rejects replay, and manages local encrypted state.
-Evidence
+# Who holds the keys?
+The two computers keep the encryption keys. The host decides who joins. A service that delivers messages can’t add someone to the chat.
+Joining
+Mailbox permissions
+Rust crates
+## Inside a session
+The design separates three jobs so each service gets only the permissions it needs.
+On each computer
+### Session Chat
+Messaging Layer Security (MLS) manages group membership and encrypts messages.
+01 / Access
 ### Admission
-Checks whether one exact device key may be considered. The prototype supports private capability invitations; other evidence types come later.
-`may approve one KeyPackage`
-Storage edge
+The guest proves they have the invitation. The request identifies the device that wants to join.
+`Verify the request`
+02 / Storage
 ### Rendezvous mailbox
-Temporarily stores bounded ciphertext in mailboxes addressed by separate secret capabilities.
-`may retain ciphertext`
-Network edge
-### Envelope delivery
-Moves opaque envelopes. The memory adapter supports deterministic adverse tests, while the Iroh adapter provides experimental connected FastV1 delivery. Offline, durable, Private, and production profiles come later.
-`may move opaque bytes`
-## A join request passes through five guarded steps.
-Each step owns the exact value it checked. A later caller cannot swap the device key or treat successful delivery as proof of membership.
-- 1.0 · parse
-### Reject bad input before it reaches state.
-Oversized, malformed, non-canonical, unknown-version, expired, or context-mismatched objects stop here.
+The local test mailbox holds one encrypted Welcome message for the approved guest.
+`Store the Welcome`
+03 / Network
+### Message delivery
+Local tests simulate delivery failures. The experimental FastV1 mode uses Iroh while both devices are online.
+`Send encrypted data`
+## Joining a session
+The guest sends an MLS KeyPackage, a bundle of public keys and credentials. Every step must use that same bundle.
+- 01 / Parse
+### Check the request format
+Reject oversized, malformed or expired requests and those with the wrong version, encoding or context.
 Owner `session-protocol`
-- 2.0 · verify
-### Tie the proof to one invitation and one device.
-The verifier owns the exact parsed KeyPackage and checks its invitation, challenge, replay context, credential identity, leaf key, version, and ciphersuite.
+- 02 / Verify
+### Verify the invitation and device
+Hybrid Public Key Encryption (HPKE) protects the request. The host’s computer checks the invitation, challenge and KeyPackage and rejects reused proofs.
 Owner `admission-capability`
-- 3.0 · decide
-### Show Alice enough evidence to approve or reject.
-The approval view cannot add a member. The provider keeps the proof, replay reservation, and exact one-shot MLS input.
-Seam `session-admission`
-- 4.0 · commit
-### Add the approved device once.
-The MLS adapter consumes the approved value, creates Add and Welcome, advances the group, and later protects messages, updates, and removal.
+- 03 / Decide
+### Ask the host
+The host compares codes and accepts or rejects the request. Approval alone doesn’t add the guest.
+Interface `session-admission`
+- 04 / Commit
+### Add the approved device
+MLS uses the approved KeyPackage once and creates an encrypted Welcome message for that device.
 Owner `session-crypto-mls`
-- 5.0 · deliver
-### Retry delivery without adding the device twice.
-The SQLCipher laboratory commits the MLS snapshot, replay state, consumed invitation, decision, and encrypted Welcome outbox as one transaction, then reloads that authorization state after restart. Production key custody and stale-snapshot rollback resistance remain open.
-State `implemented laboratory`
-## Each mailbox key grants one action.
-Deposit, receive, acknowledge, and rotate use separate capabilities. Knowing a delivery identifier never grants permission to delete it.
-Deposit — Place one bounded opaque envelope into the addressed mailbox.
+- 05 / Deliver
+### Retry delivery after a restart
+In lab tests, SQLCipher saves the decision, used invitation, replay record, MLS state and outgoing Welcome together. After a restart, delivery can resume without adding the guest twice.
+Test environment `SQLCipher lab`
+## Mailbox permissions
+Each key has one job. Knowing a message ID doesn’t give anyone permission to delete it.
+Deposit — Send one encrypted envelope to the mailbox.
 Cannot read, acknowledge, or rotate.
-Receive — Read a bounded batch from one mailbox under the selected profile.
+Receive — Read a limited batch of envelopes from one mailbox.
 Cannot deposit, delete, or rotate.
-Acknowledge — Confirm or delete the relevant delivery scope.
+Acknowledge — Confirm receipt or delete the specified delivery.
 Cannot receive new objects or rotate.
-Rotate — Change continuity for a reusable network mailbox.
-Never supplied to normal delivery calls.
-## How the Rust code maps to those jobs.
-Each crate implements a narrow protocol or storage boundary. The names below describe tested laboratory components, not a finished security product.
-Wire + lifecycle — `session-protocol` · `session-core`
+Rotate — Change which keys can access a reusable mailbox.
+Kept separate from delivery.
+## Rust crate map
+Find the Rust packages behind each part of the prototype.
+Invitations and messages — `session-protocol` · `session-core`
 implemented in memory
 Admission — `session-admission` · `admission-capability` · `session-crypto-hpke`
-capability profile only
+invitation only
 Group security — `session-crypto` · `session-crypto-mls`
-two-party lifecycle
+two devices
 Delivery — `session-transport` · `transport-memory` · `transport-iroh`
 experimental connected FastV1
-Transactions + storage — `session-inviter-transaction` · `session-storage` · `storage-sqlcipher`
-durable authorization laboratory
-Headless composition — `sessionctl`
-retained integration evidence
-Use the architecture document for exact contracts.
-This page provides the mental model. The repository document defines the detailed invariants, object contracts, and current evidence boundary.
-Open architecture ↗
+Storage — `session-inviter-transaction` · `session-storage` · `storage-sqlcipher`
+lab tests only
+Command-line client — `sessionctl`
+integration tests
+Read the architecture guide ↗
 
 ## Page: Security
 
@@ -194,53 +174,56 @@ Route: `/session-chat/security/`
 
 Page title: Security model · Session Chat
 
-Meta description: A plain-language ledger of what Session Chat proves today, what remains unimplemented, and which risks encryption cannot remove.
+Meta description: What Session Chat tests cover and what other people or network services can still see.
 
-Security model
-# What is proven today—and what is still only a design.
-The repository is ready for architecture and protocol review. It is not ready to protect real conversations: durable authorization exists only in the SQLCipher laboratory, connected FastV1 delivery is experimental, and there is no production client, offline mailbox, or hosted realm.
-## Read every security claim with its evidence status.
-“Implemented and tested” describes a bounded laboratory result. It does not mean the complete product or deployment is secure.
-Invitation and join formats — Versioned, size-bounded formats reject malformed, expired, unknown, and context-mismatched input before state changes.
-Implemented + tested
-Private invitation proof bound to one device — HPKE protects the join request. The capability provider binds it to one signed invitation and MLS KeyPackage and reserves replay values. Terminal hosts decide after comparing codes. Headless tests simulate approval.
-Implemented + tested
-Two-device MLS lifecycle — The in-memory adapter adds a device, exchanges protected messages in both directions, updates the group, removes the device, and tests replay and reordering.
-Implemented + tested
-Local delivery under faults — Separate deposit, receive, and acknowledgement rights are tested under deterministic loss, duplication, delay, reordering, retry, expiry, and bounds.
-Implemented + tested
-Durable authorization transaction — The SQLCipher laboratory atomically commits and reloads approval, replay, invitation consumption, MLS state, and the Welcome outbox. Platform key custody, stale-snapshot resistance, secure deletion, and production integration remain open.
-Implemented laboratory
-Production vault and desktop client — The common macOS, Windows, and Linux baseline needs reviewed key protection, a selected shell, safe deep links, updates, and packaging.
-Required, unimplemented
-Connected FastV1 delivery — The authenticated Iroh adapter implements experimental connected delivery. Offline delivery, a durable mailbox, anonymity, egress isolation, and production operations remain open.
+Security
+# What’s protected?
+Use test messages only. Session Chat encrypts messages, but people can save copies and network services may see when you connect.
+Test results
+Threats
+Privacy limits
+## Test results
+Tests cover specific parts of the prototype. The full product still needs an independent security review.
+Invitation checks — The prototype rejects malformed, oversized, expired or mismatched requests before changing the session.
+Tested
+Device approval — Each encrypted join request matches one invitation and one device’s keys. The host compares codes and decides. Automated tests simulate approval.
+Tested
+Encrypted messages — In-memory tests cover two-way chat, key changes, device removal and messages that repeat or arrive out of order.
+Tested
+Delivery failures — Local tests check mailbox permissions when messages go missing, arrive late, expire or arrive twice.
+Tested
+Saving approvals — SQLCipher tests recover the approval and session state together after a restart. Protecting stored keys, detecting a restored older session and securely deleting data remain open problems.
+Lab only
+Desktop app — The planned macOS, Windows and Linux apps still need key storage, safe invitation links, installers and updates.
+Required, not built
+Online delivery — FastV1 uses Iroh while both devices are online. It offers no offline mailbox, anonymity or network isolation.
 Experimental
-GitHub and portable credential admission — Designed behind the same exact KeyPackage binding, but intentionally kept out of the Phase 1 capability-only laboratory.
-Later roadmap phases
-## Assume every input and supporting service can be hostile.
-Invitations, links, envelopes, provider responses, mailbox objects, storage, and network input remain untrusted until the component responsible for them validates them.
-### Threats included in the design
-- A malicious or compromised participant before and after admission.
-- A curious or compromised realm, mailbox, relay, or transport operator.
-- A network adversary that delays, drops, reorders, duplicates, injects, or observes.
-- A supply-chain attacker targeting dependencies, builds, updates, or signing credentials.
-- A deceptive identity or credential ecosystem that produces technically valid but misleading evidence.
-### Required behavior
-- Reject ambiguity, expiry, replay, substitution, and unknown suites before mutation.
-- Bound storage, parsing, retries, queues, and unauthenticated work.
-- Keep plaintext, keys, capabilities, raw tokens, and stable identity out of transport and logs.
-- Fail closed when a private transport is unavailable.
-- Make every visible guarantee match retained evidence.
-## Encryption protects message content, not every trace of a conversation.
-Identity, network metadata, device security, and message retention each have different observers and failure modes.
-A private message can still leave metadata.
-A direct peer may learn the other peer’s IP address. A relay may observe endpoints, timing, and volume. A mixnet can reduce correlation but adds latency, loss, and deployment assumptions. None of those layers may read MLS content, but they do not provide the same privacy.
-The device can still expose the message.
-Session Chat cannot stop a participant from saving plaintext or protect an unlocked device controlled by malware. Ephemeral deletion can remove only Session Chat’s own retained copies and cryptographic access, not copies on another person’s device.
-See the release gates →
-Use source-backed evidence for real decisions.
-The independent-audit brief is the canonical index for code-backed evidence, required but unimplemented contracts, proposed experiments, deferred work, and explicit non-goals.
-Open audit brief ↗
+Identity checks — GitHub account checks and portable credentials are planned. The current prototype uses invitations.
+Planned
+## What could go wrong?
+The design treats incoming data as untrusted, even when it comes from a known service or local storage.
+### Possible risks
+- A guest shares an invitation or saves messages.
+- A relay operator monitors connections.
+- Someone intercepts, delays, duplicates or changes traffic.
+- An attacker tampers with a build or update.
+- A valid account gives a misleading impression of trust.
+### Design requirements
+- Reject invalid, expired or reused requests.
+- Limit storage, queues, retries and processing time.
+- Keep message text, secrets and personal identifiers out of delivery records and logs.
+- If the planned Private mode can’t connect, stop instead of switching to a less private connection.
+- Describe only the protections that tests support.
+## Privacy limits
+Encryption covers the content of messages. Both devices and the network can still reveal information.
+Who can see your connection?
+The other person may learn your IP address. A relay may see which devices connect, when they connect and how much data they exchange.
+Who can read your messages?
+Someone can copy messages or take screenshots. Malware on an unlocked computer can read what you see. Closing the chat can’t erase those copies.
+See the project roadmap →
+Review the evidence
+The audit brief links each claim to its tests and lists what’s still missing.
+Read the audit brief ↗
 
 ## Page: Project
 
@@ -248,72 +231,62 @@ Route: `/session-chat/project/`
 
 Page title: Project status · Session Chat
 
-Meta description: What can be run in Session Chat today, what is still missing, and the evidence gates before a usable desktop product.
+Meta description: Download the RC8 terminal chat test build, follow the setup guide and see what’s planned.
 
-Current project status
-# Two-person chat runs in the terminal.
-Try a live conversation or test connected Iroh FastV1 delivery separately. Both experiments use public network services and disposable test data. Product key custody, desktop packaging, offline delivery and production transports remain open.
-## What you can run today.
+Project
+# Try terminal chat
+You’ll need two computers and a person you trust. Use test messages only. Public network services may see your IP address and when you connect.
+Test builds
+Roadmap
+Contribute
+## RC8 test builds
+Choose the same tool on both computers. Each person downloads the version for their operating system.
+### Terminal chat
+Choose `sessionctl-chat` to talk. Share the invitation privately. Approve only if the codes match and you trust your guest.
+Read the chat guide ↗
+### Network delivery test
+Choose `sessionctl-fast-adapter` to test how messages travel between computers. Keep the mailbox file private.
+Read the delivery guide ↗
+Get RC8 test builds ↗
+What the local tests cover
+The `sessionctl` demo simulates approval, exchanges encrypted messages and checks that a removed guest can’t read later messages. Separate tests cover recovery after a restart.
 The
-RC8 test builds
-include separate downloads for interactive chat and Fast delivery. Use the same tool on both computers. The invitation and mailbox files are secret and serve different purposes.
-Terminal chat
-lets guests open an invitation file directly. Both people compare codes before the host approves. The
-Fast adapter test
-checks delivery and path selection. The local demo below uses deterministic transport.
-Create → protect → approve → join → message → update → remove.
-`sessionctl` creates a private capability invitation, protects Bob’s join request, records a simulated approval, delivers the MLS Welcome, exchanges protected messages in both directions, updates the group, removes Bob, and confirms that Bob’s post-removal access is rejected.
-The independent-process runner and checked fault suites also retain restart and Welcome-delivery recovery evidence. The
-Phase 1 evidence matrix
-records the exact tested revision and the remaining product, physical-durability, and platform-key limits.
-Protocol objects — Canonical envelopes, invitation v1/v2, protected join framing, exact AAD, and local deposit endpoint.
-bounded fixtures retained
-Admission path — HPKE provenance, exact KeyPackage ownership, durable laboratory replay reservation, local invitation binding, and simulated approval.
-laboratory composition
-MLS path — Two-member Add/Welcome, protected messages, update, removal, replay, and reordering behavior.
-isolated adapter
-Delivery path — Right-specific local Welcome mailbox, deterministic adverse memory transport, and the authenticated `transport-iroh` adapter.
-experimental online FastV1
-Storage evidence — Composed SQLCipher transaction and process-recovery evidence; separate sealed-vault and passphrase-wrapper laboratories.
-laboratory only
-Platform baseline — Workspace build, lint, and test matrix on Linux, macOS, and Windows CI.
-CI gate active
-## From terminal testing to a desktop release.
-This roadmap shows the proposed order of evidence, not delivery dates. Completing one laboratory phase does not prove the whole product is ready.
+Phase 1 test report
+lists the tested revision and remaining limits. Online delivery through `transport-iroh` is experimental.
+## Project roadmap
+We’re testing the terminal version before choosing a desktop interface. The order may change, and we haven’t set release dates.
 Phase 1
-Protocol prototype — Capability invitation access, two-party MLS, hostile input handling, deterministic delivery faults, and process recovery passed the three-platform laboratory gate.
+Protocol prototype — Invitations, two-person encryption, invalid input, delivery failures and restart tests passed on Linux, macOS and Windows.
 complete
-Validation track
-Product understanding —
+Current work
+Usability testing —
 RC8 passed six standard Mac/Linux runs and two extra conversations.
-Next, check whether people understand the difference between account proof and trust, verification and approval, device changes, and Fast versus Private network metadata.
-before UI selection
+Next, check whether people understand device approval, identity checks and network privacy.
+in progress
 Phase 2
-Identity independence — Add GitHub control evidence through a minimal bridge while the capability path continues to work unchanged.
+Optional identity checks — Let guests prove they control a GitHub account. Keep invitations working without one.
 planned
 Phase 3
-Rendezvous + fast delivery — Opaque capability mailboxes, offline delivery, bounded service behavior, a fast direct/relay adapter, and self-hosted realm deployment.
+Message delivery — Add offline mailboxes, direct and relayed delivery, and self-hosting.
 planned
 Phase 4
-Desktop client — A selected shell around the Rust core, one macOS/Windows/Linux baseline, safe deep links, visible evidence, text chat, and honest retention controls.
+Desktop app — Bring text chat, invitation links and controls for saved messages to macOS, Windows and Linux.
 planned
-Phase 5–6
-Privacy + credentials — Private transport experiments and one interoperable credential-admission boundary under the same envelope and KeyPackage contracts.
-experimental
+Phases 5–6
+Privacy and credentials — Test a Private mode and a way to join with portable credentials.
+planned experiments
 Phase 7
-Hardening + review — Fuzzing, release provenance, signed updates, dependency review, endpoint and network evidence, operated disclosure, and independent security review.
-release gate
-## How to contribute without overstating progress.
-Keep changes small, test failure cases at every untrusted boundary, and make documentation say exactly what the tests prove.
-### Start with the review package
-- Read the independent-audit brief and exact claim states.
-- Inspect the relevant ADR before changing a boundary.
-- Run the smallest relevant test, then the complete gate.
-- Add malformed, expired, replayed, reordered, and unauthorized cases where they apply.
+Security review — Test hostile inputs, review dependencies, sign updates and arrange an independent security review.
+before release
+## How to contribute
+Keep changes small. Test what happens when something goes wrong and document what the tests show.
+### Before you submit a change
+- Read the audit brief and relevant design decisions.
+- Run focused tests, then the full suite.
+- Test invalid, expired, repeated and unauthorized requests.
 Open the repository ↗
-### Keep the first product small
-- Two participants.
-- Capability admission before provider identity.
-- Text before attachments, voice, or video.
-- One common desktop baseline before platform-specific claims.
-- No private-mode fallback that changes the guarantee.
+### Project scope
+- Keep chat to two people and text messages.
+- Keep invitations independent of outside accounts.
+- Support all three desktop platforms.
+- Never silently switch to a less private connection.
