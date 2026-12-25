@@ -131,11 +131,148 @@ client checks. See [MLS architecture](https://www.rfc-editor.org/rfc/rfc9750.htm
    a signing seed, introduce a reusable MLS identity, embed staff identifiers
    in envelopes or treat the transport connection as the missing authorization.
 
+The [comparison below](#two-ways-to-authorize-the-creator) works through both.
 These options require independent protocol review. Keep issuer policy,
 private proofs and role evidence outside transport and ordinary MLS identity
 fields. Only display-safe facts reach the view. The proof owner retains any
 authority. [ADR 0022](../adr/0022-use-a-provider-neutral-approval-context.md)
 is the precedent for this separation.
+
+## Two ways to authorize the creator
+
+[#485](https://github.com/dills122/session-chat/issues/485) · Hypotheses for
+review, checked against source at `4baaf3b`. No issuer, evidence format or
+verification exists. Ticks and names come from the
+[scenario conditions](../plans/FIRST_CONTACT_SCENARIOS.md#fixed-starting-conditions).
+Rows S2-G to S5-G refer to the [policy table](../plans/POLICY_BEFORE_CONTACT.md).
+
+Both options need the same first decision. Before contact, the source checks
+issuer I's evidence that endpoint E may receive for the Lantern arts desk.
+They differ in when the creator's MLS identity H and signing key K are chosen.
+
+| Step | Early selection | Later authorization |
+| ---: | --- | --- |
+| 1 | Host creates E, H and K. No group exists. | Host creates E only |
+| 2 | Host signs the invitation and discards that signer | Same |
+| 3 | Issuer authorizes the desk role for this invitation, E, H and K | Issuer authorizes the desk role for this invitation and E |
+| 4 | Host hands over the invitation and evidence privately | Same |
+| 5 | Source applies its local checks, then S2-G and S4-G contact | Same, but no creator is known yet |
+| 6 | Host approves the exact request | Same |
+| 7 | Host creates the group with H and K | Host creates H and K, then asks the issuer to authorize them for this invitation, E, request and group |
+| 8 | Host commits and sends the Welcome | Host commits only after step 7 succeeds, then sends the Welcome and the new evidence inside the protected exchange |
+| 9 | Source joins in memory, compares the other member with H and K, and repeats its checks | Source also verifies the second evidence for the first time |
+| 10 | Source sends ready | Same |
+
+| Question | Early selection | Later authorization |
+| --- | --- | --- |
+| Who establishes trust in I? | Local policy set up before the invitation. The invitation cannot supply it. | Same. Neither option helps a first-time source with no prior trust in I. |
+| Unused keys | H and K exist for every invitation, including abandoned ones. They need sealed custody, expiry and disposal. | None before approval |
+| Freshness at readiness | Evidence ages while the invitation waits. A fresh status may be needed. | Creator evidence is new. Desk status still needs its own check. |
+| What I can observe | Each invitation, E, H, K and its time, but not whether anyone used it. A status refresh adds a time. | All of the issuance event, plus a second call that reveals an approved join as it happens |
+| Reassigned duty | Evidence stays valid until refused by status, generation or expiry | Step 7 can refuse. Later changes have the same delay as early selection. |
+| Issuer unavailable | No new invitations. Issued ones work until stale. | Approved joins stop at step 7. The approval and request keep expiring. |
+| Failure after the host commits | Only a substituted creator, or evidence that expired or changed | Those, plus missing or invalid second evidence |
+| Named person | Can compare a separately introduced H and K before contact | Cannot know the creator before contact, so must refuse |
+| Remaining gap | Evidence cannot name a request or group that does not exist yet. Only the host stops it from using H and K twice. | Something must be allowed to vouch in step 7. The invitation signer is gone. A reusable host key would link sessions. |
+
+Neither option detects a compromised issuer or a dishonest authorized host.
+
+### Decisions to replay
+
+The source checks these in order and stops at the first failure.
+
+| Check | Passes when |
+| --- | --- |
+| G1 time | Unix time is known and not earlier than the last accepted value |
+| G2 expectation | Local policy already trusts I for realm L. Roots inside the file are ignored. |
+| G3 evidence | It verifies under I and names realm L |
+| G4 role and person | It names the arts desk. If policy requires a person, a separate introduction supplied H and K, and the evidence names the same pair. |
+| G5 status | Generation is at least 7, one status exists for it, and the role is active |
+| G6 age | `0 <= now - observed <= 5` |
+| G7 expiry | `now < 110` |
+| G8 context | It names this invitation and E. Early evidence also names H and K. |
+| R1 late context | Later authorization only. Second evidence exists, verifies under I and names this invitation, E, request and group. |
+| R2 member | Exactly two members. The other has the identity H and leaf signing key K named in the evidence. |
+
+G1 to G8 run at review and again immediately before contact. After joining in
+memory, G1 to G8, R1 and R2 run before durable import and again before ready.
+G1 and G5 to G7 run again before each later message.
+
+The base run reviews at 100, contacts at 101, commits at 102, and imports and
+sends ready at 103. Status is observed at 98 and nobody refreshes it. Each row
+changes only what it states. "Review" means the last effect was local
+reading, with zero endpoint, lookup, relay, directory, issuer and peer
+attempts by the source. "Joined in memory" means contact and the host's commit
+already happened. In that state the source writes no import, acknowledgement,
+ready message or chat.
+
+| Case | Input | First failure | Last permitted effect | Expected result |
+| --- | --- | --- | --- | --- |
+| B01 | Base. Any arts desk member is acceptable. | None | Ready at 103, age 5 | Pass. Zero source sign-ins. Show the desk and say no reporter was checked. |
+| B02-a | Policy requires Jo. Only desk evidence exists. | G4 | Review | Refuse. Duty rosters do not name a person. |
+| B02-b | Jo was introduced with H and K. Early evidence names H2 and K2 for the same desk. | G4 | Review | Refuse the wrong person, though the desk is valid |
+| B02-c | Jo was introduced with H and K. Later authorization is used. | G4 | Review | Refuse. No creator is named before contact. |
+| B03-a | Replacement file is consistent and supplies its own root | G3 | Review | Refuse. Do not offer trial A instead. |
+| B03-b | Evidence from I names realm M | G3 | Review | Refuse |
+| B03-c | Local policy has no issuer for L | G2 | Review | Refuse. Do not look one up. |
+| B04-a | Generation 6 | G5 | Review | Refuse. Do not reset the minimum. |
+| B04-b | Two generation 7 records, one active and one revoked | G5 | Review | Refuse. Do not pick the newer one. |
+| B04-c | Role revoked | G5 | Review | Refuse |
+| B04-d | Status observed at 101, checked at 100 | G6 | Review | Refuse a future observation |
+| B04-e | Clock unavailable at review | G1 | Review | Refuse |
+| B04-f | Review at 100, then the clock reads 99 before contact | G1 | Review | Refuse until time is established again |
+| B05-a | Contact at 103 | None at contact | One connection and request at 103, age 5 | Contact is allowed. Any later check needs a newer status. |
+| B05-b | Contact at 104 | G6, age 6 | Review | Refuse |
+| B05-c | Contact at 101. Join at 104 with no newer status. | G6, age 6 | Joined in memory | Refuse ready. Report earlier contact. |
+| B05-d | Join and send ready at 109, status observed at 109 | None | Ready at 109 | Pass. Last tick before expiry. |
+| B05-e | Join at 109, ready check at 110, status observed at 109 | G7 | Durable import at 109 | Refuse ready at exact expiry, despite age 1 |
+| B06-a | Creator has H with another signing key | R2 | Joined in memory | Refuse |
+| B06-b | Creator has K with another identity | R2 | Joined in memory | Refuse |
+| B06-c | Second evidence names another invitation, E, request or group. Run each alone. | R1 | Joined in memory | Refuse. Later authorization only. |
+| B06-d | Second evidence is missing | R1 | Joined in memory | Refuse. Later authorization only. |
+| B06-e | First evidence names another invitation or endpoint. Run each alone. | G8 | Review | Refuse before contact |
+| B07-a | Role revoked after the first reply, and the source learns of it | G5 | First reply | End locally. No transfer to a new reader. |
+| B07-b | As above, but no newer status arrives by 104 | G6, age 6 | Exchange up to age 5 | End locally. Messages before 104 may have reached the former role holder. |
+
+For every refusal in memory, the host's commit, consumed invitation and
+replay record stay unchanged. The source discards that joined state and never
+reuses its identity. Disposal and acknowledgement
+belong to [#486](https://github.com/dills122/session-chat/issues/486).
+
+### What a refusal has already revealed
+
+| Party | Refused at review | Refused after the host committed |
+| --- | --- | --- |
+| Source | The file's claims and why they failed | Also that it contacted E, and which identity and key joined |
+| Host | Nothing from the source | A request, its KeyPackage, network timing and possibly an address. It knows it committed and that no ready message came, but not why. |
+| Fast lookup and relay operators | Nothing from the source. The host's own startup was visible. | Endpoint activity, addresses, timing and traffic size may be visible |
+| Issuer | Step 3 in either option. No arrival. | Early: any status request. Later: also the approved join in step 7. |
+| Handoff channel | Whatever it saw when the file was sent | Same |
+
+The source should say "Chat stopped. Your request reached the other side."
+It should not claim that contact was undone or that the host did wrong.
+
+### Recommendation
+
+**Keep recipient verification unavailable. If work continues, model early
+selection offline first.** It exposes less at join time, allows a mismatch to
+be refused before contact and leaves fewer ways to fail after commit. It is
+not ready to adopt because:
+
+- No issuer or independent enrollment exists. A cold-start source stops at G2.
+- The [durable client identity](../../crates/session-crypto-mls/src/lib.rs) is
+  tied to one group ID when created. Early selection would have to choose the
+  group ID early too, or change that rule.
+- The adapter exposes no read-only view of the other member's identity and
+  signing key, so a caller cannot implement R2 today.
+- Custody, expiry and disposal of unused H and K are unspecified.
+- Status refresh can reveal interest. No acceptable source for it is defined.
+
+Later authorization is the fallback only if unused keys prove unacceptable.
+It needs an issuer call during each join and a new party that may vouch for
+the host. Adopting either option requires an accepted ADR, a threat model
+update and independent protocol review. Until then use trial A and make no
+desk or person claim. Replaying this table is a paper exercise, not a test.
 
 ## Trial C is a different service problem
 
