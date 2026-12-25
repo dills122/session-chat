@@ -69,6 +69,7 @@ Later changes need their own evidence.
 - [Transport and security technology landscape](research/TRANSPORT_SECURITY_LANDSCAPE_2026-08-20.md)
 - [Transport dispatch and mailbox semantics research](research/TRANSPORT_DISPATCH_AND_MAILBOX_SEMANTICS_2026-08-24.md)
 - [Adverse trace and conformance research](research/TRANSPORT_ADVERSE_TRACE_AND_CONFORMANCE_2026-08-25.md)
+- [State-machine testing and fuzzing for Session Chat](research/STATE_MACHINE_TESTING_AND_FUZZING.md)
 - [Receive cursor and mailbox lifecycle research](research/TRANSPORT_RECEIVE_CURSOR_LIFECYCLE_2026-08-25.md)
 - [Welcome delivery coordinator research](research/WELCOME_DELIVERY_COORDINATOR_2026-08-25.md)
 - [HPKE and capability join-request research](research/HPKE_JOIN_REQUEST_PROFILE.md)
