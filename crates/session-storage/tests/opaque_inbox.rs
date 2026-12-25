@@ -1,8 +1,8 @@
 use session_protocol::{MAX_ENVELOPE_CIPHERTEXT_BYTES, OpaqueEnvelope};
 use session_storage::{
-    DeterministicClock, DeterministicKeyProtector, InboxAppendOutcome,
+    DeterministicClock, DeterministicKeyProtector, InboxAppendOutcome, LockEvent,
     MAX_ENCODED_OPAQUE_ENVELOPE_BYTES, OneShotUnlockCredential, OpaqueInboxPolicy, SessionId,
-    SessionVaultModel, UnlockWorkLimiter, VaultError, VaultPolicy, VaultState,
+    SessionVaultModel, UnlockCompletion, UnlockWorkLimiter, VaultError, VaultPolicy, VaultState,
 };
 
 const NOW: u64 = 2_000_000_000;
@@ -30,13 +30,17 @@ fn encoded_envelope(id: u8, ciphertext: u8, expires_at: u64) -> Vec<u8> {
         .expect("canonical envelope")
 }
 
-fn unlock(vault: &mut SessionVaultModel<DeterministicClock>) {
+fn prepare_unlock(vault: &mut SessionVaultModel<DeterministicClock>) -> UnlockCompletion {
     let limiter = UnlockWorkLimiter::new(1).expect("test work limit");
     let mut credential = OneShotUnlockCredential::new(session_id(), ());
     let mut protector = DeterministicKeyProtector::new(session_id(), [0x21; 32])
         .expect("valid deterministic protector");
     let attempt = vault.begin_unlock(session_id()).expect("begin unlock");
-    let completion = attempt.prepare_with(&limiter, &mut credential, &mut protector);
+    attempt.prepare_with(&limiter, &mut credential, &mut protector)
+}
+
+fn unlock(vault: &mut SessionVaultModel<DeterministicClock>) {
+    let completion = prepare_unlock(vault);
     vault.complete_unlock(completion).expect("complete unlock");
 }
 
@@ -251,4 +255,134 @@ fn expired_items_are_pruned_and_stale_import_tokens_cannot_delete_reused_ids() {
         .expect("begin replacement import")
         .expect("replacement survives stale token");
     assert_eq!(current.envelope().ciphertext(), &[0x82; 32]);
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Replacement {
+    KeepOriginal,
+    WhileSealed,
+    AfterReopen,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Completion {
+    OldUnlock,
+    OldImport,
+    CurrentImport,
+}
+
+// A lock invalidates old work even if the original inbox entry survives.
+// An expiry may also replace that entry while preserving its public ID.
+#[test]
+fn late_callbacks_cannot_consume_an_item_in_a_new_open_generation() {
+    use Completion::{CurrentImport, OldImport, OldUnlock};
+    use Replacement::{AfterReopen, KeepOriginal, WhileSealed};
+    for replacement in [KeepOriginal, WhileSealed, AfterReopen] {
+        for order in [
+            [OldUnlock, OldImport, CurrentImport],
+            [OldImport, OldUnlock, CurrentImport],
+            [OldUnlock, CurrentImport, OldImport],
+            [OldImport, CurrentImport, OldUnlock],
+            [CurrentImport, OldUnlock, OldImport],
+            [CurrentImport, OldImport, OldUnlock],
+        ] {
+            check_completion_order(replacement, order);
+        }
+    }
+}
+
+fn check_completion_order(replacement: Replacement, order: [Completion; 3]) {
+    let first = encoded_envelope(0x71, 0x81, NOW + 10);
+    // A distinct size makes stale byte accounting observable.
+    let second = OpaqueEnvelope::new([0x71; 16], NOW + 120, vec![0x82; 73])
+        .unwrap()
+        .encode_canonical()
+        .unwrap();
+    let mut vault = model(1, second.len());
+    vault.append_opaque(&first).unwrap();
+    unlock(&mut vault);
+    let mut old_import = vault.begin_opaque_import(session_id()).unwrap();
+    assert!(old_import.is_some());
+    vault.force_lock(LockEvent::ScreenLocked);
+    let mut old_unlock = Some(prepare_unlock(&mut vault));
+    vault.force_lock(LockEvent::Explicit);
+    assert_eq!(vault.state(), VaultState::Sealed);
+
+    if matches!(replacement, Replacement::AfterReopen) {
+        unlock(&mut vault);
+    }
+    let retained = if matches!(replacement, Replacement::KeepOriginal) {
+        &first
+    } else {
+        vault.clock_mut().advance(10).unwrap();
+        vault.poll();
+        assert_eq!(
+            (vault.inbox_count(), vault.inbox_total_encoded_bytes()),
+            (0, 0)
+        );
+        assert_eq!(vault.append_opaque(&second), Ok(InboxAppendOutcome::Stored));
+        &second
+    };
+    if !matches!(replacement, Replacement::AfterReopen) {
+        unlock(&mut vault);
+    }
+    let mut current = vault.begin_opaque_import(session_id()).unwrap();
+    let mut live = true;
+    for action in order {
+        let result = match action {
+            Completion::OldImport => vault.complete_opaque_import(old_import.take().unwrap()),
+            Completion::OldUnlock => vault.complete_unlock(old_unlock.take().unwrap()),
+            Completion::CurrentImport => vault.complete_opaque_import(current.take().unwrap()),
+        };
+        let expected = if matches!(action, Completion::CurrentImport) {
+            live = false;
+            Ok(())
+        } else {
+            Err(VaultError::ReservationMismatch)
+        };
+        assert_eq!(result, expected, "{replacement:?} {order:?} at {action:?}");
+        assert_eq!(vault.state(), VaultState::Open);
+        assert_eq!(vault.inbox_count(), usize::from(live));
+        assert_eq!(
+            vault.inbox_total_encoded_bytes(),
+            if live { retained.len() } else { 0 }
+        );
+        let next = vault.begin_opaque_import(session_id()).unwrap();
+        assert_eq!(next.is_some(), live);
+        if let Some(item) = next {
+            assert!(item.envelope().encode_canonical().unwrap() == *retained);
+        }
+    }
+}
+
+#[test]
+fn cancelled_unlock_and_old_import_cannot_interrupt_the_next_unlock() {
+    for unlock_first in [false, true] {
+        let mut vault = model(1, 256);
+        let item = encoded_envelope(0x51, 0x61, NOW + 120);
+        vault.append_opaque(&item).unwrap();
+        unlock(&mut vault);
+        let mut old_import = vault.begin_opaque_import(session_id()).unwrap();
+        vault.force_lock(LockEvent::ScreenLocked);
+        let mut old_unlock = Some(prepare_unlock(&mut vault));
+        vault.force_lock(LockEvent::Explicit);
+        let current = prepare_unlock(&mut vault);
+        for complete_unlock in [unlock_first, !unlock_first] {
+            let result = if complete_unlock {
+                vault.complete_unlock(old_unlock.take().unwrap())
+            } else {
+                vault.complete_opaque_import(old_import.take().unwrap())
+            };
+            assert_eq!(result, Err(VaultError::ReservationMismatch));
+            assert_eq!(vault.state(), VaultState::Unlocking);
+            assert_eq!(vault.inbox_count(), 1);
+            assert_eq!(vault.inbox_total_encoded_bytes(), item.len());
+        }
+        vault.complete_unlock(current).unwrap();
+        let retained = vault.begin_opaque_import(session_id()).unwrap().unwrap();
+        assert!(retained.envelope().encode_canonical().unwrap() == item);
+        vault.complete_opaque_import(retained).unwrap();
+        assert_eq!(vault.inbox_count(), 0);
+        assert_eq!(vault.inbox_total_encoded_bytes(), 0);
+    }
 }
