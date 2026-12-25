@@ -255,10 +255,10 @@ Current project status
 Try a live conversation or test connected Iroh FastV1 delivery separately. Both experiments use public network services and disposable test data. Product key custody, desktop packaging, offline delivery and production transports remain open.
 ## What you can run today.
 The
-RC7 test builds
+RC8 test builds
 include separate downloads for interactive chat and Fast delivery. Use the same tool on both computers. The invitation and mailbox files are secret and serve different purposes.
 Terminal chat
-lets the host compare codes and approve a guest. The
+lets guests open an invitation file directly. Both people compare codes before the host approves. The
 Fast adapter test
 checks delivery and path selection. The local demo below uses deterministic transport.
 Create → protect → approve → join → message → update → remove.
@@ -285,7 +285,7 @@ Protocol prototype — Capability invitation access, two-party MLS, hostile inpu
 complete
 Validation track
 Product understanding —
-All six Mac/Linux runs passed.
+RC8 passed six standard Mac/Linux runs and two extra conversations.
 Next, check whether people understand the difference between account proof and trust, verification and approval, device changes, and Fast versus Private network metadata.
 before UI selection
 Phase 2

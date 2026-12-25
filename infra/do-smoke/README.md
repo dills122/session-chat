@@ -1,8 +1,9 @@
 # Chat and Fast adapter on a disposable Droplet
 
-**[RC7 passed all six Mac/Linux runs](../../docs/evidence/rc7-mac-droplet.md).**
-Each side hosted chat once and the Fast adapter in both routing modes.
-Windows, human approval and Explorer cleanup need separate checks.
+**[RC8 passed all six standard Mac/Linux runs](../../docs/evidence/rc8-mac-droplet.md).**
+Each side hosted menu chat and the Fast adapter in both routing modes.
+The two extra RC8 conversations used a temporary extension. The commands
+below do not exercise `/invite`, direct `open` or oversized messages.
 
 ## Offline
 
