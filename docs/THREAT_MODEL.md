@@ -503,8 +503,10 @@ before typing `/approve`. The client cannot tell whether the host compared
 codes. A bare command can be typed without seeing the code. A code supplied
 with the command must match exactly. Retrying an unrecognized command cannot
 change the pending request or extend its 60-second deadline.
-A copied invitation can still
-win the race to a prompt, exhaust the wait or trick a distracted operator.
+During approval, `/verify` only repeats the local comparison code and
+its limits. It cannot verify a person, send a decision or extend the wait.
+A copied invitation can still win the race to a prompt, exhaust the wait
+or trick a distracted operator.
 The short code grants no authority and cannot establish who holds the key.
 A refusal ends the run. The lab clock cannot establish wall-clock freshness.
 The terminal reader timestamps each completed line. A queued response from

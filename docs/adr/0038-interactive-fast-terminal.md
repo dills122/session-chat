@@ -67,6 +67,12 @@ holds one verified request throughout the prompt, so the decision applies
 only to that reserved KeyPackage. The earlier `/approve CODE` form still
 requires the exact code if supplied.
 
+While awaiting approval, either terminal can use `/verify` to redisplay
+the same code and explain the limits of invitation possession. The host
+shows the time left on the original decision deadline and requires fresh
+input. The guest keeps the pending Welcome read. Neither side sends a
+frame or changes the request or decision.
+
 Blank lines and unknown commands repeat the prompt for the same request
 without extending its deadline. A mismatched supplied code, `/reject`,
 `/quit`, stale input, EOF or timeout rejects the request, abandons the
