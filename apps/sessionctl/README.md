@@ -51,7 +51,11 @@ The older direct `join` command still requires a separate import.
    or `/quit` to cancel. The host discards other input within the line limit.
    After timeout and cleanup, choose **H** in the menu for a fresh invitation.
 2. Compare the twelve hexadecimal digits on both screens through that trusted channel.
-   The code identifies the request. It cannot verify a person's identity.
+   While approval is pending, either person can type `/verify` to see the
+   same code again. The code identifies the request. The host checks
+   possession of the invitation. The guest's identity remains unverified.
+   The host also sees the remaining approval time. This local command
+   never extends the wait.
    If the codes match and you trust the guest, type **`/approve`** on the
    host within 60 seconds. No need to retype the code. Otherwise type
    `/reject`. A blank line or unknown command lets you try again within the

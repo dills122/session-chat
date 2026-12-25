@@ -275,6 +275,12 @@ fn code(reference: &[u8; 32]) -> String {
     reference[..6].iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn verification(code: &str) -> String {
+    format!(
+        "Compare {code} separately. This code identifies the request. The host checks possession of the invitation. Guest identity is unverified."
+    )
+}
+
 fn approve(
     rt: &Handle,
     ui: &mut Terminal<'_>,
@@ -285,7 +291,7 @@ fn approve(
     let mut prompt = Instant::now();
     let deadline = prompt + wait;
     (ui.show)(&format!(
-        "Join request. Compare {code} with your guest separately. Identity is unverified.\nType /approve within 60s if the codes match and you trust the guest. No need to retype the code.\nOtherwise type /reject."
+        "Join request. Compare {code} with your guest separately. Identity is unverified. Type /verify to review this request.\nType /approve within 60s if the codes match and you trust the guest. No need to retype the code.\nOtherwise type /reject."
     ));
     let reason = loop {
         let response = rt.block_on(async {
@@ -314,7 +320,15 @@ fn approve(
                 }
                 // Require fresh input on retry, but never restart the deadline.
                 prompt = Instant::now();
-                (ui.show)("Type /approve or /reject.");
+                if text == "/verify" {
+                    let seconds = deadline.saturating_duration_since(prompt).as_secs();
+                    (ui.show)(&format!(
+                        "{}\n{seconds}s left. Type /approve or /reject.",
+                        verification(&code)
+                    ));
+                } else {
+                    (ui.show)("Type /approve or /reject.");
+                }
             }
         }
     };
@@ -440,7 +454,8 @@ fn guest_session(
             link.send_frame(&[MAGIC, &request.encode()?].concat(), IO_WAIT)
                 .await
                 .at_stage("sending join request")?;
-            (ui.show)(&format!("Compare {} with your host separately. Waiting for the host to approve. Type /quit to cancel.", code(reference)));
+            let code = code(reference);
+            (ui.show)(&format!("Compare {code} with your host separately. Waiting for the host to approve. Type /verify to review this request or /quit to cancel."));
             // Keep one receive and deadline alive. Restarting a partially read
             // frame after a keystroke would poison the ordered link.
             let welcome = link.receive_frame(APPROVAL_WAIT + IO_WAIT);
@@ -453,6 +468,8 @@ fn guest_session(
                         _ => stage("invalid or incomplete host response"),
                     })?,
                     line = session_line(&mut ui.input) => match line {
+                        Some(line) if line.text.as_str() == "/verify" =>
+                            (ui.show)(&verification(&code)),
                         Some(line) if line.text.as_str() != "/quit" =>
                             (ui.show)("Still waiting for the host. Input discarded. Type /quit to cancel."),
                         _ => return Err(stage("join cancelled")),

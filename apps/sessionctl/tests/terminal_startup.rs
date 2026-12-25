@@ -21,6 +21,7 @@ fn help_is_available_offline_with_redirected_input() {
             "sessionctl-chat join",
             "Import and join",
             "N0",
+            "/verify",
             "type /approve",
             "/help",
             "/status",

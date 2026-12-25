@@ -19,6 +19,7 @@ const HELP: &str = "Session Chat
 Choose J and paste the full invitation file path. For RC6, enter the host ID first.
 The direct join command requires an imported file. Use absolute paths.
 Share the invitation over an authenticated, confidential channel.
+While approval is pending, either side can type /verify to see the code again.
 Compare codes separately. If they match and you trust the guest, type /approve
 on the host within 60 seconds. Otherwise type /reject.
 In chat, type a message, /help for commands, /status for time remaining or /quit to leave.";

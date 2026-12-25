@@ -116,10 +116,12 @@ fn after_import(
         );
         let prompt = bob.expect("Compare ");
         assert!(prompt.contains("Waiting for the host to approve."));
+        assert!(prompt.contains("/verify"));
         let code = prompt.split_whitespace().nth(1).unwrap();
         let prompt = alice.expect("Join request.");
         assert!(prompt.contains(&format!("Compare {code} ")));
         assert!(prompt.contains("Type /approve"));
+        assert!(prompt.contains("/verify"));
         assert!(!prompt.contains(&format!("/approve {code}")));
         exercise(alice, bob, code);
         assert!(!invitation.exists());
@@ -220,6 +222,43 @@ fn host_input_before_arrival_neither_approves_nor_becomes_chat() {
             bob.task.join().unwrap().unwrap();
         },
     );
+}
+
+#[test]
+fn verify_repeats_the_same_pending_code_locally_until_explicit_approval() {
+    pending_guest(|mut host, mut guest, code| {
+        let mut remaining = 60;
+        for _ in 0..2 {
+            guest.type_line("/verify");
+            let guest_view = guest.expect("Compare ");
+            assert!(guest_view.contains(&format!("Compare {code} ")));
+            assert!(guest_view.contains("possession of the invitation"));
+            assert!(guest_view.contains("identity is unverified"));
+            assert!(host.output.try_recv().is_err());
+
+            host.type_line("/verify");
+            let host_view = host.expect("Compare ");
+            assert!(host_view.starts_with(&guest_view));
+            let seconds = host_view
+                .lines()
+                .nth(1)
+                .unwrap()
+                .split_once("s left")
+                .unwrap()
+                .0
+                .parse::<u64>()
+                .unwrap();
+            assert!(seconds <= remaining);
+            remaining = seconds;
+            assert!(guest.output.try_recv().is_err());
+        }
+        host.type_line("/approve");
+        host.expect("Connected.");
+        guest.expect("Connected.");
+        guest.type_line("/quit");
+        host.task.join().unwrap().unwrap();
+        guest.task.join().unwrap().unwrap();
+    });
 }
 
 #[test]
