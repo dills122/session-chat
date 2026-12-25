@@ -1,24 +1,13 @@
-# Session Chat scope
+# Repository map
 
-Follow [AGENTS.md](../../AGENTS.md) for the shared security rules, required
-reading and verification. The [roadmap](../../docs/ROADMAP_V2.md#build-queue)
-owns priorities. Keep the open protocol and separate service roles usable
-by different clients. Test the flows headlessly before choosing another UI.
+[AGENTS.md](../../AGENTS.md) owns project goals and security rules.
+The [roadmap](../../docs/ROADMAP_V2.md#build-queue) sets priorities.
+Issues track dependencies and acceptance criteria.
 
-## Where to work
-
-- [Architecture](../../docs/ARCHITECTURE_V2.md#current-phase-1-evidence)
-  maps Rust packages to their actual implementation boundaries.
-- `apps/sessionctl/` contains the headless, conformance and terminal tools.
-  A simulated approval is not a human identity check.
-- [Scenarios](../../docs/plans/FIRST_CONTACT_GAP_REVIEW.md) connect use
-  cases to current evidence and the next negative tests.
-- `site/` is a static project guide. Preserve claim limits and regenerate
-  its copy dump after editing content.
-- `spikes/` is disposable research. Use `legacy-v1` for historical reference
-  only.
-
-Keep changes scoped. Do not refactor security semantics without explicit
-direction. Update the relevant contract, ADR and threat model when the
-security model changes. Use [testing guidance](testing-quality-gates-steering.md)
-for commands.
+- Match the [scenario](../../docs/plans/FIRST_CONTACT_GAP_REVIEW.md) to its
+  [protocol test](../../docs/plans/REAL_WORLD_E2E_TESTING.md#canonical-scenario-catalog)
+  and [owner](../../docs/ARCHITECTURE_V2.md#current-phase-1-evidence).
+- Keep Phase 1 headless, two-party, capability-only and locally delivered.
+  `apps/sessionctl` also houses separate online experiments.
+- Keep disposable experiments in `spikes/` and retired code under `legacy-v1`.
+  [Site copy](../../Readme.md#project-site) must reflect verified capabilities.

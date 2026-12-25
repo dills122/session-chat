@@ -7,7 +7,8 @@ first client. A working component is evidence only for the path tested.
 ## Where to start
 
 - [Product goals](PRODUCT_V2.md) define the use cases and limits.
-- [Roadmap](ROADMAP_V2.md#build-queue) sets the engineering order.
+- [Roadmap](ROADMAP_V2.md#build-queue) sets priorities and phase gates.
+  [Platform milestones](ROADMAP_V2.md#platform-milestones) link to issues and dependencies.
 - [Scenario review](plans/FIRST_CONTACT_GAP_REVIEW.md) maps each case to
   evidence and gaps. Start with the [forwarded invitation](plans/FIRST_CONTACT_GAP_REVIEW.md#first-implementation-ticket).
 - [Architecture](ARCHITECTURE_V2.md) and [ADRs](adr/) govern
@@ -17,14 +18,13 @@ first client. A working component is evidence only for the path tested.
 
 ## Current implementation
 
-See the [RC9 Mac/Linux results](evidence/rc9-mac-droplet.md) and
-[terminal release status](ROADMAP_V2.md#terminal-and-release-status).
-
-[Download RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9)
+[Download RC10](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.10)
 for Windows x64, Apple silicon or Linux x64. Choose the same tool and revision
 on both computers. Use disposable test data with these unsigned builds.
 Keep each fresh handoff confidential and authenticate the sender. The two
-`.v2` files grant different rights.
+`.v2` files grant different rights. See [release status](ROADMAP_V2.md#terminal-and-release-status)
+for RC10 verification. The [RC9 internet runs](evidence/rc9-mac-droplet.md)
+below cover an earlier build.
 
 | Question | Run | Evidence so far |
 | --- | --- | --- |
@@ -40,6 +40,10 @@ production readiness. See the [audit brief](INDEPENDENT_AUDIT_BRIEF.md)
 for claim limits.
 
 ## Document map
+
+Use the contracts and accepted ADRs for behavior, the roadmap for sequencing
+and revision-specific results for claims. Research and earlier test reports
+are background. [Contributor guidance](../AGENTS.md) defines security rules.
 
 - [Product](PRODUCT_V2.md) · [Architecture](ARCHITECTURE_V2.md) · [Identity and admission](IDENTITY_AND_ADMISSION.md) · [Transports](TRANSPORTS.md)
 - [Threat model](THREAT_MODEL.md) · [Secure development](SECURE_DEVELOPMENT.md) · [Rust coverage](CODE_COVERAGE.md)
@@ -58,18 +62,22 @@ for claim limits.
 
 ### Plans and test evidence
 
+- [Platform validation](plans/FIRST_CONTACT_VALIDATION.md) · [Scenario catalog](plans/FIRST_CONTACT_SCENARIOS.md) · [Evidence and gaps](plans/FIRST_CONTACT_GAP_REVIEW.md)
+- [Real-world test strategy and scenario IDs](plans/REAL_WORLD_E2E_TESTING.md)
+- [Transport implementation](plans/TRANSPORT_ABSTRACTION_IMPLEMENTATION.md)
+
+#### Laboratory plans and retained evidence
+
 The [Phase 1 evidence matrix](evidence/phase1-closeout.md) records the portable
 laboratory pass on `5a220bd9376d51b9b3943e997fc5c93ddcfa91ca`.
 See the [closeout review](evidence/phase1-closeout-review.md) for scope.
 Later changes need their own evidence.
 
-- [Platform validation](plans/FIRST_CONTACT_VALIDATION.md) · [Scenario catalog](plans/FIRST_CONTACT_SCENARIOS.md) · [Evidence and gaps](plans/FIRST_CONTACT_GAP_REVIEW.md)
+- [Completed portable vault baseline](plans/PORTABLE_VAULT_BASELINE_IMPLEMENTATION.md)
 - [Phase 1 protocol laboratory closeout plan](plans/PHASE1_PROTOCOL_CLOSEOUT.md)
-- [Transport abstraction implementation plan](plans/TRANSPORT_ABSTRACTION_IMPLEMENTATION.md)
-- [Real-world end-to-end security test strategy](plans/REAL_WORLD_E2E_TESTING.md)
 - [L2 process and storage fault-testing plan](plans/L2_PROCESS_FAULT_TESTING.md)
 - [Hostile L1/L2 wave-1 execution index](plans/HOSTILE_L1_L2_EXECUTION.md)
-- [Portable vault-key baseline implementation plan](plans/PORTABLE_VAULT_BASELINE_IMPLEMENTATION.md)
+- [Invitation model pilot](evidence/invitation-model-pilot.md) · [Fast adapter](evidence/transport-iroh-fast.md)
 - [Local transport baseline evidence](evidence/transport-local-baseline.md)
 - [Local transport capability-boundary evidence](evidence/transport-capability-boundaries.md)
 - [Secret handling and redaction checks](evidence/security-secret-boundaries-2026-09-06.md)

@@ -33,30 +33,39 @@ phase gates below. Research can proceed ahead of a live integration.
 | 6 | Delayed join across components | Recover one authoritative result across lock, duplicate delivery, expiry and crash. Never acknowledge an uncommitted import. |
 | 7 | Independent hosting and client interoperability | Change one operator or implementation at a time, repeat common fixtures and measure actual network effects and recovery. |
 
-After the first two items, work on guest evidence, recipient trust and
-mailbox contracts can overlap. Keep the live bridge in Phase 2, durable
-services in Phase 3 and Private route and wallet experiments in Phases 5–6.
-See the [dependency and acceptance plan](plans/FIRST_CONTACT_GAP_REVIEW.md#implementation-order).
+### Platform milestones
+
+The [gap review](plans/FIRST_CONTACT_GAP_REVIEW.md#implementation-order)
+defines the outcomes. GitHub tracks live status, blockers and acceptance
+criteria. Milestones organize work across the steps above. They do not
+change the protocol phases below.
+
+| Milestone | Work and dependencies |
+| --- | --- |
+| [1 · Admission and recovery](https://github.com/dills122/session-chat/milestone/1) | Start with two holders of one invitation [#477](https://github.com/dills122/session-chat/issues/477). Then test late approval [#478](https://github.com/dills122/session-chat/issues/478) and uncertain commit recovery [#479](https://github.com/dills122/session-chat/issues/479) in parallel. |
+| [2 · Policy before contact](https://github.com/dills122/session-chat/milestone/2) | After milestone 1, write the policy and expiry table [#480](https://github.com/dills122/session-chat/issues/480). Enforce it before contact [#481](https://github.com/dills122/session-chat/issues/481), then on retry and restart [#482](https://github.com/dills122/session-chat/issues/482). The independent commit clock work [#398](https://github.com/dills122/session-chat/issues/398) can start earlier. Coordinate storage fixtures with [#479](https://github.com/dills122/session-chat/issues/479) and expiry semantics with [#480](https://github.com/dills122/session-chat/issues/480). |
+| [3 · Independent trust decisions](https://github.com/dills122/session-chat/milestone/3) | After [#480](https://github.com/dills122/session-chat/issues/480), run the synthetic provider [#483](https://github.com/dills122/session-chat/issues/483), recipient research [#485](https://github.com/dills122/session-chat/issues/485) and Welcome ownership [#486](https://github.com/dills122/session-chat/issues/486) in parallel. Welcome recovery also depends on [#479](https://github.com/dills122/session-chat/issues/479). Prove provider isolation [#484](https://github.com/dills122/session-chat/issues/484) after [#481](https://github.com/dills122/session-chat/issues/481) and [#483](https://github.com/dills122/session-chat/issues/483). |
+
+Keep the live bridge in Phase 2, durable services in Phase 3 and Private
+route and wallet experiments in Phases 5–6.
 
 ### Terminal and release status
 
-[RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9)
-added invitation replacement (`/new`) and local code review (`/verify`).
-[All eight automated Mac/Linux runs](evidence/rc9-mac-droplet.md) passed.
-Windows, human approval and long Mac pastes need separate evidence.
+[RC10](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.10) ships Chat and the Fast adapter for Windows x64, Apple
+silicon and Linux x64. [Master CI](https://github.com/dills122/session-chat/actions/runs/51808314897),
+[CodeQL](https://github.com/dills122/session-chat/actions/runs/51808314478) and
+[packaging](https://github.com/dills122/session-chat/actions/runs/51808314951) passed at
+[`4ee0684`](https://github.com/dills122/session-chat/commit/4ee0684d2317d64bf6046472abbc991f8074c7cb).
+The host can locate the invitation with `/show`. The guest reviews it
+offline before `/join`. The [synthetic GitHub preview](IDENTITY_AND_ADMISSION.md#try-the-offline-preview)
+asks for `/share` and runs only from source. It grants no membership.
 
-**RC10 test scope.** In the [terminal client](adr/0038-interactive-fast-terminal.md),
-a waiting host can use `/show` to locate the current invitation. The guest
-reviews the file offline before choosing `/join`. In a separate
-[source-only preview](IDENTITY_AND_ADMISSION.md#try-the-offline-preview),
-the guest decides whether to share synthetic account evidence. The example
-cannot grant membership. Neither download uses GitHub admission.
-
-For the hands-on check, have a Windows host find the replacement file and a
-Mac guest cancel once, then join. Compare codes over a separate trusted
-channel before host approval. Check the first reply and watch for stale
-folder alerts after close. Use synthetic data. These checks complement the
-[Droplet runner](../infra/do-smoke/README.md).
+[RC9](evidence/rc9-mac-droplet.md) remains the latest recorded Mac/Linux
+internet run. Its eight passes do not cover RC10. Repeat the
+[Droplet checks](../infra/do-smoke/README.md) separately from human testing.
+With synthetic data, have a Windows host find a replacement invitation
+and a Mac guest cancel once, then join. Compare codes independently before
+approval. Check the first reply, long Mac pastes and folder alerts after close.
 
 ## Guiding approach
 
@@ -132,7 +141,7 @@ Exit criteria:
   session-scoped credential identity, leaf signature key, MLS version and
   ciphersuite, and join-request identifier.
 - Copying a targeted invitation cannot admit another GitHub account.
-- Anonymous capability mode makes no GitHub or bridge requests.
+- Capability admission makes no GitHub or bridge requests. Network metadata may still be visible.
 - Raw GitHub tokens never enter rendezvous, peer messages, or logs.
 
 ## Phase 3: rendezvous and fast delivery

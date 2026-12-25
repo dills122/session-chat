@@ -14,15 +14,17 @@ both use the .v2 suffix.
 
 ### Download a test build
 
-For [RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9), use
-the [build summary](https://github.com/dills122/session-chat/actions/runs/51714590523) for verification.
+For [RC10](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.10), use
+the [build summary](https://github.com/dills122/session-chat/actions/runs/51808314951) for verification.
 For other builds open **Actions → Terminal builds**. Choose the same successful run for a trusted
 revision on both computers. Pull requests can contain unreviewed code. Download
 and extract `sessionctl-fast-adapter-<platform>-<revision>.zip` for each computer.
 Open a terminal in the extracted folder. No Rust or Node installation is needed.
 
-Check the revision in `BUILD.txt`. Compare the executable's SHA-256 with the
-**Fast adapter** value for your platform in the run summary. The included
+For RC10, check that the revision in `BUILD.txt` starts with `4ee0684`.
+Use the RC10 release checksums even if the bundled guide links to RC9.
+Compare the executable’s SHA-256 with the **Fast adapter** value for
+your platform on the release page or in the run summary. The included
 `SHA256SUMS` also helps detect accidental damage.
 
 | Platform | Display SHA-256 |

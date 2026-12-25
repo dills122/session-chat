@@ -32,7 +32,7 @@ What’s protected? Encryption and its limits Security
 Test results Device approval, SQLCipher and FastV1 Security
 What could go wrong? Threats and design requirements Security
 Privacy limits What people and network services can see Security
-Try terminal chat Download RC9 test builds and read the guide Project
+Try terminal chat Download test builds and read the guide Project
 Roadmap Desktop client and release plans Project
 Contribute Review the source on GitHub Project
 No results. Try “security” or “flow”.
@@ -55,7 +55,7 @@ Page title: Session Chat · Encrypted terminal chat for two
 
 Meta description: Try an experimental, end-to-end encrypted chat for two in your terminal. No account required.
 
-RC9 Experimental build
+RC10 Experimental build
 # Two people. One session.
 Invite one person to an encrypted chat in your terminal. Talk for up to 30 minutes without creating an account.
 Try terminal chat
@@ -73,9 +73,9 @@ Terminal chat
 Run the test build on two computers. One person hosts and the other joins.
 Explore the architecture →
 01 Send a private invitation
-Press H to host. Send the file privately to your guest. The host waits up to five minutes for a request.
+Press H to host and type /show to find the file. Send it privately to your guest within five minutes.
 02 Open the invitation
-Your guest presses J and enters the path to the invitation file to request access.
+Your guest presses J, enters the file path and reviews the invitation offline. Type /join to connect or press Enter to cancel.
 03 Compare codes
 Compare the codes over a separate channel you trust. Type /verify to see the code again. Matching codes alone can’t tell you who’s on the other end.
 04 Approve or reject the request
@@ -231,7 +231,7 @@ Route: `/session-chat/project/`
 
 Page title: Project status · Session Chat
 
-Meta description: Download the RC9 terminal chat test build, follow the setup guide and see what’s planned.
+Meta description: Download the RC10 terminal chat test build, follow the setup guide and see what’s planned.
 
 Project
 # Try terminal chat
@@ -239,16 +239,16 @@ You’ll need two computers and a person you trust. Use test messages only. Publ
 Test builds
 Roadmap
 Contribute
-## RC9 test builds
+## RC10 test builds
 Choose the same tool on both computers. Each person downloads the version for their operating system.
-See the eight Mac/Linux test runs.
+See earlier Mac/Linux results for RC9.
 ### Terminal chat
-Choose `sessionctl-chat` to talk. Share the invitation privately. A waiting host can type `/new` in a menu session to replace it. Approve only if the codes match and you trust your guest.
+Choose `sessionctl-chat` to talk. Use `/show` to find the invitation and share it privately. The guest reviews it before typing `/join`. Compare codes independently before approving a trusted guest.
 Read the chat guide ↗
 ### Network delivery test
 Choose `sessionctl-fast-adapter` to test how messages travel between computers. Keep the mailbox file private.
 Read the delivery guide ↗
-Get RC9 test builds ↗
+Get RC10 test builds ↗
 What the local tests cover
 The `sessionctl` demo simulates approval, exchanges encrypted messages and checks that a removed guest can’t read later messages. Separate tests cover recovery after a restart.
 The

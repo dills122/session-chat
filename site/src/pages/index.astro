@@ -5,11 +5,11 @@ import { sitePath } from '../lib/paths';
 const steps = [
   {
     title: 'Send a private invitation',
-    detail: 'Press H to host. Send the file privately to your guest. The host waits up to five minutes for a request.',
+    detail: 'Press H to host and type /show to find the file. Send it privately to your guest within five minutes.',
   },
   {
     title: 'Open the invitation',
-    detail: 'Your guest presses J and enters the path to the invitation file to request access.',
+    detail: 'Your guest presses J, enters the file path and reviews the invitation offline. Type /join to connect or press Enter to cancel.',
   },
   {
     title: 'Compare codes',
@@ -39,7 +39,7 @@ const steps = [
     <div class="container opening">
       <div class="pitch">
         <a class="build-link" href={sitePath('/project/#now')}>
-          <span>RC9</span> Experimental build
+          <span>RC10</span> Experimental build
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
         </a>
         <h1 id="hero-title">Two people. <span>One session.</span></h1>

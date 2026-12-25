@@ -10,7 +10,9 @@ interactive chat and the L4 Fast adapter workflow in both directions.
 Two extra conversations checked `/new`, `/invite`, direct `open`, repeated
 `/verify` and Linux paste recovery with each side hosting.
 Windows, human approval, Explorer and Mac paste handling need separate
-evidence. CI substitutes local peers for the Droplet.
+evidence. CI substitutes local peers for the Droplet. Keep
+[release checks](../ROADMAP_V2.md#terminal-and-release-status) separate from
+live results. Map platform work to the [first-contact cases](FIRST_CONTACT_VALIDATION.md#cases-and-evidence).
 
 ## Purpose
 

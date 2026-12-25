@@ -23,7 +23,7 @@ reply or deletion of a recipient’s copy.
 
 **Available for testing.** [Terminal chat](../apps/sessionctl/TERMINAL_BUILD.md)
 uses a confidential invitation, independent code comparison, host approval
-and one live Fast link. See the [RC9 evidence](evidence/rc9-mac-droplet.md).
+and one live Fast link. See [tested builds and limits](ROADMAP_V2.md#terminal-and-release-status).
 Use disposable test data. The promises below are goals.
 
 ## Product promises

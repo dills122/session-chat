@@ -1,13 +1,13 @@
 # Rust code-coverage policy and baseline
 
-Required merge evidence. Use the [RC5 CI run](https://github.com/dills122/session-chat/actions/runs/49217334588)
+Required merge evidence. See [release status](ROADMAP_V2.md#terminal-and-release-status)
+for the current build and the [RC5 run](https://github.com/dills122/session-chat/actions/runs/49217334588)
 for that revision. The table below records earlier measurements.
 
 Code coverage is a regression detector and test-navigation aid. It does not by
 itself prove a security invariant, protocol property, or production readiness.
 The retained gate therefore combines hard measurement with behavior-focused
-negative tests and the existing three-platform test, lint, rustdoc, and
-dependency-policy jobs.
+negative tests and the [platform, documentation and dependency gates](SECURE_DEVELOPMENT.md).
 
 ## Canonical command and toolchain
 
