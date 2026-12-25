@@ -1,153 +1,281 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { sitePath } from '../lib/paths';
+
+const steps = [
+  {
+    title: 'Send a private invitation',
+    detail: 'Press H to host. Send your guest the invitation file privately. It expires in five minutes.',
+  },
+  {
+    title: 'Open the invitation',
+    detail: 'Your guest presses J and enters the path to the invitation file to request access.',
+  },
+  {
+    title: 'Compare codes',
+    detail: 'Compare the codes shown in your terminals using a separate channel you trust. Matching codes alone can’t tell you who’s on the other end.',
+  },
+  {
+    title: 'Approve or reject the request',
+    detail: 'If the codes match and you trust your guest, type /approve within 60 seconds. Otherwise, type /reject.',
+  },
+  {
+    title: 'Start chatting',
+    detail: 'Once you see “Connected”, type a message and press Enter. You both need to stay online.',
+  },
+  {
+    title: 'End the chat',
+    detail: 'Type /quit to leave early. Closing the chat won’t erase saved messages.',
+  },
+];
 ---
 
 <BaseLayout
-  title="Session Chat · Private conversations without permanent accounts"
-  description="Session Chat is an experimental system for temporary, end-to-end encrypted conversations between two people without permanent chat accounts."
+  title="Session Chat · Encrypted terminal chat for two"
+  description="Try an experimental, end-to-end encrypted chat for two in your terminal. No account required."
 >
   <span hidden data-current-claim="current-claim:fast_v1_delivery=implemented_experimental"></span>
-  <div class="status-rail">
-    <aside class="status-note" aria-label="Current project status">
-      <strong>Phase 1 laboratory complete</strong>
-      <p>Two people can try live terminal chat. Online tests use public Iroh services that may observe addresses and timing. Use test messages only.</p>
-    </aside>
-  </div>
-
-  <section class="hero" aria-labelledby="hero-title">
-    <div class="hero-copy">
-      <h1 id="hero-title">Private conversations without permanent accounts.</h1>
-      <p class="lede">
-        Session Chat is being built as a temporary, encrypted room for two people. One person creates the room, shares a private invitation, approves the other device, and ends the session when the conversation is over.
-      </p>
-      <div class="hero-actions">
-        <a class="button primary" href="#session-flow">See the session flow</a>
-        <a class="button" href={sitePath('/project/')}>Inspect current evidence</a>
-      </div>
-    </div>
-
-    <aside class="hero-proof instrument" aria-label="Current prototype profile">
-      <div class="instrument-head">
-        <span>Current profile</span>
-        <span class="instrument-status">Prototype</span>
-      </div>
-      <dl class="instrument-list">
-        <div><dt>Participants</dt><dd>2 devices</dd></div>
-        <div><dt>Access</dt><dd>private invitation + approval</dd></div>
-        <div><dt>Encryption</dt><dd>MLS 1.0</dd></div>
-        <div><dt>Join proof</dt><dd>one-shot HPKE</dd></div>
-        <div><dt>Delivery</dt><dd>local test + experimental Iroh</dd></div>
-        <div><dt>Interface</dt><dd>interactive terminal</dd></div>
-      </dl>
-    </aside>
-  </section>
-
-  <section class="section dark" id="session-flow" aria-labelledby="flow-title">
-    <div class="section-inner">
-      <div class="section-head">
-        <h2 id="flow-title">How one conversation moves through the system.</h2>
-        <p class="section-lede">
-          Creating an invitation, approving a device, adding it to the encrypted group, delivering messages, and ending the session are separate actions. A copied link or compromised service should not gain all of those powers at once.
+  <section class="introduction" aria-labelledby="hero-title">
+    <div class="container opening">
+      <div class="pitch">
+        <a class="build-link" href={sitePath('/project/#now')}>
+          <span>RC8</span> Experimental build
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+        </a>
+        <h1 id="hero-title">Two people. <span>One session.</span></h1>
+        <p class="summary">
+          Invite one person to an encrypted chat in your terminal. Talk for up to 30 minutes without creating an account.
         </p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/dills122/session-chat/blob/master/apps/sessionctl/TERMINAL_BUILD.md">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m2 4 6 6-6 6M10 16h8"/></svg>
+            Try terminal chat
+          </a>
+          <a class="button" href="#session-flow">How it works
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 2v15m-6-6 6 6 6-6"/></svg>
+          </a>
+        </div>
+        <p class="test-note">Use test messages only. <a href="#protections">See privacy limits</a></p>
       </div>
-
-      <ol class="workflow">
-        <li class="workflow-stage">
-          <span class="stage-number">1.0 · invite</span>
-          <div class="stage-copy">
-            <h3>Alice creates a short-lived invitation.</h3>
-            <p>The signed invitation tells Bob how to ask for access, but it does not contain the conversation keys. Its capability is the secret value that grants the right to make that request, so Alice must share it privately.</p>
-          </div>
-          <div class="stage-proof"><span class="proof-label">Boundary</span><code>InvitationDescriptor</code></div>
-        </li>
-        <li class="workflow-stage">
-          <span class="stage-number">2.0 · request</span>
-          <div class="stage-copy">
-            <h3>Bob asks to join with one exact device key.</h3>
-            <p>His request is tied to the invitation and to one exact MLS KeyPackage: the public cryptographic material for that device. Replaying the request or substituting another key must fail.</p>
-          </div>
-          <div class="stage-proof"><span class="proof-label">Current evidence</span><code>RFC 9180 PSK open</code></div>
-        </li>
-        <li class="workflow-stage">
-          <span class="stage-number">3.0 · approve</span>
-          <div class="stage-copy">
-            <h3>Alice reviews the request and chooses.</h3>
-            <p>A valid proof shows that the request matches the invitation and device key. It does not prove Bob is trustworthy or add him to the group. In terminal chat, Alice compares codes with Bob over a trusted channel, then approves or rejects the request. The headless demo simulates this step.</p>
-          </div>
-          <div class="stage-proof"><span class="proof-label">Authority</span><code>ApprovalContext ≠ membership</code></div>
-        </li>
-        <li class="workflow-stage">
-          <span class="stage-number">4.0 · join</span>
-          <div class="stage-copy">
-            <h3>The encrypted group adds only the approved device.</h3>
-            <p>Messaging Layer Security (MLS) consumes the approved KeyPackage once, adds that device, and creates its encrypted Welcome message. The invitation protects first contact; MLS protects group membership and later messages.</p>
-          </div>
-          <div class="stage-proof"><span class="proof-label">Current evidence</span><code>Add → Commit → Welcome</code></div>
-        </li>
-        <li class="workflow-stage">
-          <span class="stage-number">5.0 · talk</span>
-          <div class="stage-copy">
-            <h3>Transport carries opaque envelopes, not chat text.</h3>
-            <p>A transport can move data but cannot approve a person or add a device. The memory adapter tests loss, duplication, delay, reordering, retry, expiry, and separate mailbox rights; the authenticated Iroh adapter adds experimental connected FastV1 delivery.</p>
-          </div>
-          <div class="stage-proof"><span class="proof-label">Current limit</span><code>no offline or durable network profile</code></div>
-        </li>
-        <li class="workflow-stage">
-          <span class="stage-number">6.0 · end</span>
-          <div class="stage-copy">
-            <h3>Removing a device blocks it from future messages.</h3>
-            <p>The in-memory MLS test proves that a removed device cannot derive later message keys. A future app may delete its own keys and stored copies, but it cannot erase plaintext that another participant saved.</p>
-          </div>
-          <div class="stage-proof"><span class="proof-label">Current evidence</span><code>remove → update → reject</code></div>
-        </li>
-      </ol>
-    </div>
-  </section>
-
-  <section class="section" aria-labelledby="promise-title">
-    <div class="section-inner">
-      <div class="section-head">
-        <h2 id="promise-title">What the design protects—and what it cannot.</h2>
-        <p class="section-lede">
-          Message encryption, identity evidence, network privacy, and local deletion solve different problems. The product must explain each guarantee on its own.
-        </p>
-      </div>
-
-      <div class="split-argument">
-        <article class="argument-pane">
-          <h3>Target protections for the finished product</h3>
-          <ul>
-            <li>Keep message content hidden from mailbox, relay, and realm services.</li>
-            <li>Stop copied invitations or substituted device keys from silently changing membership.</li>
-            <li>Never let Private mode silently fall back to a more revealing transport.</li>
-            <li>Use a new cryptographic identity for each session instead of a permanent chat identity.</li>
-            <li>Limit how much parsing, storage, retry, and unauthenticated work hostile input can trigger.</li>
-          </ul>
-        </article>
-        <article class="argument-pane">
-          <h3>Limits that remain</h3>
-          <ul>
-            <li>A participant can copy, export, photograph, or screenshot plaintext.</li>
-            <li>Malware controlling an unlocked device can read what the user can read.</li>
-            <li>Proof that someone controls an account does not prove they are trustworthy.</li>
-            <li>Different transport modes expose different amounts of IP, timing, and volume metadata.</li>
-            <li>A network or service operator can still refuse or disrupt service.</li>
-          </ul>
-        </article>
+      <div class="artwork">
+        <img src={sitePath('/terminals.png')} alt="Two smiling pixel computers exchange messages over a cable with a padlock." width="256" height="184" fetchpriority="high" />
       </div>
     </div>
   </section>
 
-  <section class="section tight-top" aria-labelledby="proof-title">
-    <div class="section-inner">
-      <div class="trust-line">
-        <strong id="proof-title">Check the evidence behind each claim.</strong>
-        <p>
-          The repository marks each property as implemented and tested, required but unimplemented, proposed, deferred, or out of scope. This site uses the same evidence states.
-        </p>
-        <a class="text-link" href={sitePath('/security/')}>Read the security model →</a>
+  <section class="principles" aria-label="Session basics">
+    <div class="container basics">
+      <article>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 1h8v2h2v8h-2v2h-1v1h4v2h2v2h1v4H2v-4h1v-2h2v-2h4v-1H8v-2H6V3h2z"/>
+          <path fill="var(--paper)" d="M9 3h6v2h1v5h-2v2h-4v-2H8V5h1z"/>
+          <path fill="var(--accent)" d="M5 18h2v-2h10v2h2v2H5z"/>
+        </svg>
+        <div>
+          <h2>No accounts</h2>
+          <p>No phone number, email address or profile required.</p>
+        </div>
+      </article>
+      <article>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 4h18v2h2v14H1V6h2z"/>
+          <path fill="var(--paper)" d="M3 6h18v12H3z"/>
+          <path fill="var(--accent)" d="M3 6h18v2h-3v2h-3v2H9v-2H6V8H3z"/>
+          <path d="M3 7h3v2H3zm3 2h3v2H6zm3 2h6v2H9zm6-2h3v2h-3zm3-2h3v2h-3z"/>
+        </svg>
+        <div>
+          <h2>Invite only</h2>
+          <p>The invitation lets someone ask to join. You decide whether to let them in.</p>
+        </div>
+      </article>
+      <article>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 1h8v2h2v2h1v4h3v13H2V9h3V5h1V3h2z"/>
+          <path fill="var(--paper)" d="M9 3h6v2h2v4H7V5h2z"/>
+          <path fill="var(--accent)" d="M4 11h16v9H4z"/>
+          <path d="M10 13h4v3h-1v2h-2v-2h-1z"/>
+        </svg>
+        <div>
+          <h2>End-to-end encrypted</h2>
+          <p>Your computer encrypts each message. Your guest’s computer decrypts it.</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="container walkthrough" id="session-flow" aria-labelledby="flow-title">
+    <div class="guide">
+      <p class="eyebrow">Terminal chat</p>
+      <h2 id="flow-title">How it works</h2>
+      <p>Run the test build on two computers. One person hosts and the other joins.</p>
+      <a class="button" href={sitePath('/architecture/')}>Explore the architecture <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="steps">
+      {steps.map(({ title, detail }, i) => (
+        <details open={i === 0}>
+          <summary><span class="number">0{i + 1}</span>{title}</summary>
+          <p>{detail}</p>
+        </details>
+      ))}
+    </div>
+  </section>
+
+  <section id="protections" aria-labelledby="limits-title">
+    <div class="container limits">
+      <div>
+        <p class="eyebrow">Privacy limits</p>
+        <h2 id="limits-title">Before you try it</h2>
+      </div>
+      <div>
+        <p>Keep sensitive information out of test chats. Public Iroh services may see your IP address and when you connect. Messages can remain visible in both terminals.</p>
+        <a href={sitePath('/security/')}>See what encryption protects <span aria-hidden="true">→</span></a>
       </div>
     </div>
   </section>
 </BaseLayout>
+
+<style>
+  .introduction { overflow: clip; }
+  .opening {
+    display: grid;
+    grid-template-columns: 1.04fr 1fr;
+    align-items: center;
+    gap: 3%;
+    padding-block: clamp(4rem, 6.4vw, 6rem);
+  }
+  .build-link {
+    display: inline-flex;
+    align-items: center;
+    gap: .55rem;
+    font: 600 .75rem/1.4 var(--mono);
+    padding: .22rem .6rem .22rem .25rem;
+    border: 1px solid #ccc9bd;
+    border-radius: var(--radius);
+    text-decoration: none;
+    color: var(--ink);
+  }
+  .build-link:hover { border-color: var(--ink); }
+  .build-link span {
+    background: #ffdbbf;
+    padding: .12rem .36rem;
+    border-radius: 3px;
+  }
+  h1 {
+    margin-block: 1.55rem 1.35rem;
+    font-size: clamp(3rem, 7.15vw, 5.95rem);
+    font-weight: 800;
+    line-height: .99;
+    letter-spacing: -.06em;
+  }
+  h1 span { display: block; color: #e74a17; }
+  .summary {
+    max-width: 31rem;
+    text-wrap: pretty;
+    font-size: clamp(1.1rem, 1.5vw, 1.3rem);
+    letter-spacing: -.016em;
+    line-height: 1.55;
+    color: #484a43;
+  }
+  .actions { display: flex; gap: .75rem; margin-block: 2rem 1rem; flex-wrap: wrap; }
+  .test-note { color: var(--muted); font-size: .875rem; }
+  .test-note a { text-decoration: underline; text-underline-offset: .2em; }
+  .artwork { position: relative; isolation: isolate; }
+  .artwork::before {
+    content: "";
+    position: absolute;
+    inset: -35% -35%;
+    z-index: -1;
+    background: radial-gradient(#bfb9a7 1px, transparent 1.2px) center / 19px 19px;
+    mask-image: radial-gradient(ellipse, #000 28%, transparent 60%);
+  }
+  .artwork img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .principles { border-block: 1px solid var(--line); background: var(--paper-alt); }
+  .basics { display: grid; grid-template-columns: repeat(3,1fr); padding-block: 2.8rem; }
+  article { display: flex; gap: 1rem; padding-inline: clamp(1rem, 2.6vw, 2.5rem); }
+  article + article { border-left: 1px solid #cfcdc1; }
+  article:first-child { padding-left: 0; }
+  article:last-child { padding-right: 0; }
+  article svg { width: 2.6rem; height: 2.6rem; flex: none; fill: var(--ink); shape-rendering: crispEdges; }
+  article h2 {
+    margin: .25rem 0 .55rem;
+    font-size: clamp(1.1rem,1.6vw,1.35rem);
+    letter-spacing: -.038em;
+    font-weight: 750;
+  }
+  article p { color: var(--muted); font-size: .96rem; line-height: 1.5; }
+  .walkthrough, .limits {
+    display: grid;
+    grid-template-columns: 2fr 3fr;
+    gap: 8%;
+    padding-block: clamp(4rem,7vw,7rem);
+  }
+  .guide h2, .limits h2 { margin-block: 1rem; font-size: clamp(2.4rem,4.2vw,3.5rem); }
+  .guide p:not(.eyebrow), .steps p, .limits p:not(.eyebrow) {
+    color: var(--muted);
+    font-size: 1.08rem;
+  }
+  .guide .button { margin-top: 1.8rem; }
+  .steps { border-top: 1px solid var(--line); }
+  details { border-bottom: 1px solid var(--line); }
+  summary {
+    display: grid;
+    grid-template-columns: 2rem 1fr 1rem;
+    align-items: center;
+    gap: 1rem;
+    list-style: none;
+    font-size: clamp(1.125rem,1.6vw,1.35rem);
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: -.03em;
+    padding-block: 1.4rem;
+    cursor: pointer;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::after {
+    content: "";
+    height: 1rem;
+    background: linear-gradient(currentColor 0 0) center / 100% 2px no-repeat,
+                linear-gradient(currentColor 0 0) center / 2px 100% no-repeat;
+  }
+  details[open] summary::after { background-size: 100% 2px, 0; }
+  summary:hover, .number { color: var(--accent-ink); }
+  .number { font: 600 .9rem var(--mono); letter-spacing: .04em; }
+  .steps p { margin: -.3rem 2rem 1.75rem 3rem; }
+  #protections { background: var(--ink); color: var(--paper); }
+  .limits { padding-block: clamp(3rem,5vw,5rem); }
+  .limits h2 { color: inherit; }
+  .limits .eyebrow { color: #ff986d; }
+  .limits p:not(.eyebrow) { color: #e4e2db; }
+  .limits a { display: inline-block; color: var(--paper); font-weight: 600; margin-top: 1.2rem; }
+  .limits a:hover { color: #ff986d; }
+  @media (max-width: 65rem) {
+    article { flex-direction: column; gap: .5rem; }
+    .actions .button { padding-inline: .9rem; font-size: .925rem; }
+  }
+  @media (max-width: 51rem) {
+    .opening { grid-template-columns: 1fr; gap: 2.5rem; padding-block: 3rem; text-align: center; }
+    h1 { font-size: clamp(2.75rem,13vw,4.9rem); margin-block: 1.2rem 1rem; }
+    .summary { margin-inline: auto; text-wrap: balance; }
+    .actions { justify-content: center; margin-block: 1.5rem .85rem; }
+    .artwork { width: min(100%,26rem); margin-inline: auto; }
+    .artwork::before { inset-block: -22%; }
+    .walkthrough, .limits { grid-template-columns: 1fr; gap: 2rem; }
+    .limits { gap: .5rem; }
+  }
+  @media (max-width: 43rem) {
+    .basics { grid-template-columns: 1fr; padding-block: .7rem; }
+    article { flex-direction: row; padding: 1.25rem 0; gap: 1rem; }
+    article + article { border-left: none; border-top: 1px solid var(--line); }
+    article h2 { font-size: 1.2rem; }
+    .steps p { margin-inline: 0; font-size: 1rem; }
+    summary { gap: .5rem; }
+  }
+  @media (max-width: 25rem) {
+    .actions { gap: .5rem; }
+    .actions .button { padding-inline: .7rem; font-size: .875rem; gap: .4rem; }
+    .summary { font-size: 1.03rem; }
+  }
+  @media (max-width: 22rem) {
+    .actions .button { width: 100%; }
+  }
+</style>
