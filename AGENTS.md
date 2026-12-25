@@ -13,6 +13,9 @@ Never infer anonymity, deletion, interoperability or production readiness.
 
 ## Security requirements
 
+Use the [security invariants](docs/SECURITY_INVARIANTS.md) to identify the
+owner, forbidden side effects and evidence limits for changes to these boundaries.
+
 - Clients own keys. Generate fresh session-scoped credentials and keys for
   each new join. Separate admission, rendezvous, opaque delivery and MLS. Only MLS
   grants membership. Choose identity and transport independently.
