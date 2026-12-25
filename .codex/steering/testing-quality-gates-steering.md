@@ -12,6 +12,9 @@ and adapter boundaries.
 - Treat captured wire objects and persisted state as evidence: assert that they
   contain no plaintext, group key material, bearer capability, or provider token.
 - Use live services only in explicitly named integration suites.
+- Map first-contact cases to [existing evidence](../../docs/plans/FIRST_CONTACT_GAP_REVIEW.md).
+  Separate modeled outcomes, human decisions, local integration, deployed
+  measurements and interoperability. Test forbidden effects on both clients.
 
 ## Before Finishing Work
 
@@ -37,7 +40,8 @@ If a command cannot run locally, document why and the risk that remains.
 - Security-boundary changes include positive, negative, and adversarial tests.
 - Membership tests prove new members cannot read past epochs and removed members
   cannot read future epochs.
-- Persistence tests prove restore correctness and reject stale-state rollback.
+- Separate application-crash recovery from stale-snapshot rollback. Keep
+  rollback protection open until evidenced under [ADR 0029](../../docs/adr/0029-split-phase-one-crash-atomicity-from-rollback-resistance.md).
 - Transport tests operate on opaque envelopes and exercise loss, duplication,
   reordering, replay, and bounded-resource failure.
 - Docs and ADRs reflect changes to setup, commands, protocol, or security claims.

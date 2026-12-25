@@ -73,7 +73,7 @@ Terminal chat
 Run the test build on two computers. One person hosts and the other joins.
 Explore the architecture →
 01 Send a private invitation
-Press H to host. Send your guest the invitation file privately. The host waits up to five minutes for a request.
+Press H to host. Send the file privately to your guest. The host waits up to five minutes for a request.
 02 Open the invitation
 Your guest presses J and enters the path to the invitation file to request access.
 03 Compare codes
@@ -241,6 +241,7 @@ Roadmap
 Contribute
 ## RC9 test builds
 Choose the same tool on both computers. Each person downloads the version for their operating system.
+See the eight Mac/Linux test runs.
 ### Terminal chat
 Choose `sessionctl-chat` to talk. Share the invitation privately. A waiting host can type `/new` in a menu session to replace it. Approve only if the codes match and you trust your guest.
 Read the chat guide ↗
@@ -254,17 +255,17 @@ The
 Phase 1 test report
 lists the tested revision and remaining limits. Online delivery through `transport-iroh` is experimental.
 ## Project roadmap
-We’re testing the terminal version before choosing a desktop interface. The order may change, and we haven’t set release dates.
+The terminal is our first client. Our goal is for different apps to work together and for people to choose who runs each service.
 Phase 1
 Protocol prototype — Invitations, two-person encryption, invalid input, delivery failures and restart tests passed on Linux, macOS and Windows.
 complete
 Current work
-Usability testing —
-RC9 passed six standard Mac/Linux runs and two extra conversations.
-Next, help hosts find the right file and guests review it before connecting.
+First contact — We’re using
+29 scenarios
+to check who can join, what each person can verify and how a conversation handles interruptions.
 in progress
 Phase 2
-Optional identity checks — An offline demo uses fictional GitHub accounts. Live account checks are planned.
+Optional identity checks — Test account checks with simulated GitHub accounts before connecting to GitHub. Keep invitations working without an account.
 planned
 Phase 3
 Message delivery — Add offline mailboxes, direct and relayed delivery, and self-hosting.

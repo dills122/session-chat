@@ -1,5 +1,10 @@
 # sessionctl
 
+The terminal is one experimental client of the [planned platform](../../docs/PRODUCT_V2.md).
+Use the [scripted client](#scripted-client) for repeatable protocol evidence.
+The controls below describe current source. For the RC9 download follow the
+[build guide](TERMINAL_BUILD.md).
+
 ## Interactive terminal chat
 
 Use the same revision on both machines. Build once before starting the host.
@@ -52,7 +57,8 @@ The older direct `join` command still requires a separate import.
    a guest requests access to replace the invitation. Send the new file.
    Copies of the old file cannot join the new session.
    After timeout and cleanup, choose **H** in the menu for a fresh invitation.
-2. Compare the twelve hexadecimal digits on both screens through that trusted channel.
+2. Compare the twelve hexadecimal digits independently over a separate
+   trusted channel. If you cannot check with the intended guest, decline.
    While approval is pending, either person can type `/verify` to see the
    same code again. The code identifies the request. The host checks
    possession of the invitation. The guest's identity remains unverified.

@@ -29,7 +29,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     <div class="section-inner">
       <div class="section-head">
         <h2 id="now-title">RC9 test builds</h2>
-        <p class="section-lede">Choose the same tool on both computers. Each person downloads the version for their operating system.</p>
+        <p class="section-lede">Choose the same tool on both computers. Each person downloads the version for their operating system. <a href="https://github.com/dills122/session-chat/blob/master/docs/evidence/rc9-mac-droplet.md">See the eight Mac/Linux test runs.</a></p>
       </div>
       <div class="split-argument">
         <article class="argument-pane">
@@ -56,12 +56,12 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     <div class="section-inner">
       <div class="section-head">
         <h2 id="roadmap-title">Project roadmap</h2>
-        <p class="section-lede">We’re testing the terminal version before choosing a desktop interface. The order may change, and we haven’t set release dates.</p>
+        <p class="section-lede">The terminal is our first client. Our goal is for different apps to work together and for people to choose who runs each service.</p>
       </div>
       <dl class="roadmap">
         <div class="roadmap-row"><dt><span class="phase-code">Phase 1</span><br />Protocol prototype</dt><dd>Invitations, two-person encryption, invalid input, delivery failures and restart tests passed on Linux, macOS and Windows.</dd><dd class="crate-state">complete</dd></div>
-        <div class="roadmap-row current"><dt><span class="phase-code">Current work</span><br />Usability testing</dt><dd><a href="https://github.com/dills122/session-chat/blob/master/docs/evidence/rc9-mac-droplet.md">RC9 passed six standard Mac/Linux runs and two extra conversations.</a> Next, help hosts find the right file and guests review it before connecting.</dd><dd class="crate-state">in progress</dd></div>
-        <div class="roadmap-row"><dt><span class="phase-code">Phase 2</span><br />Optional identity checks</dt><dd>An offline demo uses fictional GitHub accounts. Live account checks are planned.</dd><dd class="crate-state">planned</dd></div>
+        <div class="roadmap-row current"><dt><span class="phase-code">Current work</span><br />First contact</dt><dd>We’re using <a href="https://github.com/dills122/session-chat/blob/master/docs/plans/FIRST_CONTACT_GAP_REVIEW.md">29 scenarios</a> to check who can join, what each person can verify and how a conversation handles interruptions.</dd><dd class="crate-state">in progress</dd></div>
+        <div class="roadmap-row"><dt><span class="phase-code">Phase 2</span><br />Optional identity checks</dt><dd>Test account checks with simulated GitHub accounts before connecting to GitHub. Keep invitations working without an account.</dd><dd class="crate-state">planned</dd></div>
         <div class="roadmap-row"><dt><span class="phase-code">Phase 3</span><br />Message delivery</dt><dd>Add offline mailboxes, direct and relayed delivery, and self-hosting.</dd><dd class="crate-state">planned</dd></div>
         <div class="roadmap-row"><dt><span class="phase-code">Phase 4</span><br />Desktop app</dt><dd>Bring text chat, invitation links and controls for saved messages to macOS, Windows and Linux.</dd><dd class="crate-state">planned</dd></div>
         <div class="roadmap-row"><dt><span class="phase-code">Phases 5–6</span><br />Privacy and credentials</dt><dd>Test a Private mode and a way to join with portable credentials.</dd><dd class="crate-state">planned experiments</dd></div>

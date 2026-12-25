@@ -3,7 +3,8 @@
 ## Scope And Enforcement
 
 Use this guidance for retained JavaScript under `scripts/` and
-`spikes/sealed-invitation-provider/`.
+`spikes/sealed-invitation-provider/`. For the separate Astro site, use the
+[site checks](../../Readme.md#project-site) and its own locked npm dependencies.
 
 Repository-specific instructions and closer-scoped steering take precedence.
 

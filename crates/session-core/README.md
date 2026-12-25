@@ -49,3 +49,36 @@ Encoded invitation bytes are caller-owned bearer-secret buffers.
 cargo test -p session-core --all-features --locked --offline
 cargo clippy -p session-core --all-targets --all-features --locked --offline -- -D warnings
 ```
+
+### Invitation model pilot
+
+Run the three examples and 64 fixed-seed histories during a registry change.
+The regular workspace and coverage tests discover this integration target.
+
+```sh
+cargo test -p session-core --test invitation_model --locked --offline -- --nocapture
+```
+
+The [model](tests/invitation_model.rs) starts with v2 invitation A and an
+empty slot B. Each issue action uses v1 so an expired ID can be reused.
+Handles are numbered from zero in the order they are acquired. Releasing
+or consuming one removes it from that list even when the attempt fails.
+Each step compares the outcome, retained count, lifecycle of both IDs and
+validity of every remaining handle against [ADR 0008](../../docs/adr/0008-use-an-inviter-owned-transactional-invitation-lifecycle.md).
+
+Scheduled and manually dispatched Linux CI also runs 512 longer histories.
+Use the decimal Actions run ID as `INVITATION_MODEL_SEED` to replay one of
+those runs. In PowerShell, use `$env:INVITATION_MODEL_SEED = "20261225"`
+in place of the export.
+
+```sh
+export INVITATION_MODEL_SEED=20261225
+cargo test -p session-core --test invitation_model --locked --offline -- --ignored --exact extended_histories --nocapture
+```
+
+On failure, keep the revision, seed, capacity and reduced action list.
+Replay the list as a named test with `replay` before editing the implementation.
+Check the expected transition against the contract. Keep real invitation
+data, generated IDs and credentials out of diagnostics and reports.
+See the [pilot results](../../docs/evidence/invitation-model-pilot.md) for
+the comparison with the existing examples and the limits of this check.

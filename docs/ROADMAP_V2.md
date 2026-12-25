@@ -1,57 +1,62 @@
 # Session Chat 2.0 roadmap
 
-Proposed sequence. Each phase needs a runnable slice and evidence for its
-own claims. A release candidate is a test build.
+The goal is an open platform for temporary two-person conversations.
+Independent clients should be able to follow the same protocol and use
+separately operated services. Each phase needs a runnable slice and evidence
+for its own claims. The terminal is our first client. A release candidate
+is a test build.
 
 <!-- current-claim:fast_v1_delivery=implemented_experimental -->
 
 ## Current target
 
-**RC10 proposal — make it easier to start the right conversation.**
-A host should be able to find the current file without navigating a
-temporary directory. A guest should know what will happen before connecting.
-
-[RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9)
-shipped invitation replacement (`/new`) and local code review (`/verify`).
-[All eight automated Mac/Linux runs](evidence/rc9-mac-droplet.md) passed.
-The [GitHub example](adr/0039-preview-github-targeting-offline.md) uses
-synthetic accounts and ships only in source. Live GitHub admission remains open.
+**Prove the platform flows before investing in another client.** Start with
+a reporter and a source who already have a trusted introduction. The
+[29 scenarios](plans/FIRST_CONTACT_SCENARIOS.md) also cover maintainers,
+civil society contacts and self-hosted groups. Use invented data in the
+existing headless and terminal tools. The experimental builds are unsuitable
+for sensitive conversations.
 
 ### Build queue
 
-Three small PRs in priority order. Keep Chat terminal-based on Windows,
-macOS and Linux. Preserve the confidential file format, independent code
-comparison and explicit [host decision](adr/0038-interactive-fast-terminal.md#host-approval).
+The [coverage review](plans/FIRST_CONTACT_GAP_REVIEW.md) records the evidence
+and the next test for every case. This order prioritizes work within the
+phase gates below. Research can proceed ahead of a live integration.
 
-1. **Find the invitation.** Let a waiting menu host type `/show` to reveal
-   the current file in the system file manager. If unavailable, show the
-   path and time left as `/invite` does. Use the host’s own path through a
-   narrow platform adapter. Never execute the file, invoke a shell or make
-   another copy. After `/new`, show only the replacement. Keep the original
-   wait running and stop offering the command at approval. Check that
-   closing the session leaves no missing-folder alert.
-2. **Review before connecting.** After **J** checks the file offline,
-   ask for `/join` as direct `open` already does. Explain that the sender is
-   unverified and Fast can expose addresses and timing. An empty line cancels.
-   Cancellation must clean up the private copy, leave the download intact
-   and make no network request. Keep the separate RC6 import path working.
-   Update the menu driver in this PR so it confirms only after review.
-3. **Let the guest decide what to share.** Extend the source-only
-   [GitHub preview](IDENTITY_AND_ADMISSION.md#try-the-offline-preview)
-   with a guest view before host review. Show the simulated destination,
-   what is known about the inviter and which account and device facts
-   would be shared. Stop before creating proof if the guest declines or
-   the destination differs from the expected host in the fixture. Only a
-   matching test account with guest consent reaches host review.
-   Keep same-name refusal, expiry and replay checks. No OAuth, real
-   credentials, membership or fallback to a secret invitation.
+| Order | Deliverable | Evidence needed to advance |
+| --- | --- | --- |
+| 1 | [Forwarded invitation test](plans/FIRST_CONTACT_GAP_REVIEW.md#first-implementation-ticket) | Distinguish copied proof from a fresh request by another holder. Check decline, mistaken approval, timeout and recovery after commit. |
+| 2 | [Local policy and lifecycle decision table](plans/FIRST_CONTACT_VALIDATION.md#policy-and-lifecycle-deliverable) | On both clients, decide before starting endpoints or contacting providers. Test forbidden effects, independent deadlines and no downgrade during retry. |
+| 3 | Second admission provider in the laboratory | Signed synthetic guest proof can reach review. Refusal, replay and provider failure leave capability chat independent. |
+| 4 | Recipient authentication research | Specify how the guest establishes an expected recipient before contact and checks the actual MLS creator before readiness. Keep unsupported claims unavailable. |
+| 5 | Mailbox ownership and recovery contracts | Separate the invitation store, one-time Welcome and reusable queues. Specify scoped rights, checkpoint binding and how to detect stale restores or reset trust. |
+| 6 | Delayed join across components | Recover one authoritative result across lock, duplicate delivery, expiry and crash. Never acknowledge an uncommitted import. |
+| 7 | Independent hosting and client interoperability | Change one operator or implementation at a time, repeat common fixtures and measure actual network effects and recovery. |
 
-The first two changes can ship independently. Keep the third outside
-both downloads. Use focused checks and the [existing runner](../infra/do-smoke/README.md).
-For the next hands-on check, have a Windows host find the replacement
-file and a Mac guest cancel once, then join. Confirm the host can still
-approve and both people reach a first reply. Watch for stale folders after
-close. Automated approval cannot establish whether people trust the right guest.
+After the first two items, work on guest evidence, recipient trust and
+mailbox contracts can overlap. Keep the live bridge in Phase 2, durable
+services in Phase 3 and Private route and wallet experiments in Phases 5–6.
+See the [dependency and acceptance plan](plans/FIRST_CONTACT_GAP_REVIEW.md#implementation-order).
+
+### Terminal and release status
+
+[RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9)
+added invitation replacement (`/new`) and local code review (`/verify`).
+[All eight automated Mac/Linux runs](evidence/rc9-mac-droplet.md) passed.
+Windows, human approval and long Mac pastes need separate evidence.
+
+**RC10 test scope.** In the [terminal client](adr/0038-interactive-fast-terminal.md),
+a waiting host can use `/show` to locate the current invitation. The guest
+reviews the file offline before choosing `/join`. In a separate
+[source-only preview](IDENTITY_AND_ADMISSION.md#try-the-offline-preview),
+the guest decides whether to share synthetic account evidence. The example
+cannot grant membership. Neither download uses GitHub admission.
+
+For the hands-on check, have a Windows host find the replacement file and a
+Mac guest cancel once, then join. Compare codes over a separate trusted
+channel before host approval. Check the first reply and watch for stale
+folder alerts after close. Use synthetic data. These checks complement the
+[Droplet runner](../infra/do-smoke/README.md).
 
 ## Guiding approach
 
@@ -103,17 +108,19 @@ as cryptographic state.
 
 ## Early product-validation track
 
-Before desktop selection or Phase 3 completion, test the
-[prototype](PRODUCT_V2.md) with representative users. Record whether they
-distinguish account control from trust, require approval despite valid proof,
-recognize device changes, understand failures and distinguish Fast and Private
-metadata exposure. Results inform UX only. Select the shell in a separate ADR.
+Use the [platform validation plan](plans/FIRST_CONTACT_VALIDATION.md) to
+test transitions, owner responsibilities and refusal paths without a new UI.
+Before desktop selection or Phase 3 completion, check with representative
+participants using synthetic fixtures or the existing headless tools. Test
+whether they distinguish account control from trust, check devices before
+approval and understand failure, metadata and retention. Keep those results
+separate from protocol evidence. Select a shell in a dedicated ADR.
 
 ## Phase 2: prove identity independence
 
-The [offline preview](adr/0039-preview-github-targeting-offline.md) covers signed
-fixtures for subject, verifier, invitation and device mismatches. A shared
-join flow is still open. Resolve [OAuth and bridge trust](RESEARCH_BACKLOG.md#github-identity)
+Build on the isolated synthetic example with provider-level signed test
+attestations and negative fixtures for the wrong subject, verifier,
+invitation or device. Resolve [OAuth and bridge trust](RESEARCH_BACKLOG.md#github-identity)
 before live integration. A minimal GitHub bridge must leave capability
 admission working unchanged.
 

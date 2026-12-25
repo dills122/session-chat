@@ -25,6 +25,23 @@ Content security and network-metadata privacy are separate properties:
 - A mixnet can reduce traffic correlation at the cost of latency, complexity,
   and weaker delivery semantics.
 
+## Selection and failure cases
+
+Use [P01–P03 and D08](plans/FIRST_CONTACT_GAP_REVIEW.md) to test the
+[profile contract](specs/TRANSPORT_ABSTRACTION_V1.md). A host may start an
+endpoint before a guest appears. Check allowed effects separately on both
+clients before startup, discovery, sign-in, connection and every retry.
+If a required Private route is unavailable, refuse without a Fast attempt.
+A retryable provider error gives no permission to change profile or operator.
+
+The current Fast experiment does not implement this cross-profile policy.
+For a fresh session on another operator, require fresh scoped rights and
+test a successful same-scope resume before interpreting negative results.
+[ADR 0032](adr/0032-reject-unbound-adapter-checkpoints.md) requires both
+experimental adapters to refuse checkpoint-bound polls. An unbound retry
+cannot demonstrate durable resume. Keep one-time Welcome delivery and
+reusable session queues separate.
+
 ## Transport profiles
 
 | Profile | Proposed implementation | Primary benefit | Primary cost |

@@ -18,6 +18,11 @@ Prove each security invariant at its smallest boundary, then repeat
 scenarios through processes, storage, real transports and supported platforms.
 Use these layers, scenario IDs, evidence requirements and gates throughout.
 
+The [first-contact review](FIRST_CONTACT_GAP_REVIEW.md) maps user scenarios
+to the canonical IDs below. Keep the two sets distinct. A user scenario may
+need several test layers or a human decision. Record the revision, topology
+and limits of the evidence, including what each actor could observe.
+
 ## Principles
 
 - Require fast deterministic unit or contract tests on PRs for every invariant.

@@ -81,8 +81,9 @@ new destination. For `join`, replace `HOST_ID` with that ID.
 
 While approval is pending, either person can type `/verify` to see the
 same code again. The host also sees the time left. This does not restart
-the clock. Compare the codes through the trusted channel. A match alone
-cannot verify the guest’s identity. If they match and you trust the guest, type **`/approve`**
+the clock. Compare the codes independently over a separate trusted channel.
+If you cannot check, decline. A match alone cannot verify the guest’s
+identity. If they match and you trust the guest, type **`/approve`**
 on the **host only** within 60 seconds. You can leave off the code. Otherwise use
 `/reject`. The guest waits for **Connected** or types `/quit` to cancel.
 

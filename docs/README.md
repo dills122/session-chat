@@ -1,15 +1,24 @@
 # Session Chat 2.0 design documents
 
-> Publish the door, not the key.
+Session Chat aims to support independently built clients and separately
+hosted services for temporary two-person conversations. The terminal is the
+first client. A working component is evidence only for the path tested.
 
-Session Chat aims to give two people a disposable, end-to-end encrypted
-conversation. Admission (capability, account, credential or manual review)
-and delivery privacy are independent. The design extends beyond today's code.
+## Where to start
+
+- [Product goals](PRODUCT_V2.md) define the use cases and limits.
+- [Roadmap](ROADMAP_V2.md#build-queue) sets the engineering order.
+- [Scenario review](plans/FIRST_CONTACT_GAP_REVIEW.md) maps each case to
+  evidence and gaps. Start with the [forwarded invitation](plans/FIRST_CONTACT_GAP_REVIEW.md#first-implementation-ticket).
+- [Architecture](ARCHITECTURE_V2.md) and [ADRs](adr/) govern
+  boundaries. Research notes inform decisions and carry no release authority.
+- [Audit brief](INDEPENDENT_AUDIT_BRIEF.md#claims-and-evidence-ledger)
+  and [release status](ROADMAP_V2.md#terminal-and-release-status) bound claims.
 
 ## Current implementation
 
 See the [RC9 Mac/Linux results](evidence/rc9-mac-droplet.md) and
-[RC10 build queue](ROADMAP_V2.md#build-queue).
+[terminal release status](ROADMAP_V2.md#terminal-and-release-status).
 
 [Download RC9](https://github.com/dills122/session-chat/releases/tag/v0.1.0-rc.9)
 for Windows x64, Apple silicon or Linux x64. Choose the same tool and revision
@@ -53,6 +62,7 @@ laboratory pass on `5a220bd9376d51b9b3943e997fc5c93ddcfa91ca`.
 See the [closeout review](evidence/phase1-closeout-review.md) for scope.
 Later changes need their own evidence.
 
+- [Platform validation](plans/FIRST_CONTACT_VALIDATION.md) · [Scenario catalog](plans/FIRST_CONTACT_SCENARIOS.md) · [Evidence and gaps](plans/FIRST_CONTACT_GAP_REVIEW.md)
 - [Phase 1 protocol laboratory closeout plan](plans/PHASE1_PROTOCOL_CLOSEOUT.md)
 - [Transport abstraction implementation plan](plans/TRANSPORT_ABSTRACTION_IMPLEMENTATION.md)
 - [Real-world end-to-end security test strategy](plans/REAL_WORLD_E2E_TESTING.md)
@@ -68,9 +78,15 @@ Later changes need their own evidence.
 
 ### Research by topic
 
+- [Designing for people facing targeted surveillance](research/HIGH_RISK_COMMUNICATIONS.md) · [Build and evaluation plan](research/HIGH_RISK_BUILD_PLAN.md)
+  - [Who should prove their identity first?](research/RECIPIENT_AUTHENTICATION.md)
+  - [Source protection and user needs](research/HIGH_RISK_USER_NEEDS.md) · [Messenger architectures](research/PRIVATE_MESSENGER_ARCHITECTURES.md) · [Independent hosting and trust](research/INDEPENDENT_TRUST_SERVICES.md)
+- [Starting a two-person chat with one invitation](research/FIRST_CONTACT_AND_INVITATIONS.md)
+- [First contact across roadmap phases and security gates](research/FIRST_CONTACT_ROADMAP_REVIEW.md)
 - [Transport and security technology landscape](research/TRANSPORT_SECURITY_LANDSCAPE_2026-08-20.md)
 - [Transport dispatch and mailbox semantics research](research/TRANSPORT_DISPATCH_AND_MAILBOX_SEMANTICS_2026-08-24.md)
 - [Adverse trace and conformance research](research/TRANSPORT_ADVERSE_TRACE_AND_CONFORMANCE_2026-08-25.md)
+- [State-machine testing and fuzzing for Session Chat](research/STATE_MACHINE_TESTING_AND_FUZZING.md)
 - [Receive cursor and mailbox lifecycle research](research/TRANSPORT_RECEIVE_CURSOR_LIFECYCLE_2026-08-25.md)
 - [Welcome delivery coordinator research](research/WELCOME_DELIVERY_COORDINATOR_2026-08-25.md)
 - [HPKE and capability join-request research](research/HPKE_JOIN_REQUEST_PROFILE.md)
