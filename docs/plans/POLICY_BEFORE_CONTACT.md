@@ -1,7 +1,7 @@
 # Policy before contact
 
 2026-12-25 · Decision table for [#480](https://github.com/dills122/session-chat/issues/480),
-checked against source at `479e4fd`.
+checked against source at `479e4fd`. Rows changed by [#481](https://github.com/dills122/session-chat/issues/481) say so.
 
 Each client decides whether it may make contact, using its own policy,
 before it starts an endpoint or calls a provider. This table says who decides,
@@ -9,8 +9,8 @@ on what evidence, what may happen next and what must not. Different clients
 can implement it without sharing code. It covers P01, P02, A05, B05 and D07
 from the [scenario catalog](FIRST_CONTACT_SCENARIOS.md).
 
-This is a design contract. It adds no wire field, trust authority or running
-check. Most of the policy gate does not exist yet. [Current behavior](#current-behavior-and-gaps)
+This is a design contract. It adds no wire field or trust authority. The
+terminal applies its startup rows. Most later rows have no gate yet. [Current behavior](#current-behavior-and-gaps)
 separates what the code does from what remains open. All values are synthetic.
 
 ## Which routes are eligible
@@ -313,9 +313,9 @@ exists on this path. A component check does not establish the whole flow.
 
 | Rows | Status | What the code does at `479e4fd` | Missing, and where it is tracked |
 | --- | --- | --- | --- |
-| K1–K10 | Gap | The [binders](../../crates/session-transport/src/profile.rs) accept one profile with no fallback list and [reject mismatches](../../crates/session-transport/tests/profile_binding.rs). Only tests call them. No client binds a profile before opening an endpoint. | Route policy above the adapter, [#481](https://github.com/dills122/session-chat/issues/481). No realm policy or authority exists. |
-| S1-H | Gap | Choosing Host is an explicit choice of Fast. [`run_role`](../../apps/sessionctl/src/l1_process/chat.rs) then binds the public endpoint before `host_session` creates an invitation. | Local policy decision before binding, [#481](https://github.com/dills122/session-chat/issues/481) |
-| S2-G, S4-G contact | Partial | The guest [verifies the file and host binding](../../apps/sessionctl/src/l1_process/chat_invitation.rs) before binding. [Cancelling review makes no connection](../../apps/sessionctl/tests/terminal_chat.rs). Validity uses a fixed laboratory time. | Route policy and real time, [#481](https://github.com/dills122/session-chat/issues/481). No independent recipient expectation, [#485](https://github.com/dills122/session-chat/issues/485). |
+| K1–K10 | Partial | Since #481, [`decide_route_v1`](../../crates/session-transport/src/route_policy.rs) takes the intersection and binds one profile. [Tests](../../crates/session-transport/tests/route_policy.rs) cover each row and every combination of profile statements. | The realm and invitation inputs are synthetic. No realm authority exists, the terminal passes "not required" and today's invitation is always silent. |
+| S1-H | Enforced in the terminal | Since #481, [`run_role`](../../apps/sessionctl/src/l1_process/chat.rs) needs a permit before it creates a runtime, endpoint or invitation. [Offline tests](../../apps/sessionctl/src/l1_process/chat/route.rs) run the real host role with no guest present. | Choosing Host is still the explicit choice of Fast. The terminal has no setting for another profile. `sessionctl-net` and `sessionctl-fast-adapter` start public endpoints without this check. |
+| S2-G, S4-G contact | Partial | The guest [verifies the file and host binding](../../apps/sessionctl/src/l1_process/chat_invitation.rs) before binding. [Cancelling review makes no connection](../../apps/sessionctl/tests/terminal_chat.rs). Since #481, the guest role needs its own permit after that check and before an endpoint, [even with a valid invitation](../../apps/sessionctl/src/l1_process/chat/route.rs). | Invitation validity uses a fixed laboratory time. Policy is not read again between endpoint startup and connection. No independent recipient expectation, [#485](https://github.com/dills122/session-chat/issues/485). |
 | S3 | Partial | Live admission supports [secret capability only](../../crates/session-admission/src/lib.rs), so there is no provider to call. The [GitHub example](../adr/0039-preview-github-targeting-offline.md) is offline and separate. | Refusal and issuer egress with a second provider, [#483](https://github.com/dills122/session-chat/issues/483) and [#484](https://github.com/dills122/session-chat/issues/484) |
 | S4-H reserve, approve | Enforced | [Admission](../../crates/admission-capability/tests/capability_approval.rs) rechecks request, endpoint and invitation expiry at decision, prepare and apply. The [prompt test](../../apps/sessionctl/src/l1_process/chat.rs) covers just before, equality and after. | Prompt behavior across system sleep is untested. Human comparison cannot be observed. |
 | S4-H commit | Partial | [`commit_inviter`](../../crates/storage-sqlcipher/src/transactions.rs) samples elapsed time after taking the lock and rechecks before writing. [One test](../../crates/storage-sqlcipher/tests/durable_authorization.rs) lets a request expire between staging and commit. | [Rounding down](#rounding-elapsed-time) can accept a commit less than one second late. The wait for the store mutex before the staging reading is not counted and has no bound. The clock is not injected, and system sleep is not covered. [#398](https://github.com/dills122/session-chat/issues/398). |
@@ -377,7 +377,14 @@ row IDs only. The route cases precede `E2E-PRIVATE-001`. Late approval belongs
 to `E2E-JOIN-002`, and delivery expiry to `E2E-MSG-002` and `E2E-RETENTION-001`
 in the [test catalog](REAL_WORLD_E2E_TESTING.md#canonical-scenario-catalog). A zero count from a test double is local evidence, not a packet capture.
 
+The #481 tests count three terminal operations: endpoint construction, waiting
+for a relay path, and lookup with connection. Attempts count before they can
+fail. Iroh performs DNS and directory work inside those calls, so they have no
+separate counters. The terminal has no identity-provider call to count.
+
 ```sh
+cargo test --locked --offline -p session-transport --test route_policy
+cargo test --locked --offline -p sessionctl --lib l1_process::chat::route
 node scripts/check-repository.mjs
 git diff --check
 ```

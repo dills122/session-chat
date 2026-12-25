@@ -36,7 +36,9 @@ A retryable provider error gives no permission to change profile or operator.
 The [policy before contact table](plans/POLICY_BEFORE_CONTACT.md) lists the
 required evidence and first prohibited effect at each step.
 
-The current Fast experiment does not implement this cross-profile policy.
+The Fast terminal [checks local policy](../crates/session-transport/src/route_policy.rs)
+on each client before endpoint startup. Its only permitted choice is explicit
+Fast. Other Fast evidence tools and delivery retries do not use this check.
 For a fresh session on another operator, require fresh scoped rights and
 test a successful same-scope resume before interpreting negative results.
 [ADR 0032](adr/0032-reject-unbound-adapter-checkpoints.md) requires both

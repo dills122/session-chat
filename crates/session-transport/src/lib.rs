@@ -10,6 +10,7 @@ mod lifecycle;
 mod outbox_port;
 mod profile;
 mod receive_state;
+mod route_policy;
 mod supervisor;
 
 pub use capability::{
@@ -55,6 +56,10 @@ pub use receive_state::{
     AcknowledgementLeaseV1, CommittedReceivePageV1, DeduplicationOutcomeV1,
     ReceiveCheckpointRevision, ReceiveCheckpointV1, ReceivePageCommitV1, ReceiveStateContractError,
     ReceiveStateOwnerPort, ResynchronizationReasonV1, ResynchronizationRequestV1,
+};
+pub use route_policy::{
+    InvitationRouteV1, LocalRoutePolicyV1, ProviderRouteV1, RealmRouteV1, RouteInputsV1,
+    RoutePermitV1, RouteRefusalV1, decide_route_v1,
 };
 pub use supervisor::{
     BlockingFutureSupervisor, CancellationHandle, SupervisionError, ThreadDispatchControl,

@@ -1,6 +1,7 @@
 //! Single-use two-party terminal session over the explicit Fast link.
 
 mod reveal;
+mod route;
 
 use super::chat_invitation::prepare_join;
 use super::ipc::{IpcFrame, read_bounded_regular_file};
@@ -10,6 +11,7 @@ use super::terminal_menu::{Choice, INVALID_SELECTION, menu};
 use super::{MAX_IPC_FRAME_BYTES, NETWORK_OPERATION_WAIT as IO_WAIT, OPERATOR_HANDOFF_WAIT};
 use crate::{MAILBOX_EXPIRES_AT, SessionCtlError, StageResult, random_nonzero, stage};
 use admission_capability::ManualApprovalDecision;
+use route::{N0, NO_ROUTE, PublicFast, Reach, RoutePolicy};
 use session_crypto::{MessageEvent, MessageSession, ProtectedMessage};
 use session_protocol::OpaqueEnvelope;
 use std::{
@@ -168,6 +170,9 @@ fn app(
         match outcome {
             Ok(()) => {}
             Err(SessionCtlError::Stage("join declined")) => (ui.show)("Join declined."),
+            Err(SessionCtlError::Stage(NO_ROUTE)) => {
+                (ui.show)("No permitted route. No connection was attempted.");
+            }
             Err(SessionCtlError::Stage(
                 reason @ ("hosting cancelled"
                 | "join cancelled"
@@ -194,13 +199,25 @@ fn app(
 }
 
 fn session(role: ChatRole<'_>, ui: &mut Terminal<'_>, reveal: Reveal<'_>) -> Result<()> {
+    session_on(&RoutePolicy::explicit_fast(), &N0, role, ui, reveal)
+}
+
+fn session_on(
+    policy: &RoutePolicy,
+    network: &impl PublicFast,
+    role: ChatRole<'_>,
+    ui: &mut Terminal<'_>,
+    reveal: Reveal<'_>,
+) -> Result<()> {
     let mut root = ProcessRoot::new()?;
-    let result = run_role(role, ui, root.path(), reveal);
+    let result = run_role(policy, network, role, ui, root.path(), reveal);
     root.cleanup()?;
     result
 }
 
 fn run_role(
+    policy: &RoutePolicy,
+    network: &impl PublicFast,
     role: ChatRole<'_>,
     ui: &mut Terminal<'_>,
     root: &Path,
@@ -217,13 +234,18 @@ fn run_role(
         }
         _ => {}
     }
+    // Local checks above make no contact. Nothing below runs without a permit.
+    let permit = policy.permit(match role {
+        ChatRole::Host | ChatRole::Join(..) => Reach::PublicN0,
+        ChatRole::LoopbackHost(_) | ChatRole::LoopbackJoin(..) => Reach::Loopback,
+    })?;
     let runtime = Runtime::new().at_stage("runtime")?;
     let rt = runtime.handle();
     let public = || {
         let endpoint = rt
-            .block_on(IrohFastEndpoint::bind_public())
+            .block_on(network.bind(&permit))
             .at_stage("Fast endpoint")?;
-        rt.block_on(endpoint.wait_online(IO_WAIT))
+        rt.block_on(network.online(&endpoint))
             .at_stage("Fast offline")?;
         Ok::<_, SessionCtlError>(endpoint)
     };
@@ -236,7 +258,7 @@ fn run_role(
         ChatRole::Join(id, _) => {
             let id = FastEndpointId::parse(id).at_stage("invalid host ID")?;
             let link = rt
-                .block_on(public()?.connect_public(id, IO_WAIT, FRAME_LIMIT))
+                .block_on(network.connect(public()?, id))
                 .at_stage("host unavailable")?;
             guest_session(rt, root, link, ui)
         }
@@ -1100,7 +1122,7 @@ mod tests {
     #[test]
     fn menu_ignores_stale_commands_and_stops_on_cleanup_failure() {
         let (tx, input) = mpsc::channel(4);
-        let mut selections = ["?", "J", "H", "H", "H", "H"].into_iter();
+        let mut selections = ["?", "J", "H", "H", "H", "H", "H"].into_iter();
         let mut show = |line: &str| {
             if line.starts_with("[H]") {
                 type_line(&tx, selections.next().unwrap());
@@ -1112,6 +1134,7 @@ mod tests {
             "join declined",
             "hosting cancelled",
             "invitation timed out",
+            NO_ROUTE,
             "process root removal",
         ]
         .into_iter();

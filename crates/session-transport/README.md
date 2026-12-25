@@ -107,6 +107,12 @@ profile, or production privacy claim. The local Phase 1 profile deliberately
 has no rotation operation, and no reusable lifecycle provider is implemented
 in this crate.
 
+`decide_route_v1` applies the [route rules](../../docs/plans/POLICY_BEFORE_CONTACT.md)
+above an adapter. It intersects local policy with a realm result, an invitation
+restriction and one provider manifest, performs no I/O and offers no alternative
+after a refusal. Only profiles with a binder above can be permitted, so a
+required Private profile always refuses. It does not verify a realm.
+
 ## Verification
 
 ```sh

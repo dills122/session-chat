@@ -72,7 +72,13 @@ pub(super) mod tests {
     const HOST: &str = "5866666666666666666666666666666666666666666666666666666666666666";
 
     pub(in crate::l1_process) fn fixture(start: u64) -> Zeroizing<Vec<u8>> {
-        let host = FastEndpointId::parse(HOST).unwrap();
+        fixture_for(FastEndpointId::parse(HOST).unwrap(), start)
+    }
+
+    pub(in crate::l1_process) fn fixture_for(
+        host: FastEndpointId,
+        start: u64,
+    ) -> Zeroizing<Vec<u8>> {
         let generated = AwsLcInvitationJoinProtector::for_handoff(*host.as_bytes())
             .generate_capability_invitation(start, start + 300)
             .unwrap();
