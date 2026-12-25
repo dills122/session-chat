@@ -12,5 +12,9 @@ session-crypto-hpke = { version = "=0.1.0", path = "../session-crypto-hpke" }
 session-protocol = { version = "=0.1.0", path = "../session-protocol" }
 thiserror.workspace = true
 
+[dev-dependencies]
+proptest.workspace = true
+proptest-state-machine.workspace = true
+
 [lints]
 workspace = true
