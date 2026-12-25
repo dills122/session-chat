@@ -18,11 +18,14 @@ use session_crypto_mls::{
     create_key_package_validator,
 };
 use session_protocol::{
-    CapabilityJoinRequest, InvitationJoinBinding, JoinRequestBinding, MlsKeyPackageBinding,
+    CapabilityJoinRequest, InvitationJoinBinding, JoinRequestBinding, LocalWelcomeDepositEndpoint,
+    MlsKeyPackageBinding,
 };
 use session_transport::{
-    CoordinatorOutcome, CoordinatorPolicy, DispatchControl, LocalMailboxPolicy,
-    LocalMemoryWelcomeTransport, LocalV1DepositEndpointResolver, WelcomeDeliveryCoordinator,
+    CoordinatorError, CoordinatorOutcome, CoordinatorPolicy, DepositReceipt, DepositRequest,
+    DepositRight, DispatchControl, EnvelopeDeposit, LocalMailboxPolicy,
+    LocalMemoryWelcomeTransport, LocalV1DepositEndpointResolver, RetryAdvice, TransportFailure,
+    TransportFailureCode, WelcomeDeliveryCoordinator, WelcomeOutboxPort,
 };
 use storage_sqlcipher::{
     AuthorizationShadowInput, AuthorizationState, InvitationOpeningState, InviterJoinTransaction,
@@ -68,8 +71,54 @@ fn vault_key() -> VaultKey {
     VaultKey::new([0x51; 32]).expect("nonzero test key")
 }
 
+// Simulate a missing reply only after the real local mailbox accepts the
+// deposit. Keep the first canonical envelope in memory for exact comparison.
+struct LoseFirstReply<'a> {
+    mailbox: &'a mut LocalMemoryWelcomeTransport,
+    expected_endpoint: &'a LocalWelcomeDepositEndpoint,
+    first: Option<Vec<u8>>,
+}
+
+impl EnvelopeDeposit for LoseFirstReply<'_> {
+    type DepositEndpoint = LocalWelcomeDepositEndpoint;
+
+    async fn deposit(
+        &mut self,
+        endpoint: &DepositRight<Self::DepositEndpoint>,
+        request: DepositRequest,
+        control: &dyn DispatchControl,
+    ) -> Result<DepositReceipt, TransportFailure> {
+        assert!(endpoint.provider() == self.expected_endpoint);
+        let first_attempt = self.first.is_none();
+        let bytes = request.envelope().as_bytes();
+        assert!(self.first.get_or_insert_with(|| bytes.to_vec()).as_slice() == bytes);
+        let receipt = EnvelopeDeposit::deposit(self.mailbox, endpoint, request, control).await?;
+        if first_attempt {
+            return Err(TransportFailure::new(
+                TransportFailureCode::Unavailable,
+                RetryAdvice::Backoff,
+            ));
+        }
+        Ok(receipt)
+    }
+}
+
+#[test]
+fn approved_guest_rollback_releases_no_welcome() {
+    exercise_approved_guest(PersistenceFault::BeforeCommit, false);
+}
+
 #[test]
 fn real_capability_admission_mls_commit_and_restart_delivery_are_one_shot() {
+    exercise_approved_guest(PersistenceFault::AfterCommit, false);
+}
+
+#[test]
+fn recovered_approval_retries_one_welcome_after_a_lost_deposit_response() {
+    exercise_approved_guest(PersistenceFault::AfterCommit, true);
+}
+
+fn exercise_approved_guest(fault: PersistenceFault, lose_reply: bool) {
     let database = TestDatabase::new("commit");
     let storage = SqlCipherStorage::create(&database.0, vault_key()).expect("storage created");
     let mut transport =
@@ -226,22 +275,49 @@ fn real_capability_admission_mls_commit_and_restart_delivery_are_one_shot() {
                     NOW + 120,
                 )
                 .expect("bounded inviter transaction");
-                storage.stage_authorized_inviter(
-                    membership,
-                    binding,
-                    transaction,
-                    NOW,
-                    PersistenceFault::AfterCommit,
-                )
+                storage.stage_authorized_inviter(membership, binding, transaction, NOW, fault)
             })
             .is_err()
     );
+
+    if fault == PersistenceFault::BeforeCommit {
+        assert_eq!(
+            storage
+                .recover_authorization_outcome(&attempt_id, &TRANSACTION_ID, &protector, NOW + 1)
+                .unwrap(),
+            AuthorizationState::Abandoned
+        );
+        shadow_settlement.release_proven_uncommitted().unwrap();
+        assert_eq!(
+            registry.lifecycle(&invitation_id),
+            Some(InvitationLifecycle::Available)
+        );
+        assert_eq!(verifier.pending_count(), 0);
+        drop(alice_group);
+        drop(alice);
+        drop(storage);
+        let mut reopened = SqlCipherStorage::open(&database.0, vault_key()).unwrap();
+        assert_eq!(
+            reopened.invitation_opening_state(&invitation_id).unwrap(),
+            Some(InvitationOpeningState::Available)
+        );
+        assert!(reopened.recover_inviter(&TRANSACTION_ID).unwrap().is_none());
+        assert!(reopened.lease_next(NOW + 1, 1).unwrap().is_none());
+        assert!(
+            transport
+                .receive(&receive_capability, NOW + 1)
+                .unwrap()
+                .is_none()
+        );
+        return;
+    }
 
     let recovered = storage
         .recover_inviter(&TRANSACTION_ID)
         .expect("recover ambiguous result")
         .expect("SQL commit succeeded");
     assert_eq!(recovered.epoch_after, 1);
+    assert_eq!(recovered.delivery_attempts, 0);
     assert_eq!(recovered.outbox_state, WelcomeOutboxState::Pending);
     assert_eq!(
         storage
@@ -314,37 +390,85 @@ fn real_capability_admission_mls_commit_and_restart_delivery_are_one_shot() {
         monotonic_now: Instant::now(),
         wall_now_unix_seconds: NOW + 1,
     };
-    assert_eq!(
-        ready(coordinator.run_once(
-            &mut reopened,
-            &mut LocalV1DepositEndpointResolver,
-            &mut transport,
-            &control,
-        ))
-        .expect("durable delivery pass"),
-        CoordinatorOutcome::Accepted
-    );
+    let first_delivery = if lose_reply {
+        let mut adapter = LoseFirstReply {
+            mailbox: &mut transport,
+            expected_endpoint: request.response_endpoint(),
+            first: None,
+        };
+        assert_eq!(
+            ready(coordinator.run_once(
+                &mut reopened,
+                &mut LocalV1DepositEndpointResolver,
+                &mut adapter,
+                &control
+            )),
+            Err(CoordinatorError::Transport(TransportFailure::new(
+                TransportFailureCode::Unavailable,
+                RetryAdvice::Backoff
+            )))
+        );
+        let first = adapter
+            .mailbox
+            .receive(&receive_capability, NOW + 1)
+            .unwrap()
+            .expect("deposit already accepted");
+        let pending = reopened.recover_inviter(&TRANSACTION_ID).unwrap().unwrap();
+        assert_eq!(pending.outbox_state, WelcomeOutboxState::Pending);
+        assert_eq!(pending.delivery_attempts, 1);
+        drop(reopened);
+        reopened =
+            SqlCipherStorage::open(&database.0, vault_key()).expect("recover after reply loss");
+        assert_eq!(
+            ready(coordinator.run_once(
+                &mut reopened,
+                &mut LocalV1DepositEndpointResolver,
+                &mut adapter,
+                &control
+            ))
+            .unwrap(),
+            CoordinatorOutcome::Accepted
+        );
+        Some(*first.delivery_id())
+    } else {
+        assert_eq!(
+            ready(coordinator.run_once(
+                &mut reopened,
+                &mut LocalV1DepositEndpointResolver,
+                &mut transport,
+                &control
+            ))
+            .unwrap(),
+            CoordinatorOutcome::Accepted
+        );
+        None
+    };
     let received = transport
         .receive(&receive_capability, NOW + 1)
-        .expect("mailbox receive")
+        .unwrap()
         .expect("Welcome retained");
-    assert_eq!(received.envelope().envelope_id(), &[0x81; 16]);
+    assert!(received.envelope().envelope_id() == &[0x81; 16]);
+    if let Some(first) = first_delivery {
+        assert!(received.delivery_id() == &first);
+    }
+    let result = reopened.recover_inviter(&TRANSACTION_ID).unwrap().unwrap();
+    assert_eq!(result.epoch_after, 1);
+    assert_eq!(result.delivery_attempts, if lose_reply { 2 } else { 1 });
+    assert_eq!(result.outbox_state, WelcomeOutboxState::Delivered);
+    assert_eq!(
+        reopened.invitation_opening_state(&invitation_id).unwrap(),
+        Some(InvitationOpeningState::Consumed)
+    );
+    // Only the guest processing its Welcome demonstrates a successful join.
     let bob_group = bob
         .join_group(
             WelcomeMessage::from_bytes(received.envelope().ciphertext()).expect("bounded Welcome"),
             NOW + 1,
         )
         .expect("Bob joins the exact committed group");
+    assert!(bob_group.group_id() == group_id.as_bytes());
     assert_eq!(bob_group.epoch(), 1);
     assert_eq!(bob_group.member_count(), 2);
-    assert_eq!(
-        reopened
-            .recover_inviter(&TRANSACTION_ID)
-            .expect("delivery recovery")
-            .expect("transaction remains retained")
-            .outbox_state,
-        WelcomeOutboxState::Delivered
-    );
     assert_eq!(
         ready(coordinator.run_once(
             &mut reopened,
