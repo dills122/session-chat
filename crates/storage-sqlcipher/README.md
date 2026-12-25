@@ -146,5 +146,25 @@ cargo test -p storage-sqlcipher --all-features --locked --offline
 cargo clippy -p storage-sqlcipher --all-targets --all-features --locked --offline -- -D warnings
 ```
 
+### Commit expiry histories
+
+`src/commit_history.rs` stages a real MLS Add, moves a controlled clock, runs or
+stops before the provider callback, then drops every handle and reopens the
+SQLCipher file. It checks authorization, invitation, MLS membership and Welcome
+rows before retry, after reopening, after recovery and after a fresh request.
+Replay it from the repository root. The second command must report 16 tests.
+
+```sh
+cargo test -p storage-sqlcipher --all-features --locked --offline --lib commit_history -- --nocapture
+cargo test -p storage-sqlcipher --all-features --locked --offline --lib
+```
+
+The clock can be controlled only in this crate's unit tests. Reopening drops the
+handles within one test process. It does not simulate a killed process, power
+loss or a restored older snapshot. The monotonic source has no "unavailable"
+result, so only regression and overflow are exercised. System suspension and
+time before staging is requested remain unmeasured. These are synthetic local
+histories, not evidence about a deployed client.
+
 Test databases and SQLite sidecars use the shared private-directory fixture
 owner in `scripts/test-private-dir`; new tamper copies use exclusive creation.

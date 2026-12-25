@@ -74,7 +74,7 @@ fn advance(unix_seconds: u64, elapsed: Duration) -> Result<u64, StoreError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::{Arc, Mutex, Weak, mpsc};
 
     use mls_rs_core::group::{GroupState, GroupStateStorage};
@@ -95,12 +95,12 @@ mod tests {
         InviterJoinTransaction, PersistenceFault, SqlCipherStorage, StorageInner, VaultKey,
     };
 
-    const NOW: u64 = 1_900_000_000;
+    pub(crate) const NOW: u64 = 1_900_000_000;
     const DAY: Duration = Duration::from_secs(86_400);
     const SECOND: Duration = Duration::from_secs(1);
     const TICK: Duration = Duration::from_nanos(1);
     /// Later than every deadline under test.
-    const FAR: u64 = NOW + 1_000 * 86_400;
+    pub(crate) const FAR: u64 = NOW + 1_000 * 86_400;
     /// Staging offset, leaving room to move the manual clock backwards.
     const STAGED_OFFSET: Duration = Duration::from_secs(10);
     const TRANSACTION_ID: [u8; 16] = [0x41; 16];
@@ -114,14 +114,14 @@ mod tests {
     type Probe = Box<dyn FnMut() + Send>;
 
     #[derive(Clone)]
-    pub(super) struct ManualClock {
+    pub(crate) struct ManualClock {
         origin: Instant,
         offset: Arc<Mutex<Duration>>,
         on_read: Arc<Mutex<Option<Probe>>>,
     }
 
     impl ManualClock {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             Self {
                 origin: Instant::now(),
                 offset: Arc::new(Mutex::new(STAGED_OFFSET)),
@@ -138,11 +138,18 @@ mod tests {
             reading
         }
 
-        fn advance(&self, elapsed: Duration) {
+        /// Replaces the clock of a store this test opened.
+        pub(crate) fn control(&self, storage: &mut SqlCipherStorage) {
+            storage.commit_clock = CommitClock {
+                source: Source::Manual(self.clone()),
+            };
+        }
+
+        pub(crate) fn advance(&self, elapsed: Duration) {
             *self.offset.lock().expect("offset") += elapsed;
         }
 
-        fn rewind(&self, elapsed: Duration) {
+        pub(crate) fn rewind(&self, elapsed: Duration) {
             *self.offset.lock().expect("offset") -= elapsed;
         }
     }
@@ -208,9 +215,7 @@ mod tests {
                 VaultKey::new([0x83; 32]).expect("nonzero test key"),
             )
             .expect("storage created");
-            storage.commit_clock = CommitClock {
-                source: Source::Manual(clock.clone()),
-            };
+            clock.control(&mut storage);
             Self {
                 storage,
                 clock,
@@ -444,7 +449,7 @@ mod tests {
         }
     }
 
-    fn second_connection(path: &std::path::Path) -> Connection {
+    pub(crate) fn second_connection(path: &std::path::Path) -> Connection {
         let connection = Connection::open(path).expect("second connection");
         connection
             .execute_batch(&format!("PRAGMA key = \"x'{}'\";", "83".repeat(32)))
@@ -452,7 +457,7 @@ mod tests {
         connection
     }
 
-    fn endpoint() -> Vec<u8> {
+    pub(crate) fn endpoint() -> Vec<u8> {
         LocalWelcomeDepositEndpoint::new(
             [0x4a; 16],
             [0x4b; 16],

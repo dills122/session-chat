@@ -14,6 +14,8 @@ mod authorization;
 use authorization::authorization_matches_inviter;
 mod commit_clock;
 use commit_clock::{CommitClock, StagedTime};
+#[cfg(test)]
+mod commit_history;
 mod mls_storage;
 mod outbox;
 mod schema;
