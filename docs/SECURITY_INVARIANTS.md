@@ -37,12 +37,14 @@ Transport must distinguish deposit, receive and acknowledgement. A right from
 another owner must leave the intended delivery intact. MLS groups and vaults
 must independently check their own context. An open vault grants no access to
 a second session. An approval answer for one request must leave every other
-pending request unchanged, whether it approves or declines.
+pending request unchanged, whether it approves or declines. A replay reservation
+works only in the verifier that made it, even if another holds the same request.
 [ADR 0010](adr/0010-use-right-specific-mailbox-capabilities.md) ·
 [Mailbox tests](../crates/session-transport/tests/local_welcome_mailbox.rs) ·
 [Two-owner histories](../crates/session-transport/tests/welcome_mailbox_model.rs) ·
 [Right secrets](../crates/session-transport/tests/unit/right_secrets.rs) ·
 [Paired durable rows](../apps/sessionctl/tests/unit/held_request.rs) ·
+[Two verifiers, one request](../crates/admission-capability/tests/capability_approval/replay_owner.rs) ·
 [Vault tests](../crates/session-storage/tests/vault_lifecycle.rs).
 Local adapters cannot establish the behavior of a hosted provider.
 

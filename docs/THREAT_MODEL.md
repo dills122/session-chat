@@ -666,8 +666,8 @@ membership unchanged. Apply rechecks request and invitation expiry using a
 fresh caller-supplied time before MLS mutation, and independently rechecks the
 shorter-lived response endpoint. Tests cover substitution,
 same-generation replay, expiry/reissue with reused request values, stale-release
-ABA, foreign-verifier reservation rejection, capacity preservation, delayed
-expiry, and unchanged state after rejection or abandonment.
+ABA, foreign-verifier reservation rejection even when both verifiers hold the
+same request, capacity preservation, delayed expiry, and unchanged state after rejection or abandonment.
 
 The separate local transport adapter generates independent deposit, receive,
 and acknowledgement authorities, stores only their domain-separated

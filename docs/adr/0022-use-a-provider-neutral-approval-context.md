@@ -72,10 +72,14 @@ that was opened for that reservation.
 | Old answer after cancel, decline or an identical new submission | Matches nothing |
 | Restart | Every review and answer is gone. [ADR 0023](0023-use-restartable-durable-capability-authorization-shadows.md) abandons the pending row. |
 | Approval at or after a deadline | Refused, and the reservations are released |
-| Matching answer given to a foreign verifier | Refused. The invitation is released and the owner's replay entry stays, as before this amendment. |
+| Cancel, matching answer or approved Add given to a foreign verifier | Refused. The invitation is released and the owner's replay entry stays, as before this amendment. If the foreign verifier holds an entry for the same request, that stays too. |
 
 A matching answer replaces no other check. Time, policy, replay, reservation,
 vault and exact KeyPackage checks still run when they ran before.
+
+A replay reservation belongs to the verifier that made it. Its entry is matched
+by live instance, like a review. Two verifiers can each hold the same request,
+so equal fields and counters do not show whose entry it is.
 
 **Which pairing is enforced where**
 

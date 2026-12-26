@@ -2,6 +2,8 @@
 
 //! Capability admission for the local protected-join profile.
 
+use std::sync::Arc;
+
 use session_admission::{
     AdmissionMethod, ApprovalContext, ApprovalReview, PendingAdmission, ReviewBinding,
     ReviewedDecision,
@@ -77,12 +79,14 @@ struct ReplayGeneration {
     intended_verifier: [u8; FIXED_KEY_BYTES],
 }
 
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone)]
 struct ReplayReservation {
     generation: ReplayGeneration,
     join_request_id: [u8; IDENTIFIER_BYTES],
     request_nonce: [u8; FIXED_KEY_BYTES],
-    reservation_id: u64,
+    // Shared only with the retained entry. Two verifiers can hold the same
+    // request, so equal fields do not show which of them made a reservation.
+    instance: Arc<()>,
 }
 
 struct PendingReplay {
@@ -90,14 +94,13 @@ struct PendingReplay {
     join_request_id: [u8; IDENTIFIER_BYTES],
     request_nonce: [u8; FIXED_KEY_BYTES],
     expires_at_unix_seconds: u64,
-    reservation_id: u64,
+    instance: Arc<()>,
 }
 
 /// In-memory verifier and bounded replay reservation state for capability mode.
 pub struct CapabilityAdmissionVerifier {
     policy: CapabilityAdmissionPolicy,
     pending: Vec<PendingReplay>,
-    next_reservation_id: u64,
 }
 
 impl CapabilityAdmissionVerifier {
@@ -107,7 +110,6 @@ impl CapabilityAdmissionVerifier {
         Self {
             policy,
             pending: Vec::new(),
-            next_reservation_id: 1,
         }
     }
 
@@ -168,15 +170,12 @@ impl CapabilityAdmissionVerifier {
         if live_count >= self.policy.maximum_pending_requests {
             return Err(CapabilityAdmissionError::CapacityExceeded);
         }
-        let reservation_id = self.next_reservation_id;
-        let next_reservation_id = reservation_id
-            .checked_add(1)
-            .ok_or(CapabilityAdmissionError::CapacityExceeded)?;
+        let instance = Arc::new(());
         let reservation = ReplayReservation {
             generation: generation.clone(),
             join_request_id,
             request_nonce,
-            reservation_id,
+            instance: Arc::clone(&instance),
         };
         self.pending
             .retain(|entry| entry.expires_at_unix_seconds > now_unix_seconds);
@@ -185,9 +184,8 @@ impl CapabilityAdmissionVerifier {
             join_request_id,
             request_nonce,
             expires_at_unix_seconds: request.expires_at_unix_seconds(),
-            reservation_id,
+            instance,
         });
-        self.next_reservation_id = next_reservation_id;
 
         Ok(VerifiedCapabilityAdmission {
             opened,
@@ -330,8 +328,9 @@ impl CapabilityAdmissionVerifier {
     ///
     /// This is the only exit when the review was lost or its answer went astray.
     /// It never grants. Releasing is best effort across owners: a verifier that
-    /// no longer holds the replay entry still frees the invitation and then
-    /// reports the mismatch, as [`Self::decide_v2`] does.
+    /// does not hold this exact reservation still frees the invitation and then
+    /// reports the mismatch, as [`Self::decide_v2`] does. Its own entry for the
+    /// same request, if it has one, stays.
     pub fn cancel_v2(
         &mut self,
         registry: &mut InvitationRegistry,
@@ -422,7 +421,7 @@ impl CapabilityAdmissionVerifier {
 
     fn reservation_position(&self, reservation: &ReplayReservation) -> Option<usize> {
         self.pending.iter().position(|entry| {
-            entry.reservation_id == reservation.reservation_id
+            Arc::ptr_eq(&entry.instance, &reservation.instance)
                 && entry.generation == reservation.generation
                 && entry.join_request_id == reservation.join_request_id
                 && entry.request_nonce == reservation.request_nonce

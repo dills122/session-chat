@@ -5,6 +5,9 @@
 //! really has another live request to reach. Time is supplied, restart is
 //! simulated and nothing is stored. `sessionctl` tests the durable row.
 
+#[path = "replay_owner.rs"]
+mod replay_owner;
+
 use super::review_model::{
     ACTIONS, Action, Answer, Guest, Host, Invitation, Outcome, Pick, Reached, Seen, Snapshot,
     replay,
@@ -18,6 +21,7 @@ use admission_capability::{ApprovedCapabilityAdmission, CommittedCapabilityJoin}
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngAlgorithm, RngSeed, TestError, TestRunner};
 use session_admission::{ApprovalContext, ApprovalReview, ReviewedDecision};
+use session_crypto_hpke::OpenedCapabilityJoinRequest;
 use session_crypto_mls::{
     SessionMlsClient, SessionMlsConfig, SessionMlsGroup, TransientStorage, ValidatedKeyPackage,
     WelcomeMessage,
@@ -161,6 +165,18 @@ impl<C: SessionMlsConfig, G: SessionMlsConfig> RealHost<C, G> {
             .find(|guest| self.devices[*guest as usize].exact.key_package_reference() == reference)
     }
 
+    /// Opens the guest's exact request again, as any copy of it would open.
+    fn open(&self, guest: Guest) -> OpenedCapabilityJoinRequest {
+        let slot = &self.slots[guest.slot()];
+        AwsLcInvitationJoinProtector::new()
+            .open_capability_request(
+                slot.issued.private_key(),
+                slot.issued.invitation(),
+                &self.requests[guest as usize],
+            )
+            .expect("the guest's own request opens")
+    }
+
     /// Replaces a guest's request with a fresh one that expires later.
     fn renew(&mut self, guest: Guest, expires_at: u64) {
         self.requests[guest as usize] = seal(
@@ -207,14 +223,8 @@ impl<C: SessionMlsConfig, G: SessionMlsConfig> RealHost<C, G> {
 
 impl<C: SessionMlsConfig, G: SessionMlsConfig> Host for RealHost<C, G> {
     fn submit(&mut self, guest: Guest) -> (Outcome, Option<ApprovalReview>) {
+        let opened = self.open(guest);
         let slot = &mut self.slots[guest.slot()];
-        let opened = AwsLcInvitationJoinProtector::new()
-            .open_capability_request(
-                slot.issued.private_key(),
-                slot.issued.invitation(),
-                &self.requests[guest as usize],
-            )
-            .expect("the guest's own request opens");
         let verified = match self.verifier.verify_and_reserve(opened, self.now) {
             Err(CapabilityAdmissionError::Replay) => return (Outcome::Replay, None),
             Err(CapabilityAdmissionError::Rejected) => return (Outcome::Refused, None),

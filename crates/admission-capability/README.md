@@ -29,14 +29,16 @@ it when the review was lost. Only the returned approved one-shot value is
 accepted by `prepare_approved_add`; the former direct verified-to-MLS public
 path no longer exists. A value from an unrelated verifier cannot mutate MLS
 state. Deciding or cancelling through the wrong verifier still frees the
-invitation, but leaves the owner's replay entry.
+invitation, but leaves the owner's replay entry. If the wrong verifier holds an
+entry for the same request, that one stays too.
 
 Replay reservations bind the invitation ID, challenge, encryption key ID,
 intended verifier, request ID, and nonce. Request IDs and nonces are single-use
 within one invitation generation, while a freshly reissued generation is
 independent. Request lifetime and retained state are bounded. Rejection cannot
-evict a live reservation, and a monotonic reservation ID prevents a stale
-release from deleting a replacement reservation.
+evict a live reservation. Each reservation shares one live in-memory instance
+with its retained entry. A stale release cannot delete a replacement, and one
+verifier cannot use a reservation that another made for the same request.
 
 Explicit rejection, request expiry, failed MLS preparation, or dropping a
 prepared Add releases invitation and replay reservations and clears any pending
