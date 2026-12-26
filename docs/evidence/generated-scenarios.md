@@ -146,7 +146,7 @@ they gave was 14, at connection open. Other refusals there carried no SQLite cod
 The two ordinary failures recorded no stage or code, so they may not be the same
 failure. The cause is unknown. These runs did not test whether a second attempt
 succeeds, what a refused create leaves on disk, whether a client can reach this,
-or Linux and Windows. They support no conclusion about security impact or recovery.
+or Linux and Windows. The [follow-up](#follow-up-and-mitigation) covers part of that. They support no conclusion about security impact or recovery.
 
 Rerun the ordinary case with the command below. Refusals were rare and all
 seen on a busy machine, so a passing run does not show the problem is gone. Keep any
@@ -154,4 +154,39 @@ failure visible. Do not add an automatic retry to hide it.
 
 ```sh
 RUSTUP_AUTO_INSTALL=0 CARGO_NET_OFFLINE=true cargo test --locked --offline -p storage-sqlcipher --all-features --test invitation_opening_context
+```
+
+### Follow-up and mitigation
+
+Also on 2026-12-25, disposable builds of `94b882e` tried to repeat it with safe
+code and the public API. None did. The cause is still not confirmed.
+
+| Attempt | Unchanged build | Compared with |
+| --- | --- | --- |
+| Overlapping creates in a fresh process | 0 of 1,148 processes | 0 of 1,148 with a store already created |
+| The ordinary test at background priority | 0 of 64 | 0 of 64 with a trial ordering step |
+| Overlapping opens of existing stores | 0 of 350 | 0 of 350 with the same step |
+
+At the parallel loop's rate, about one refusal was expected, so these
+runs cannot support or rule out any explanation. One explanation fits the stage
+and code. In the pinned source, the library reports itself ready shortly before
+SQLCipher's own setup ends. A caller in between could connect and then fail to
+set its key. That comes from reading the source, not from an observed run.
+
+`storage-sqlcipher` now finishes one in-memory open before any `create` or `open`
+touches a path. The [injected schedules](../../crates/storage-sqlcipher/tests/unit/first_use.rs)
+hold the first caller inside setup and check that a second one waits. A double
+that reports ready too soon must fail. They prove that order, **not that the refusal is
+gone**. The [crate guide](../../crates/storage-sqlcipher/README.md#first-open-in-a-process)
+lists what the order cannot cover.
+
+A separate, repeatable case shows what a refusal can leave. With the journal path
+blocked, create is refused after its file is reserved. The [test](../../crates/storage-sqlcipher/tests/refused_open_residue.rs)
+finds an empty file that blocks only that path, and an existing store that still
+opens. The intermittent refusal comes later, so this is a close match, not a
+recording of it. Nothing removes the file. That needs its own decision.
+
+```sh
+cargo test --locked --offline -p storage-sqlcipher --lib first_use
+cargo test --locked --offline -p storage-sqlcipher --test refused_open_residue
 ```

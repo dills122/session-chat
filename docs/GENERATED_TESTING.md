@@ -190,3 +190,4 @@ in `session-protocol/src/lib.rs` runs only its stable tests.
   See the [invitation pilot](evidence/invitation-model-pilot.md) for an example.
 - If a failure cannot be explained yet, record it as open with its counts and
   unknowns, as for the [store creation refusal](evidence/generated-scenarios.md#intermittent-store-creation-refusal).
+  Its mitigation is tested with an injected schedule, not by repeating the failure under load.
