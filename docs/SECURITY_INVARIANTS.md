@@ -23,11 +23,16 @@ Only the MLS transition adds that member. Invitation ownership, a preview or a
 matching code alone cannot admit anyone. An approval counts only when it came
 from the [live review of that exact pending request](adr/0022-use-a-provider-neutral-approval-context.md#amendment-bind-one-answer-to-one-live-review).
 A copied or equal context, a bare decision or an earlier review cannot replace
-it. Check the selected peer, the losing holder and the final member count.
+it. An authorized commit stores only the
+[approval record](specs/INVITER_JOIN_TRANSACTION_V1.md#approval-record) that the
+store derives from its own authorization row under the write lock. The caller's
+bytes and a check at staging are not enough. Check the selected peer, the losing
+holder and the final member count.
 [ADR 0009](adr/0009-bind-admission-to-the-mls-key-package.md) ·
 [Holder tests](../crates/admission-capability/tests/capability_approval/holders.rs) ·
 [Two open reviews](../crates/admission-capability/tests/capability_approval/reviews.rs) ·
 [Admission histories](../crates/admission-capability/tests/admission_history.rs) ·
+[Approval record](../crates/storage-sqlcipher/tests/approval_record.rs) ·
 [Alternating admission methods](../apps/sessionctl/tests/admission_sequence_model.rs).
 In that model only capability runs can add a member. Account review is simulated.
 A mistaken human choice can still admit the wrong person.
@@ -77,9 +82,12 @@ Admission, storage, transport and messaging must preserve committed results.
 A repeat may return the same receipt or be rejected. It must never create a
 second membership, revive an acknowledged delivery or repeat an application
 event. Resolve uncertain commits with the authoritative owner before retrying.
+If a stored result contradicts its authorization row, refuse and change nothing.
+Never free the invitation or repeat the Add to resolve it.
 [ADR 0008](adr/0008-use-an-inviter-owned-transactional-invitation-lifecycle.md) ·
 [Outbox tests](../crates/storage-sqlcipher/tests/durable_outbox.rs) ·
 [Commit histories](../crates/storage-sqlcipher/tests/unit/commit_history.rs) ·
+[Approval record histories](../crates/storage-sqlcipher/tests/approval_record/histories.rs) ·
 [Mailbox tests](../crates/session-transport/tests/local_welcome_mailbox.rs) ·
 [Mailbox histories](../crates/session-transport/tests/welcome_mailbox_model.rs).
 [ADR 0029](adr/0029-split-phase-one-crash-atomicity-from-rollback-resistance.md)

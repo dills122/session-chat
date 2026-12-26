@@ -10,6 +10,7 @@ compile_error!("session_chat_storage_fault_testing requires debug assertions");
 #[doc(hidden)]
 pub mod fault_testing;
 
+mod approval_record;
 mod authorization;
 use authorization::authorization_matches_inviter;
 mod commit_clock;
@@ -504,6 +505,10 @@ impl JoinerTransaction {
 
 /// Complete inviter-owned application metadata staged for one MLS write.
 ///
+/// `approval_record` is opaque, except in
+/// [`SqlCipherStorage::stage_authorized_inviter`]. There it must equal the
+/// record that the store derives from its own authorization row.
+///
 /// The MLS snapshot itself comes only from the configured `mls-rs` provider
 /// call. This type intentionally implements neither `Clone`, `Debug`, nor
 /// `Display` and zeroizes secret-bearing buffers on drop.
@@ -835,6 +840,11 @@ impl SqlCipherStorage {
     }
 
     /// Stages one inviter transaction under its exact durable membership authorization.
+    ///
+    /// The approval record must equal the 73 bytes derived from the row that
+    /// `authorization` names. A mismatch returns [`StoreError::Conflict`] and
+    /// stages nothing. The commit derives and compares it again under the
+    /// database write lock, before its first write.
     pub fn stage_authorized_inviter(
         &self,
         authorization: MembershipAuthorization,

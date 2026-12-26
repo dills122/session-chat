@@ -317,7 +317,12 @@ pub(super) mod tests {
                         self.storage
                             .stage_bound_inviter(
                                 binding,
-                                bound(INVITATION_ID, GENERATION, limit(Deadline::Outbox)),
+                                bound(
+                                    INVITATION_ID,
+                                    GENERATION,
+                                    vec![0x48; 32],
+                                    limit(Deadline::Outbox),
+                                ),
                                 NOW,
                                 PersistenceFault::None,
                             )
@@ -362,6 +367,12 @@ pub(super) mod tests {
                         .begin_membership_authorization(approved, TRANSACTION_ID, &protector, NOW)
                         .expect("membership authorized");
                     let attempt_id = *membership.attempt_id();
+                    let record = approval_record(
+                        invitation.invitation_id(),
+                        &JOIN_REQUEST_ID,
+                        validated.key_package_reference(),
+                        limit(Deadline::Request),
+                    );
                     let succeeded = self.durable_add(group_id, validated, |binding| {
                         before(self);
                         self.storage
@@ -371,6 +382,7 @@ pub(super) mod tests {
                                 bound(
                                     *invitation.invitation_id(),
                                     *invitation.signature(),
+                                    record,
                                     limit(Deadline::Outbox),
                                 ),
                                 NOW,
@@ -480,9 +492,27 @@ pub(super) mod tests {
         .expect("canonical endpoint")
     }
 
+    /// The exact record an authorized commit must offer.
+    pub(crate) fn approval_record(
+        invitation_id: &[u8; 16],
+        join_request_id: &[u8; 16],
+        key_package_reference: &[u8; 32],
+        request_expires_at: u64,
+    ) -> Vec<u8> {
+        [
+            &[1][..],
+            invitation_id,
+            join_request_id,
+            key_package_reference,
+            &request_expires_at.to_be_bytes(),
+        ]
+        .concat()
+    }
+
     fn bound(
         invitation_id: [u8; 16],
         generation: [u8; 64],
+        approval_record: Vec<u8>,
         outbox_expires_at: u64,
     ) -> InviterJoinTransaction {
         InviterJoinTransaction::new_bound(
@@ -494,7 +524,7 @@ pub(super) mod tests {
             GROUP_ID,
             0,
             1,
-            vec![0x48; 32],
+            approval_record,
             WELCOME_ID,
             FAR,
             endpoint(),

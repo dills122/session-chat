@@ -21,7 +21,7 @@ use test_private_dir::TestDatabase;
 use crate::{
     AuthorizationShadowInput, InviterJoinTransaction, PersistenceFault, SqlCipherStorage,
     StoreError, VaultKey,
-    commit_clock::tests::{FAR, ManualClock, NOW, endpoint, second_connection},
+    commit_clock::tests::{FAR, ManualClock, NOW, approval_record, endpoint, second_connection},
 };
 
 const LIFE: Duration = Duration::from_secs(120);
@@ -327,7 +327,12 @@ impl Process {
                     GROUP_ID,
                     0,
                     1,
-                    vec![0x52; 32],
+                    approval_record(
+                        &invitation.id,
+                        &[request.marker; 16],
+                        &request.key_package[0],
+                        request.expires_at,
+                    ),
                     [request.marker + 4; 16],
                     FAR,
                     endpoint(),

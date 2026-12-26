@@ -10,7 +10,7 @@ use super::{
     InviterJoinTransaction, JoinProtectionError, MembershipAuthorization, OPENING_AVAILABLE,
     OPENING_CONSUMED, OPENING_RESERVED, OPENING_UNUSABLE, OptionalExtension, PendingAuthorization,
     SignedCapabilityInvitationV2, SqlCipherStorage, StoreError, StoredInvitationHpkePrivateKey,
-    TransactionBehavior, Zeroizing, all_zero, decode_authorization_state, params,
+    TransactionBehavior, Zeroizing, all_zero, approval_record, decode_authorization_state, params,
     random_nonzero_identifier, store_id_on,
 };
 
@@ -750,7 +750,8 @@ impl SqlCipherStorage {
         let authorization_state = decode_authorization_state(authorization.5)?;
         let committed = transaction
             .query_row(
-                "SELECT invitation_id, generation, join_request_id, request_fingerprint
+                "SELECT invitation_id, generation, join_request_id, request_fingerprint,
+                        approval_record
                  FROM inviter_joins WHERE transaction_id = ?1",
                 params![transaction_id],
                 |row| {
@@ -759,6 +760,7 @@ impl SqlCipherStorage {
                         row.get::<_, Vec<u8>>(1)?,
                         row.get::<_, Vec<u8>>(2)?,
                         row.get::<_, Vec<u8>>(3)?,
+                        Zeroizing::new(row.get::<_, Vec<u8>>(4)?),
                     ))
                 },
             )
@@ -767,7 +769,13 @@ impl SqlCipherStorage {
             && (committed.0.as_slice() != invitation_id
                 || committed.1.as_slice() != generation
                 || committed.2.as_slice() != join_request_id
-                || committed.3.as_slice() != request_fingerprint)
+                || committed.3.as_slice() != request_fingerprint
+                || !approval_record::matches_authorization(
+                    &transaction,
+                    attempt_id,
+                    transaction_id,
+                    &committed.4,
+                )?)
         {
             return Err(StoreError::Conflict);
         }
@@ -1023,7 +1031,7 @@ pub(super) fn authorization_matches_inviter(
     {
         return Ok(false);
     }
-    Ok(connection
+    let authorized = connection
         .query_row(
             "SELECT 1 FROM authorization_attempts AS a
              JOIN invitation_opening_contexts AS i
@@ -1052,7 +1060,14 @@ pub(super) fn authorization_matches_inviter(
             |row| row.get::<_, i64>(0),
         )
         .optional()?
-        .is_some())
+        .is_some();
+    Ok(authorized
+        && approval_record::matches_authorization(
+            connection,
+            &authorization.attempt_id,
+            &authorization.transaction_id,
+            &inviter.approval_record,
+        )?)
 }
 
 fn authorization_is_expired(

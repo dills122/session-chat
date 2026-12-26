@@ -148,11 +148,13 @@ cargo test --locked --offline -p sessionctl --lib approval_history
 cargo test --locked --offline -p admission-capability --test capability_approval review -- --nocapture
 cargo test --locked --offline -p admission-capability --test admission_history
 cargo test --locked --offline -p sessionctl --lib held_request
+cargo test --locked --offline -p storage-sqlcipher --test approval_record -- --nocapture
 cargo test --locked --offline -p admission-capability --test capability_admission timing::
 cargo test --locked --offline -p session-crypto-mls --test leaf_lifetime
 cargo test --locked --offline -p session-transport --test welcome_mailbox_model -- --nocapture
 cargo test --locked --offline -p session-transport --lib right_secrets
 cargo test --locked --offline -p session-protocol --test join_wire
+APPROVAL_RECORD_MODEL_SEED=20261226 cargo test --locked --offline -p storage-sqlcipher --test approval_record -- --ignored --exact histories::extended_histories --nocapture
 REVIEW_MODEL_SEED=20261226 cargo test --locked --offline -p admission-capability --test capability_approval -- --ignored --exact reviews::extended_histories --nocapture
 WELCOME_MAILBOX_MODEL_SEED=20261226 cargo test --locked --offline -p session-transport --test welcome_mailbox_model -- --ignored --exact extended_histories --nocapture
 ```
@@ -164,13 +166,15 @@ WELCOME_MAILBOX_MODEL_SEED=20261226 cargo test --locked --offline -p session-tra
 | [Approval prompt](../apps/sessionctl/tests/unit/approval_history.rs) | All 1,262 combinations of up to two retries, a last line and a possible queued approval. 253 approve and 1,009 refuse, including early input, input handled late and input left unread. Another test reviews at 20 seconds, stays silent and must end at the original 60. No seed. | The host prompt alone, on a paused clock. A 30-second real-time stop only prevents a hang if the prompt loses its timer. No system sleep, and no evidence of what a person understood. The fixed `approval_clock` case in [chat.rs](../apps/sessionctl/src/l1_process/chat.rs) checks membership. |
 | [Approval reviews](../crates/admission-capability/tests/capability_approval/review_model.rs) | All 29,274 useful histories of up to five actions on a small fake host with two invitations and a rival. Eleven broken hosts must fail, each at its shortest history. The [real host](../crates/admission-capability/tests/capability_approval/reviews.rs) runs 256 generated histories of up to 24 actions with the provider, registry and MLS, then every guest tries a Welcome. [Fixed cases](../crates/admission-capability/tests/capability_approval/replay_owner.rs) give a second verifier the same request. | One caller at a time, in memory. Restart is simulated and time is supplied. No evidence of what a person saw. |
 | [Admission histories](../crates/admission-capability/tests/admission_history.rs) | 35 named histories reach all 70 events with real HPKE, two verifiers, the registry, reviews and MLS. They cover foreign verifiers, reused IDs and nonces, exact deadlines, capacity, lost reviews, restart, abandoned and late Adds and nine altered requests, each with one fault. Then 128 fixed-seed variations. Eleven broken hosts must fail. A host that refuses late reservations must pass. The model agrees with the approval review model on all 29,274 of its histories. The same checks are a [fuzz target](../fuzz/README.md#admission-and-approval). | One caller at a time, in memory. Restart is simulated and time is supplied. No SQLCipher. |
-| [Held requests](../apps/sessionctl/tests/unit/held_request.rs) | Fixed cases with two requests in one encrypted store: swapped rows, swapped answers, equal requests, reopening and the deadline. The right pair then commits. | Fixed cases only. The store does not check the approval record. |
+| [Held requests](../apps/sessionctl/tests/unit/held_request.rs) | Fixed cases with two requests in one encrypted store: swapped rows, swapped answers, equal requests, reopening and the deadline. The right pair then commits. | Fixed cases only. It checks the approval record's exact bytes. The next suite checks what the store refuses. |
+| [Approval record](../crates/storage-sqlcipher/tests/approval_record/histories.rs) | 108 named histories of an offered record, a later row change and a lost or failed reply. Then 64 generated histories of up to 16 parts with two invitations, real SQLCipher and a real MLS Add. All ten tables are compared after each part. Eight broken hosts must fail. [Fixed cases](../crates/storage-sqlcipher/tests/approval_record.rs) change every byte and change the row while the write lock is contended. | One process. Restart is the store being closed and opened. One membership per history, because a group holds two people. It does not show what a person approved. |
 | [Welcome mailbox](../crates/session-transport/tests/welcome_mailbox_model.rs) | All 4,369 histories of up to three selected actions, then 64 generated histories of up to 24 parts. Nine broken doubles must fail. | One caller at a time, in memory, with time moving forward. |
 | [Right secrets](../crates/session-transport/tests/unit/right_secrets.rs) | Receive and acknowledgement rights carrying another right's secret, another mailbox's secret or one changed bit | A unit test, because callers cannot build such rights |
 | [Join values](../crates/session-protocol/tests/join_wire.rs) | 53 outcomes over time, package and ciphertext widths, compared with separately written bytes. Eight broken codecs must fail, including a matching encoder and decoder mistake that a round trip misses. | Serialization only. No encryption, expiry policy or package validity. |
 
-The extended mailbox and approval review runs use 512 histories of up to 48
-parts. They are manual and have no scheduled job. For discovery on
+The extended mailbox, approval review and approval record runs use 512 histories
+of up to 48 parts. They are manual and have no scheduled job. The approval record
+has no fuzz target, because the store compares a fixed length and parses nothing. For discovery on
 [admission histories](../fuzz/README.md#admission-and-approval) and
 [join values](../fuzz/README.md#protected-join-values) use the fuzz driver. A change to
 `protected_join.rs` selects that target. A change to the shared definitions

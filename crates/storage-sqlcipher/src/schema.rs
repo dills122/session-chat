@@ -7,7 +7,7 @@ use super::{
     AUTHORIZATION_ABANDONED, AUTHORIZATION_APPROVED_PENDING_MEMBERSHIP, AUTHORIZATION_COMMITTED,
     AUTHORIZATION_MEMBERSHIP_OUTCOME_UNKNOWN, AUTHORIZATION_PENDING_APPROVAL, AuthorizationPolicy,
     OPENING_AVAILABLE, OPENING_CONSUMED, OPENING_RESERVED, OPENING_UNUSABLE, SCHEMA_VERSION,
-    STORE_ID_BYTES, StoreError, all_zero, random_nonzero_identifier, rollback,
+    STORE_ID_BYTES, StoreError, all_zero, approval_record, random_nonzero_identifier, rollback,
     validate_delivery_material,
 };
 
@@ -687,6 +687,7 @@ pub(super) fn validate_schema_v6(
         || invalid_abandoned_authorizations != 0
         || invalid_opening_owned_results != 0
         || invalid_consumed_openings != 0
+        || !approval_record::committed_results_match(connection)?
     {
         return Err(StoreError::Rejected);
     }
