@@ -8,9 +8,9 @@
 //! Only the prompt runs, on a paused clock. `approval_clock` covers what a
 //! decision does to the real invitation, reservation and MLS group.
 //!
-//! Input closes after the last line. Nothing drives `approve`'s own timer on a
-//! paused runtime, so an open but silent prompt would wait forever here. That
-//! also ends any unexpected extra read at once.
+//! In a history, input closes after the last line. Nothing drives `approve`'s
+//! own timer there, so an open but silent prompt would wait forever. That also
+//! ends any unexpected extra read at once. A separate test covers silence.
 
 use super::*;
 use tokio::time::advance;
@@ -190,13 +190,17 @@ fn lines(commands: &[Command], timings: &[Timing]) -> Vec<Line> {
         .collect()
 }
 
-#[test]
-fn only_fresh_input_inside_one_fixed_minute_can_approve() {
-    let rt = tokio::runtime::Builder::new_current_thread()
+fn paused_runtime() -> Runtime {
+    tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .start_paused(true)
         .build()
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+fn only_fresh_input_inside_one_fixed_minute_can_approve() {
+    let rt = paused_runtime();
     let _guard = rt.enter();
     let retries = lines(&Command::RETRIES, &Timing::IN_TIME);
     let last_lines = lines(&Command::ALL, &Timing::ALL);
@@ -232,4 +236,55 @@ fn only_fresh_input_inside_one_fixed_minute_can_approve() {
     }
     // Fixed totals keep a generator mistake from dropping either result.
     assert_eq!((approved, refused), (253, 1_009));
+}
+
+/// The host reviews after 20 seconds, then nobody types. This thread drives the
+/// paused runtime while another runs the prompt. The prompt's own timer is the
+/// only one, so the clock can move only to the moment that wait really ends.
+#[test]
+fn silence_after_a_review_ends_at_the_original_limit() {
+    let rt = paused_runtime();
+    let (tx, input) = mpsc::channel(1);
+    let mut review = Some(tx.clone());
+    let (done, finished) = tokio::sync::oneshot::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let outcome = std::thread::scope(|scope| {
+        // Input stays open until the prompt ends. A wait with no timer at all
+        // gives no signal to act on, so real time closes the input and fails
+        // the test instead of hanging. No other result depends on it.
+        scope.spawn(move || {
+            let _ = released.recv_timeout(Duration::from_secs(30));
+            drop(tx);
+        });
+        let rt = &rt;
+        scope.spawn(move || {
+            let _guard = rt.enter();
+            let prompted = Instant::now();
+            let mut prompts = 0;
+            let mut show = |notice: &str| {
+                prompts += usize::from(notice.contains("Type /approve"));
+                if let Some(tx) = review.take() {
+                    rt.handle().block_on(advance(Duration::from_secs(20)));
+                    let line = InputLine {
+                        completed: Instant::now(),
+                        text: Zeroizing::new(Command::Review.text().to_owned()),
+                    };
+                    assert!(tx.try_send(line).is_ok());
+                }
+            };
+            let mut ui = Terminal {
+                input,
+                show: &mut show,
+            };
+            let decision = approve(rt.handle(), &mut ui, &REQUEST, APPROVAL_WAIT);
+            let _ = done.send((decision, prompts, prompted.elapsed()));
+        });
+        let outcome = rt.block_on(finished);
+        drop(release);
+        outcome
+    });
+    assert_eq!(
+        outcome.expect("the prompt returned"),
+        (ManualApprovalDecision::Reject, 2, Duration::from_secs(60))
+    );
 }
