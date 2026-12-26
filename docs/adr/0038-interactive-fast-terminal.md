@@ -151,6 +151,9 @@ the disposable tree. Other platforms and the scripted tools keep their paths.
 
 ## Interactive wire contract
 
+This private format is not a public client contract. The [open protocol profile](../specs/OPEN_PROTOCOL_PROFILE_V1.md#three-kinds-of-object)
+separates its link, handoff and protected objects.
+
 1. Prefix the existing canonical protected-join IPC frame (sequence 1) and
    Welcome deposit IPC frame (sequence 2) with the eight ASCII bytes
    `SCCHAT01`. Both peers require this prefix. The scripted client cannot

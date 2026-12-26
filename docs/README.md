@@ -11,6 +11,8 @@ first client. A working component is evidence only for the path tested.
   [Platform milestones](ROADMAP_V2.md#platform-milestones) link to issues and dependencies.
 - [Scenario review](plans/FIRST_CONTACT_GAP_REVIEW.md) maps each case to
   evidence and gaps. Start with the [forwarded invitation](plans/FIRST_CONTACT_GAP_REVIEW.md#first-implementation-ticket).
+- [Open protocol profile](specs/OPEN_PROTOCOL_PROFILE_V1.md), proposed, tells client and
+  provider authors what they can replace, what must match and what is missing.
 - [Architecture](ARCHITECTURE_V2.md) and [ADRs](adr/) govern
   boundaries. Research notes inform decisions and carry no release authority.
 - [Audit brief](INDEPENDENT_AUDIT_BRIEF.md#claims-and-evidence-ledger)
@@ -53,6 +55,7 @@ are background. [Contributor guidance](../AGENTS.md) defines security rules.
 
 ### Protocol contracts and proposals
 
+- [Open protocol profile, proposed](specs/OPEN_PROTOCOL_PROFILE_V1.md) · start here to build against the protocol
 - [Transport abstraction specification](specs/TRANSPORT_ABSTRACTION_V1.md)
 - [Signed invitation specification](specs/SIGNED_INVITATION_V1.md)
 - [Protected capability join specification](specs/PROTECTED_CAPABILITY_JOIN_V1.md)
@@ -116,7 +119,8 @@ Later changes need their own evidence.
   [0003 Fail closed](adr/0003-private-transport-fails-closed.md),
   [0004 Phase 1 build](adr/0004-build-v2-as-a-parallel-protocol-laboratory.md),
   [0005 Deterministic CBOR](adr/0005-use-deterministic-cbor-for-v2-wire-objects.md),
-  [0006 V1 retirement](adr/0006-retire-v1-from-the-default-branch.md).
+  [0006 V1 retirement](adr/0006-retire-v1-from-the-default-branch.md),
+  [0040 Complete profile for interoperability, proposed](adr/0040-require-a-complete-profile-for-interoperability.md).
 - Admission — [0007 Invitation signature](adr/0007-sign-capability-invitations-with-ed25519.md),
   [0008 Invitation lifecycle](adr/0008-use-an-inviter-owned-transactional-invitation-lifecycle.md),
   [0009 Admission-to-KeyPackage](adr/0009-bind-admission-to-the-mls-key-package.md),
