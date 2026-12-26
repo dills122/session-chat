@@ -39,7 +39,7 @@ use aws_lc_rs::{
     rand,
 };
 use held_request::{HeldOutcome, HeldRequest};
-use session_admission::{AdmissionMethod, ApprovalContext, PendingAdmission};
+use session_admission::{AdmissionMethod, ApprovalContext, PendingAdmission, ReviewBinding};
 use session_core::{InvitationLifecycle, InvitationPolicy, InvitationRegistry};
 use session_crypto::{MessageEvent, MessageSession, ProtectedMessage};
 use session_crypto_hpke::{AwsLcInvitationJoinProtector, InvitationJoinProtector};
@@ -121,6 +121,10 @@ pub enum PhaseOneFaultPoint {
     DurableReservation,
     /// Stop while the exact request is reserved and awaiting approval.
     ApprovalDecision,
+    /// Answer the reserved request from an equal but separate review.
+    ApprovalAnswerMismatch,
+    /// Approve the reserved request at its exact deadline.
+    ApprovalDeadline,
     /// Fail after creating Alice's initial MLS group.
     AliceGroup,
     /// Fail after preparing the approved MLS Add.
@@ -188,7 +192,8 @@ pub enum PhaseOneFaultPoint {
 /// Secret-free cleanup evidence emitted to an injected conformance plan.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PhaseOneObservation {
-    /// Rejection released both the invitation and replay reservations.
+    /// A rejection or refused approval released both the invitation and replay
+    /// reservations.
     ApprovalReservationsReleased,
     /// Dropping the prepared Add released reservations and left MLS unchanged.
     PreparedMembershipReleased,
@@ -580,19 +585,44 @@ fn run_phase_one_flow(
         faults.observe(PhaseOneObservation::ApprovalReservationsReleased);
         return Err(stage("approval decision"));
     }
-    let HeldOutcome::Approved {
-        approved,
-        row: durable_approved,
-    } = held.decide(
+    let (answer, decided_at) = if faults.fail_at(PhaseOneFaultPoint::ApprovalAnswerMismatch) {
+        let stray = ReviewBinding::open(*review.context())
+            .take_review()
+            .ok_or_else(|| stage("approval review"))?;
+        (stray.approve(), NOW)
+    } else if faults.fail_at(PhaseOneFaultPoint::ApprovalDeadline) {
+        (review.approve(), REQUEST_EXPIRES_AT)
+    } else {
+        (review.approve(), NOW)
+    };
+    let (approved, durable_approved) = match held.decide_only(
         &mut admission,
         &mut invitation_registry,
         &storage,
         &protector,
-        review.approve(),
-        NOW,
-    )?
-    else {
-        return Err(stage("approval decision"));
+        answer,
+        decided_at,
+    ) {
+        Ok(approved) => approved,
+        Err(refused) => {
+            let invitation_id = issued.invitation().invitation_id();
+            if admission.pending_count() != 0
+                || invitation_registry.lifecycle(invitation_id)
+                    != Some(InvitationLifecycle::Available)
+                || storage
+                    .authorization_state(&authorization_attempt_id)
+                    .at_stage("durable approval cleanup")?
+                    != Some(AuthorizationState::Abandoned)
+                || storage
+                    .invitation_opening_state(invitation_id)
+                    .at_stage("durable approval cleanup")?
+                    != Some(InvitationOpeningState::Available)
+            {
+                return Err(stage("approval cleanup"));
+            }
+            faults.observe(PhaseOneObservation::ApprovalReservationsReleased);
+            return Err(refused);
+        }
     };
     let approval_record = encode_approval_record(approved.approval_context());
 
