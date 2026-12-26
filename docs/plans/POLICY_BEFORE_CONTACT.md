@@ -115,7 +115,7 @@ Allowing a chat route does not allow an issuer. Decide the two separately.
 
 | ID | Actor and inputs | Required evidence | Decision owner | Allowed effects | First prohibited effect after refusal |
 | --- | --- | --- | --- | --- | --- |
-| S6-H retry | Host. Failed or uncertain deposit | S5-H deliver rechecked. Same profile, operator, destination and bytes. Remaining attempts and original deadline. | Host route policy, then outbox owner | One more bounded attempt | Any new connection, lookup or lease |
+| S6-H retry | Host. Failed or uncertain deposit of one named transaction | S5-H deliver rechecked. Same profile, operator, destination and bytes, as the adapter and resolver in use are set up. Remaining attempts and original deadline. One clock reading for the decision and the lease. | Host route policy, then outbox owner | One more bounded attempt for that transaction | Any new connection, lookup or lease, or any change to another transaction |
 | S6-G retry | Guest. Lost connection or missing Welcome | S4-G contact rechecked, original request still live and the operation still permitted once | Guest route policy, then admission core | One bounded attempt on the same route, where the protocol supports it | Endpoint construction, fallback route, new sign-in or a second use of spent transient state |
 | S6-H restart | Host. Durable state only | Exact committed or uncommitted result from the store. Current policy, binding, time and vault state. | Durable store first, then route policy | Report recovered facts. Resume an eligible committed outbox item. | Add, approval, endpoint or provider call based on state from before the restart |
 | S6-G restart | Guest. Durable state only | As above, plus a durable import record where supported | Durable store first, then route policy | Report recovered facts. Otherwise start over with a fresh request. | Rejoining with a used transient identity, or acknowledging an unproven import |
@@ -239,6 +239,10 @@ finishes after the check.
 - **Repeat the same thing.** Reuse the same bytes, idempotency identity,
   destination, profile and operator. A different one needs a fresh decision
   and normally a fresh session.
+- **Spend only what was checked.** Permission covers one transaction, one
+  configured adapter and resolver, and one clock reading. Lease that transaction
+  by name, even when another sorts first. A caller's description of the route
+  does not show where an adapter will connect, so ask the adapter too.
 - **Recover facts, not permission.** Durable records show what happened.
   Approval, leases, prompts and unlocks from an earlier process grant nothing.
 - **Resolve uncertainty with its owner.** The store resolves a commit. The
@@ -321,10 +325,10 @@ exists on this path. A component check does not establish the whole flow.
 | S3 | Partial | Live admission supports [secret capability only](../../crates/session-admission/src/lib.rs), so there is no provider to call. The [GitHub example](../adr/0039-preview-github-targeting-offline.md) is offline and separate. Since #483, a [test-only laboratory](../../apps/sessionctl/tests/signed_admission_lab.rs) counts zero issuer contacts when the guest declines, and stops at review. Since #484, [alternating runs](../../apps/sessionctl/tests/mixed_admission.rs) complete capability sessions through a simulated provider outage with zero account calls. | Shared approval support for a second method. No shipped path selects between methods, so S3 is untested in a client. |
 | S4-H reserve, approve | Enforced | [Admission](../../crates/admission-capability/tests/capability_approval.rs) rechecks request, endpoint and invitation expiry at decision, prepare and apply. The [prompt test](../../apps/sessionctl/src/l1_process/chat.rs) covers just before, equality and after. | Prompt behavior across system sleep is untested. Human comparison cannot be observed. |
 | S4-H commit | Partial | Since #398, [the commit clock](../../crates/storage-sqlcipher/src/commit_clock.rs) counts store, lock and application waits from the staging request, reads again under the write lock and refuses regression. It [rounds elapsed time up](#rounding-elapsed-time), so it can refuse less than one second early. Since #509, [72 histories](../../crates/storage-sqlcipher/tests/unit/commit_history.rs) cross request, invitation and outbox deadlines, lose replies, stop, reopen and recover. A refusal leaves no member, Welcome or consumed invitation. | Time before the staging request, the disk commit after the check and system sleep are not measured. Reopening happens in one process. |
-| S5-H deliver | Partial | The [coordinator](../../crates/session-transport/src/coordinator.rs) makes one attempt per lease within a time budget. [Three attempts at most](../../crates/storage-sqlcipher/tests/durable_outbox.rs) are stored per Welcome. Since #482, `run_once_on_route` also checks the route before leasing. | Current clients still call the ungated `run_once`, with in-process or local file adapters. The terminal sends its Welcome on the open link without rechecking policy. An item with less life left than one full lease is not leased, although it has not expired. |
+| S5-H deliver | Partial | The [coordinator](../../crates/session-transport/src/coordinator.rs) makes one attempt per lease within a time budget. [Three attempts at most](../../crates/storage-sqlcipher/tests/durable_outbox.rs) are stored per Welcome. Since #482, `run_once_on_route` also checks the route before leasing. It leases [one named transaction](../../crates/session-transport/src/outbox_port.rs) and leaves others unchanged. | Current clients still call the ungated `run_once`, with in-process or local file adapters. The terminal sends its Welcome on the open link without rechecking policy. An item with less life left than one full lease is not leased, although it has not expired. |
 | S5-G import | Partial | The laboratory guest imports into memory, then acknowledges its own local mailbox. The [durable joiner commit](../../crates/storage-sqlcipher/tests/joiner_transaction.rs) is atomic but receives no time. | Expiry at guest commit and acknowledgement after restart. [Proposed contract](../specs/GUEST_WELCOME_RECOVERY_V1.md) for [#486](https://github.com/dills122/session-chat/issues/486). |
 | S5-G ready, S5-H ready | Partial | The guest sends an encrypted ready message after MLS validation. The host waits for it. | The guest does not compare the creator with an expectation. The [comparison of options](../research/RECIPIENT_AUTHENTICATION.md#two-ways-to-authorize-the-creator) for [#485](https://github.com/dills122/session-chat/issues/485) recommends keeping this unavailable. |
-| S6 retry | Partial | Fast declares that its coordinator owns retries. A [failed connection cannot be reused](../../crates/transport-iroh/tests/conformance.rs). The host accepts at most 32 candidates under one deadline. The terminal guest has no retry. Since #482, [`decide_retry_v1`](../../crates/session-transport/src/route_policy.rs) reruns the whole decision and requires the original profile, operator settings and adapter. A new terminal session [reads policy again](../../apps/sessionctl/src/l1_process/chat/route.rs). | A change during a running attempt needs cancellation. Time is compared only with the original selection. Activity inside the Fast library is not counted. |
+| S6 retry | Partial | Fast declares that its coordinator owns retries. A [failed connection cannot be reused](../../crates/transport-iroh/tests/conformance.rs). The host accepts at most 32 candidates under one deadline. The terminal guest has no retry. Since #482, [`decide_retry_v1`](../../crates/session-transport/src/route_policy.rs) reruns the whole decision and requires the original profile, operator settings and adapter. The gate asks the adapter and resolver for their own route as well as reading the caller's description, and one clock reading covers the decision and the lease. A new terminal session [reads policy again](../../apps/sessionctl/src/l1_process/chat/route.rs). | A change during a running attempt needs cancellation. Time is compared only with the original selection, and a clock that steps back after the lease is not rechecked. An adapter that misreports its own route is not detected. No store links a binding to its transaction, so the caller must pair them. Activity inside the Fast library is not counted. |
 | S6 restart | Partial | [Store recovery](../../crates/storage-sqlcipher/tests/durable_authorization.rs) abandons approvals from before a restart and resolves the exact commit result. Handles from an earlier open are refused. The terminal never resumes. Since #482, a gated retry without a binding [refuses](../../apps/sessionctl/tests/route_retry.rs). | The store keeps no selected profile or operator, so a restarted host cannot resume a gated delivery. Persisting the binding is [not adopted](#boundary-changes-not-adopted). |
 
 ### Current clocks
@@ -387,7 +391,10 @@ separate counters. The terminal has no identity-provider call to count.
 The #482 traces start from a real committed Welcome in SQLCipher and reconnect
 the Fast adapter over loopback for each attempt. Two operators count arrivals
 separately from the client. The traces cover a removed route, another operator,
-restart without a binding, exhausted attempts and expiry. Each runs twice with
+restart without a binding, exhausted attempts and expiry. They also give the
+adapter, the resolver or both the other operator while the caller still describes
+the original. A second pending Welcome sorts first and must never change. It is a
+copied row, because one store holds one client identity. Each trace runs twice with
 fresh keys and must give the same decisions and counts. The durable attempt
 count stays visible after a refusal, because earlier exposure is still possible.
 A test resolver supplies the Fast right, since the store holds only LocalV1 endpoints.
@@ -396,8 +403,10 @@ A test resolver supplies the Fast right, since the store holds only LocalV1 endp
 
 The [#510](https://github.com/dills122/session-chat/issues/510) model tries
 every useful history of up to five actions for the host and the guest: preview,
-start, wait, tightened policy, route loss and return, another operator, retry
-and restart. Expected results are written from this table without calling the
+start, wait, tightened policy, route loss and return, another operator, an
+adapter that no longer matches its description, a clock that steps back, retry
+and restart. A second delivery sorts first, and any attempt taken from it is a
+mismatch. Expected results are written from this table without calling the
 production decision. Results, attempts and six effect counters must match after
 every action. The table gives cumulative attempts in the replayed traces.
 
@@ -407,11 +416,14 @@ every action. The table gives cumulative attempts in the replayed traces.
 | Then lose the route and retry | 2, 2, 2, 1, 0, 0 | 2, 2, 2, 1, 0, 1 |
 | Then require Private, and retry, restore or restart | Unchanged | Unchanged |
 | Or restore the route and retry on the same operator | 3, 3, 3, 2, 0, 1 | 3, 3, 3, 2, 0, 2 |
+| Or start, change only the adapter, and retry | 1, 1, 1, 1, 0, 0 | 1, 1, 1, 1, 0, 1 |
+| Or start, step the clock back past the selection, and retry | 1, 1, 1, 1, 0, 0 | 1, 1, 1, 1, 0, 1 |
 
 A client that starts an endpoint before refusing is caught by the two-step
 history of tightened policy, then start. Other broken clients touch each
-boundary early, fall back to Fast, accept another operator, renew the budget on
-restart or hide earlier exposure. All are caught on both sides. A second, smaller
+boundary early, fall back to Fast, accept another operator, repeat the caller's
+description instead of their own route, lease whichever delivery sorts first,
+renew the budget on restart or hide earlier exposure. All are caught on both sides. A second, smaller
 set of histories runs the terminal's real host and guest roles.
 
 These limits apply:
@@ -431,6 +443,8 @@ These limits apply:
 ```sh
 cargo test --locked --offline -p session-transport --test route_policy
 cargo test --locked --offline -p session-transport --test coordinator
+cargo test --locked --offline -p session-inviter-transaction --test coordinator_integration
+cargo test --locked --offline -p storage-sqlcipher --test durable_outbox
 cargo test --locked --offline -p sessionctl --lib l1_process::chat::route
 cargo test --locked --offline -p sessionctl --test route_retry
 cargo test --locked --offline -p sessionctl --test route_history_model -- --nocapture

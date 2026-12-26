@@ -1,6 +1,7 @@
 //! SEC-007 and SEC-008. Compares each client with a small model of the
 //! [decision table](../../../docs/plans/POLICY_BEFORE_CONTACT.md) over every
-//! short history of contact, policy change, route loss, expiry and restart.
+//! short history of contact, policy change, route loss, expiry and restart. A
+//! second delivery sorts first and must stay untouched throughout.
 //!
 //! Production code makes the route, retry and invitation decisions. The network
 //! and the work's owner are doubles, so counts are local evidence only. Durable
@@ -21,13 +22,14 @@ use session_core::{InvitationPolicy, InvitationRegistry};
 use session_crypto_hpke::{AwsLcInvitationJoinProtector, InvitationJoinProtector};
 use session_protocol::{LocalWelcomeDepositEndpoint, OpaqueEnvelope};
 use session_transport::{
-    BindingFingerprint, CoordinatorError, CoordinatorOutcome, CoordinatorPolicy, DepositReceipt,
-    DepositRequest, DepositRight, DispatchControl, EnvelopeDeposit, InvitationRouteV1,
+    BindingFingerprint, ConfiguredRouteV1, CoordinatorError, CoordinatorOutcome, CoordinatorPolicy,
+    DepositEndpointResolver, DepositReceipt, DepositRequest, DepositRight, DispatchControl,
+    EndpointResolutionError, EnvelopeDeposit, ExactWelcomeOutboxPort, InvitationRouteV1,
     LeasedWelcome, LocalMailboxPolicy, LocalMemoryWelcomeTransport, LocalRoutePolicyV1,
     LocalV1DepositEndpointResolver, LocalWelcomeReceiveCapability, OutboxPortError,
     ProviderRouteV1, RealmRouteV1, RetryAdvice, RouteInputsV1, RoutePermitV1, RouteRefusalV1,
-    TransportFailure, TransportFailureCode, TransportProfileId, WelcomeDeliveryCoordinator,
-    WelcomeOutboxPort, decide_route_v1,
+    RoutedWelcomeV1, TransportFailure, TransportFailureCode, TransportProfileId,
+    WelcomeDeliveryCoordinator, WelcomeOutboxPort, decide_route_v1,
 };
 use transport_iroh::IrohFastDelivery;
 
@@ -37,6 +39,9 @@ const TICK: u64 = 60;
 const LIFE: u64 = 2;
 const MAX_ATTEMPTS: u8 = 2;
 const DEPTH: usize = 5;
+/// The client only ever has permission for `WORK`. `NEIGHBOUR` sorts first.
+const NEIGHBOUR: [u8; 16] = [1; 16];
+const WORK: [u8; 16] = [2; 16];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Role {
@@ -57,6 +62,10 @@ enum Action {
     RestoreRoute,
     /// The installed provider now reaches a different operator.
     SwapOperator,
+    /// Only the adapter and resolver change. The caller's description is stale.
+    SwapAdapter,
+    /// The wall clock steps back one tick.
+    Rewind,
     Retry,
     /// Today's behavior. No route binding survives.
     Restart,
@@ -65,7 +74,7 @@ enum Action {
 }
 use Action::*;
 
-const ACTIONS: [Action; 10] = [
+const ACTIONS: [Action; 12] = [
     Preview,
     Start,
     Wait,
@@ -73,6 +82,8 @@ const ACTIONS: [Action; 10] = [
     LoseRoute,
     RestoreRoute,
     SwapOperator,
+    SwapAdapter,
+    Rewind,
     Retry,
     Restart,
     RestartBound,
@@ -133,6 +144,8 @@ struct Observed {
     effects: Effects,
     attempts: u8,
     delivered: bool,
+    /// Attempts taken from the delivery nobody gave permission for.
+    neighbour_attempts: u8,
 }
 
 // ---- Expected behavior, written from the table without production types ----
@@ -143,8 +156,11 @@ struct Model {
     tick: u64,
     private: bool,
     lost: bool,
+    /// The operator the caller describes, and the one its adapter would reach.
     operator: u8,
-    bound: Option<u8>,
+    adapter: u8,
+    /// The operator and tick of the original selection.
+    bound: Option<(u8, u64)>,
     deadline: u64,
     total: Effects,
     attempts: u8,
@@ -159,6 +175,7 @@ impl Model {
             private: false,
             lost: false,
             operator: 0,
+            adapter: 0,
             bound: None,
             deadline: 0,
             total: Effects::default(),
@@ -175,7 +192,7 @@ impl Model {
             Preview => Seen::Eligible,
             Start if self.private || invitation_over => Seen::Refused,
             Start => {
-                self.bound = Some(self.operator);
+                self.bound = Some((self.operator, self.tick));
                 self.deadline = match self.role {
                     Host => self.tick + LIFE,
                     Guest => LIFE,
@@ -189,7 +206,14 @@ impl Model {
                 });
                 self.reached()
             }
-            Retry if self.private || self.bound != Some(self.operator) => Seen::Refused,
+            Retry
+                if self.private
+                    || self.bound.is_none_or(|(operator, selected)| {
+                        [self.operator, self.adapter] != [operator; 2] || self.tick < selected
+                    }) =>
+            {
+                Seen::Refused
+            }
             Retry
                 if self.delivered
                     || self.tick >= self.deadline
@@ -213,7 +237,12 @@ impl Model {
                     Tighten => self.private = true,
                     LoseRoute => self.lost = true,
                     RestoreRoute => self.lost = false,
-                    SwapOperator => self.operator ^= 1,
+                    SwapOperator => {
+                        self.operator ^= 1;
+                        self.adapter ^= 1;
+                    }
+                    SwapAdapter => self.adapter ^= 1,
+                    Rewind => self.tick -= 1,
                     Restart => self.bound = None,
                     _ => {}
                 }
@@ -225,6 +254,7 @@ impl Model {
             effects: self.total,
             attempts: self.attempts,
             delivered: self.delivered,
+            neighbour_attempts: 0,
         }
     }
 
@@ -261,6 +291,11 @@ enum Fault {
     FallBackToFast,
     /// Treats whatever provider is installed now as the original route.
     AcceptNewOperator,
+    /// The adapter and resolver repeat the caller's description of the route
+    /// instead of reporting their own settings.
+    EchoDescription,
+    /// The owner leases whichever delivery sorts first.
+    LeaseFirst,
     /// Gives the work new attempts and a new deadline on restart.
     RenewOnRestart,
     /// Reports no earlier contact once a route is refused.
@@ -330,6 +365,40 @@ impl Network {
 struct Carrier<'a> {
     network: &'a mut Network,
     mailbox: &'a mut LocalMemoryWelcomeTransport,
+    operator: u8,
+}
+
+/// The existing LocalV1 decoder, set up for one operator.
+struct Resolver(u8);
+
+fn route_to(operator: u8) -> ProviderRouteV1 {
+    ProviderRouteV1::new(
+        IrohFastDelivery::manifest().unwrap(),
+        BindingFingerprint::from_bytes([0xa0 + operator; 32]).unwrap(),
+    )
+}
+
+impl ConfiguredRouteV1 for Carrier<'_> {
+    fn configured_route(&self) -> Option<ProviderRouteV1> {
+        Some(route_to(self.operator))
+    }
+}
+
+impl ConfiguredRouteV1 for Resolver {
+    fn configured_route(&self) -> Option<ProviderRouteV1> {
+        Some(route_to(self.0))
+    }
+}
+
+impl<'a> DepositEndpointResolver<Carrier<'a>> for Resolver {
+    fn resolve(
+        &mut self,
+        encoded: &[u8],
+        now: u64,
+    ) -> Result<DepositRight<LocalWelcomeDepositEndpoint>, EndpointResolutionError> {
+        let mut decoder = LocalV1DepositEndpointResolver;
+        DepositEndpointResolver::<Carrier<'a>>::resolve(&mut decoder, encoded, now)
+    }
 }
 
 impl EnvelopeDeposit for Carrier<'_> {
@@ -352,42 +421,66 @@ impl EnvelopeDeposit for Carrier<'_> {
     }
 }
 
-/// Owner of one delivery. Its record outlives the client process.
+/// Owner of two deliveries. Its records outlive the client process.
 struct Owner {
     envelope: Vec<u8>,
     endpoint: Vec<u8>,
     expires_at: u64,
     attempts: u8,
     delivered: bool,
+    /// Always eligible, so an unnamed lease takes it first.
+    neighbour_attempts: u8,
+    lease_first: bool,
 }
 
 impl WelcomeOutboxPort for Owner {
-    type Lease = ();
+    type Lease = [u8; 16];
 
     fn lease_next(
         &mut self,
         now: u64,
         _lease_seconds: u64,
-    ) -> Result<Option<LeasedWelcome<()>>, OutboxPortError> {
+    ) -> Result<Option<LeasedWelcome<[u8; 16]>>, OutboxPortError> {
+        self.neighbour_attempts += 1;
+        Ok(Some(LeasedWelcome::from_owner(
+            NEIGHBOUR,
+            self.envelope.clone(),
+            self.endpoint.clone(),
+            now + TICK,
+        )))
+    }
+
+    fn report_accepted(&mut self, lease: [u8; 16], _now: u64) -> Result<(), OutboxPortError> {
+        self.delivered |= lease == WORK;
+        Ok(())
+    }
+
+    fn report_failed(&mut self, _lease: [u8; 16]) -> Result<(), OutboxPortError> {
+        Ok(())
+    }
+}
+
+impl ExactWelcomeOutboxPort for Owner {
+    fn lease_exact(
+        &mut self,
+        transaction_id: &[u8; 16],
+        now: u64,
+        lease_seconds: u64,
+    ) -> Result<Option<LeasedWelcome<[u8; 16]>>, OutboxPortError> {
+        if self.lease_first {
+            return self.lease_next(now, lease_seconds);
+        }
+        assert_eq!(*transaction_id, WORK);
         if self.delivered || now >= self.expires_at || self.attempts == MAX_ATTEMPTS {
             return Ok(None);
         }
         self.attempts += 1;
         Ok(Some(LeasedWelcome::from_owner(
-            (),
+            WORK,
             self.envelope.clone(),
             self.endpoint.clone(),
             self.expires_at,
         )))
-    }
-
-    fn report_accepted(&mut self, (): (), _now: u64) -> Result<(), OutboxPortError> {
-        self.delivered = true;
-        Ok(())
-    }
-
-    fn report_failed(&mut self, (): ()) -> Result<(), OutboxPortError> {
-        Ok(())
     }
 }
 
@@ -415,6 +508,8 @@ impl Work {
                 expires_at,
                 attempts: 0,
                 delivered: false,
+                neighbour_attempts: 0,
+                lease_first: false,
             },
             mailbox,
             receive,
@@ -444,6 +539,7 @@ struct Client {
     now: u64,
     profile: TransportProfileId,
     operator: u8,
+    adapter: u8,
     bound: Option<RoutePermitV1>,
     network: Network,
     work: Option<Work>,
@@ -457,6 +553,7 @@ impl Client {
             now: NOW,
             profile: TransportProfileId::FastV1,
             operator: 0,
+            adapter: 0,
             bound: None,
             network: Network::default(),
             work: None,
@@ -469,10 +566,7 @@ impl Client {
             local: Some(LocalRoutePolicyV1::require(profile)),
             realm: RealmRouteV1::NotRequired,
             invitation: InvitationRouteV1::Silent,
-            provider: Some(ProviderRouteV1::new(
-                IrohFastDelivery::manifest().unwrap(),
-                BindingFingerprint::from_bytes([0xa0 + self.operator; 32]).unwrap(),
-            )),
+            provider: Some(route_to(self.operator)),
             now_unix_seconds: Some(self.now),
         }
     }
@@ -519,17 +613,27 @@ impl Client {
         let work = self
             .work
             .get_or_insert_with(|| Work::new(self.now, self.now + LIFE * TICK));
+        work.owner.lease_first = self.fault == Fault::LeaseFirst;
+        let operator = if self.fault == Fault::EchoDescription {
+            self.operator
+        } else {
+            self.adapter
+        };
         let coordinator = WelcomeDeliveryCoordinator::new(
             CoordinatorPolicy::new(Duration::from_secs(5), 5, 65_536).unwrap(),
         );
         let outcome = ready(coordinator.run_once_on_route(
-            bound.map(RoutePermitV1::binding),
+            RoutedWelcomeV1 {
+                transaction_id: &WORK,
+                bound: bound.map(RoutePermitV1::binding),
+            },
             current,
             &mut work.owner,
-            &mut LocalV1DepositEndpointResolver,
+            &mut Resolver(operator),
             &mut Carrier {
                 network: &mut self.network,
                 mailbox: &mut work.mailbox,
+                operator,
             },
             &Control(self.now),
         ));
@@ -546,6 +650,7 @@ impl Client {
                     RouteRefusalV1::NoRouteBinding
                         | RouteRefusalV1::RouteChanged
                         | RouteRefusalV1::ProviderIncompatible
+                        | RouteRefusalV1::TimeUnknown
                 ));
                 Seen::Refused
             }
@@ -570,7 +675,12 @@ impl Client {
             Tighten => self.profile = TransportProfileId::PrivateInteractiveV1,
             LoseRoute => self.network.lost = true,
             RestoreRoute => self.network.lost = false,
-            SwapOperator => self.operator ^= 1,
+            SwapOperator => {
+                self.operator ^= 1;
+                self.adapter ^= 1;
+            }
+            SwapAdapter => self.adapter ^= 1,
+            Rewind => self.now -= TICK,
             Restart | RestartBound => {
                 if action == Restart {
                     self.bound = None;
@@ -591,6 +701,7 @@ impl Client {
             effects: self.network.counts,
             attempts: owner.map_or(0, |owner| owner.attempts),
             delivered: owner.is_some_and(|owner| owner.delivered),
+            neighbour_attempts: owner.map_or(0, |owner| owner.neighbour_attempts),
         }
     }
 
@@ -637,12 +748,17 @@ fn invitation_is_valid(now: u64) -> bool {
 /// Leaves out steps that cannot change anything. Refused attempts stay in.
 fn worth_trying(role: Role, history: &[Action], next: Action) -> bool {
     let last = |wanted: &[Action]| history.iter().rfind(|past| wanted.contains(past)).copied();
+    let count = |wanted| history.iter().filter(|&&past| past == wanted).count();
     match next {
         Preview => role == Guest,
         // A second Start would be a new session with its own work.
         Start | Tighten => !history.contains(&next),
         LoseRoute => last(&[LoseRoute, RestoreRoute]) != Some(LoseRoute),
         RestoreRoute => last(&[LoseRoute, RestoreRoute]) == Some(LoseRoute),
+        // Both matter only against an existing selection. The clock never goes
+        // back past the invitation's issue time.
+        SwapAdapter => history.contains(&Start),
+        Rewind => history.contains(&Start) && count(Wait) > count(Rewind),
         _ => true,
     }
 }
@@ -708,6 +824,8 @@ struct Reached {
     refused_after_contact: usize,
     retried_same_operator: usize,
     refused_other_operator: usize,
+    refused_stale_description: usize,
+    refused_earlier_time: usize,
     refused_after_restart: usize,
     delivered_after_restart: usize,
     out_of_attempts: usize,
@@ -727,6 +845,7 @@ fn explore(role: Role) -> Reached {
             effects: Effects::default(),
             attempts: 0,
             delivered: false,
+            neighbour_attempts: 0,
         };
         let mut failed = false;
         for (index, now) in observed.iter().enumerate() {
@@ -740,6 +859,13 @@ fn explore(role: Role) -> Reached {
                 reached.refused_other_operator +=
                     usize::from(contacted && only(SwapOperator) && !past.contains(&Restart));
                 reached.refused_after_restart += usize::from(contacted && only(Restart));
+                let alone = |cause| {
+                    let others = [SwapOperator, SwapAdapter, Rewind, Restart];
+                    only(cause) && others.iter().all(|c| *c == cause || !past.contains(c))
+                };
+                let retried = contacted && history[index] == Retry;
+                reached.refused_stale_description += usize::from(retried && alone(SwapAdapter));
+                reached.refused_earlier_time += usize::from(retried && alone(Rewind));
             }
             if history[index] == Retry && now.seen == Seen::Reached {
                 reached.retried_same_operator += usize::from(failed);
@@ -767,6 +893,11 @@ fn assert_every_history_matches(role: Role) {
         ("refused after contact", reached.refused_after_contact),
         ("retried on same operator", reached.retried_same_operator),
         ("refused another operator", reached.refused_other_operator),
+        (
+            "refused a stale description",
+            reached.refused_stale_description,
+        ),
+        ("refused an earlier time", reached.refused_earlier_time),
         ("refused after restart", reached.refused_after_restart),
         ("delivered after restart", reached.delivered_after_restart),
         ("out of attempts", reached.out_of_attempts),
@@ -795,6 +926,7 @@ fn replay(role: Role, steps: &[(Action, Seen, [u8; 6], u8, bool)]) {
             effects: effects(counts),
             attempts,
             delivered,
+            neighbour_attempts: 0,
         })
         .collect();
     // Literal rows check the model as well as the client.
@@ -888,6 +1020,44 @@ fn replay_a_restart_that_spends_only_the_original_budget() {
     }
 }
 
+/// The caller still describes the original operator, but its adapter would now
+/// reach another. Setting the adapter back makes the same retry possible.
+#[test]
+fn replay_an_adapter_that_no_longer_matches_its_description() {
+    for (role, peer) in [(Host, 0), (Guest, 1)] {
+        let started = [1, 1, 1, 1, 0, peer];
+        replay(
+            role,
+            &[
+                (Start, Seen::Reached, started, 0, false),
+                (SwapAdapter, Seen::Quiet, started, 0, false),
+                (Retry, Seen::Refused, started, 0, false),
+                (SwapAdapter, Seen::Quiet, started, 0, false),
+                (Retry, Seen::Reached, [2, 2, 2, 2, 0, peer + 1], 1, true),
+            ],
+        );
+    }
+}
+
+/// A clock earlier than the selection refuses. Returning to it does not.
+#[test]
+fn replay_a_clock_that_steps_back_past_the_selection() {
+    for (role, peer) in [(Host, 0), (Guest, 1)] {
+        let started = [1, 1, 1, 1, 0, peer];
+        replay(
+            role,
+            &[
+                (Wait, Seen::Quiet, [0; 6], 0, false),
+                (Start, Seen::Reached, started, 0, false),
+                (Rewind, Seen::Quiet, started, 0, false),
+                (Retry, Seen::Refused, started, 0, false),
+                (Wait, Seen::Quiet, started, 0, false),
+                (Retry, Seen::Reached, [2, 2, 2, 2, 0, peer + 1], 1, true),
+            ],
+        );
+    }
+}
+
 #[test]
 fn a_client_that_starts_an_endpoint_before_refusing_is_caught() {
     for role in [Host, Guest] {
@@ -912,9 +1082,11 @@ fn every_boundary_and_rule_has_a_broken_client_that_is_caught() {
         Boundary::Issuer,
         Boundary::Peer,
     ];
-    let rules: [(Fault, &[Action]); 4] = [
+    let rules: [(Fault, &[Action]); 6] = [
         (Fault::FallBackToFast, &[Tighten, Start]),
         (Fault::AcceptNewOperator, &[Start, SwapOperator, Retry]),
+        (Fault::EchoDescription, &[Start, SwapAdapter, Retry]),
+        (Fault::LeaseFirst, &[Start, Retry]),
         (Fault::RenewOnRestart, &[Start, Retry, Restart]),
         (Fault::HideExposure, &[Start, Tighten, Retry]),
     ];

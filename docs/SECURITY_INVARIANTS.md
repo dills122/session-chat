@@ -88,6 +88,7 @@ refuse without starting Fast or direct contact.
 [Route decision](../crates/session-transport/tests/route_policy.rs) ·
 [Terminal startup](../apps/sessionctl/src/l1_process/chat/route.rs) ·
 [Retry and restart](../apps/sessionctl/tests/route_retry.rs) ·
+[Adapter and clock checks](../crates/session-transport/tests/coordinator.rs) ·
 [Histories on both clients](../apps/sessionctl/tests/route_history_model.rs).
 A rejected unsupported profile gives no evidence of working Private delivery.
 
@@ -99,7 +100,8 @@ state, then demonstrate when capacity becomes available again.
 [ADR 0020](adr/0020-separate-vault-unlock-work-from-lifecycle-acceptance.md) ·
 [Unlock work](../crates/session-storage/tests/unlock_orchestration.rs) ·
 [Inbox](../crates/session-storage/tests/opaque_inbox.rs) ·
-[Route retry budget](../apps/sessionctl/tests/route_history_model.rs).
+[Route retry budget](../apps/sessionctl/tests/route_history_model.rs) ·
+[One transaction per lease](../crates/storage-sqlcipher/tests/durable_outbox.rs).
 Local bounds do not establish service availability under load.
 
 ## SEC-009 · Expired or revoked authority stays inactive
