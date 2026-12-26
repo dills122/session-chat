@@ -4,8 +4,10 @@ use session_protocol::{LocalWelcomeDepositEndpoint, MAX_WIRE_OBJECT_BYTES};
 use thiserror::Error;
 
 use crate::{
-    CanonicalEnvelope, DepositRequest, DepositRight, DispatchControl, EnvelopeDeposit,
-    OperationBudget, OutboxPortError, TransportFailure, WelcomeOutboxPort,
+    CanonicalEnvelope, ConfiguredRouteV1, DepositRequest, DepositRight, DispatchControl,
+    DispatchObservation, EnvelopeDeposit, ExactWelcomeOutboxPort, LeasedWelcome, OperationBudget,
+    OutboxPortError, RouteInputsV1, RouteRefusalV1, TransportBindingRecordV1, TransportFailure,
+    WelcomeOutboxPort, decide_retry_v1,
 };
 
 /// Hard ceiling for one owner lease in the initial local coordinator.
@@ -63,6 +65,10 @@ pub enum CoordinatorError {
     InvalidOwnerWork,
     #[error("transport deposit failed")]
     Transport(TransportFailure),
+    /// Current policy refused before the owner leased work. Earlier attempts
+    /// may still have made contact.
+    #[error("route refused before delivery")]
+    Route(RouteRefusalV1),
 }
 
 /// Coarse endpoint resolution failure that exposes no route or authority bytes.
@@ -103,6 +109,16 @@ where
     }
 }
 
+/// One committed Welcome and the route its delivery was first bound to.
+///
+/// The caller pairs them. No store records a binding yet, so nothing here can
+/// detect a binding that belongs to another transaction.
+#[derive(Clone, Copy)]
+pub struct RoutedWelcomeV1<'a> {
+    pub transaction_id: &'a [u8; 16],
+    pub bound: Option<&'a TransportBindingRecordV1>,
+}
+
 /// Stateless policy executor over the authoritative owner-store port.
 ///
 /// The returned future must be supervised by the composition root with a
@@ -119,7 +135,61 @@ impl WelcomeDeliveryCoordinator {
         Self { policy }
     }
 
+    /// Rechecks the route, then attempts at most one deposit of `welcome`.
+    ///
+    /// Use this for every attempt that can leave the process. A refusal leases
+    /// nothing, so it spends no attempt and moves no deadline. No other
+    /// transaction is touched, whatever the outcome. `current` must be read for
+    /// this attempt. One clock reading from the control replaces its time and
+    /// also dates the lease.
+    ///
+    /// The provider in `current` only describes a route. The adapter and the
+    /// resolver must each be configured for the bound route as well.
+    ///
+    /// The adapter must connect inside its deposit operation. One that connects
+    /// earlier has already made contact before this check. A policy change
+    /// during a running attempt needs cancellation through the control.
+    pub async fn run_once_on_route<S, R, D>(
+        &self,
+        welcome: RoutedWelcomeV1<'_>,
+        current: RouteInputsV1,
+        store: &mut S,
+        resolver: &mut R,
+        adapter: &mut D,
+        control: &dyn DispatchControl,
+    ) -> Result<CoordinatorOutcome, CoordinatorError>
+    where
+        S: ExactWelcomeOutboxPort,
+        D: EnvelopeDeposit + ConfiguredRouteV1,
+        R: DepositEndpointResolver<D> + ConfiguredRouteV1,
+    {
+        let (budget, observation) = self.begin(control)?;
+        let now = observation.wall_now_unix_seconds();
+        for provider in [
+            current.provider.clone(),
+            adapter.configured_route(),
+            resolver.configured_route(),
+        ] {
+            decide_retry_v1(
+                welcome.bound,
+                RouteInputsV1 {
+                    provider,
+                    now_unix_seconds: Some(now),
+                    ..current.clone()
+                },
+            )
+            .map_err(CoordinatorError::Route)?;
+        }
+        let work = store
+            .lease_exact(welcome.transaction_id, now, self.policy.lease_seconds)
+            .map_err(CoordinatorError::OwnerStore)?;
+        deliver(work, budget, observation, store, resolver, adapter, control).await
+    }
+
     /// Attempts at most one exact deposit under one owner lease.
+    ///
+    /// This checks no route policy and takes whichever transaction the owner
+    /// offers first. Use it only with an adapter that stays on this machine.
     pub async fn run_once<S, R, D>(
         &self,
         store: &mut S,
@@ -132,6 +202,21 @@ impl WelcomeDeliveryCoordinator {
         D: EnvelopeDeposit,
         R: DepositEndpointResolver<D>,
     {
+        let (budget, observation) = self.begin(control)?;
+        let work = store
+            .lease_next(
+                observation.wall_now_unix_seconds(),
+                self.policy.lease_seconds,
+            )
+            .map_err(CoordinatorError::OwnerStore)?;
+        deliver(work, budget, observation, store, resolver, adapter, control).await
+    }
+
+    /// Fixes one attempt's budget and the clock reading its lease will use.
+    fn begin(
+        &self,
+        control: &dyn DispatchControl,
+    ) -> Result<(OperationBudget, DispatchObservation), CoordinatorError> {
         let deadline = control
             .monotonic_now()
             .checked_add(self.policy.operation_timeout)
@@ -141,64 +226,76 @@ impl WelcomeDeliveryCoordinator {
         let observation = control
             .checkpoint(budget)
             .map_err(CoordinatorError::Transport)?;
-        let Some(work) = store
-            .lease_next(
-                observation.wall_now_unix_seconds(),
-                self.policy.lease_seconds,
-            )
-            .map_err(CoordinatorError::OwnerStore)?
-        else {
-            return Ok(CoordinatorOutcome::Idle);
-        };
-        let (lease, envelope_bytes, endpoint_bytes, outbox_expiry) = work.into_parts();
+        Ok((budget, observation))
+    }
+}
 
-        let canonical = match CanonicalEnvelope::from_canonical_bytes(envelope_bytes.to_vec()) {
-            Ok(canonical)
-                if outbox_expiry > observation.wall_now_unix_seconds()
-                    && outbox_expiry <= canonical.expires_at_unix_seconds() =>
-            {
-                canonical
-            }
-            _ => return release_invalid(store, lease),
-        };
-        let endpoint = match resolver.resolve(
-            endpoint_bytes.as_slice(),
-            observation.wall_now_unix_seconds(),
-        ) {
-            Ok(endpoint) => endpoint,
-            Err(_) => return release_invalid(store, lease),
-        };
-        let request = match DepositRequest::new(canonical, budget) {
-            Ok(request) => request,
-            Err(_) => return release_invalid(store, lease),
-        };
-        if let Err(failure) = control.checkpoint(budget) {
+/// Deposits the leased work once and reports the result to its owner.
+async fn deliver<S, R, D>(
+    work: Option<LeasedWelcome<S::Lease>>,
+    budget: OperationBudget,
+    observation: DispatchObservation,
+    store: &mut S,
+    resolver: &mut R,
+    adapter: &mut D,
+    control: &dyn DispatchControl,
+) -> Result<CoordinatorOutcome, CoordinatorError>
+where
+    S: WelcomeOutboxPort,
+    D: EnvelopeDeposit,
+    R: DepositEndpointResolver<D>,
+{
+    let Some(work) = work else {
+        return Ok(CoordinatorOutcome::Idle);
+    };
+    let (lease, envelope_bytes, endpoint_bytes, outbox_expiry) = work.into_parts();
+
+    let canonical = match CanonicalEnvelope::from_canonical_bytes(envelope_bytes.to_vec()) {
+        Ok(canonical)
+            if outbox_expiry > observation.wall_now_unix_seconds()
+                && outbox_expiry <= canonical.expires_at_unix_seconds() =>
+        {
+            canonical
+        }
+        _ => return release_invalid(store, lease),
+    };
+    let endpoint = match resolver.resolve(
+        endpoint_bytes.as_slice(),
+        observation.wall_now_unix_seconds(),
+    ) {
+        Ok(endpoint) => endpoint,
+        Err(_) => return release_invalid(store, lease),
+    };
+    let request = match DepositRequest::new(canonical, budget) {
+        Ok(request) => request,
+        Err(_) => return release_invalid(store, lease),
+    };
+    if let Err(failure) = control.checkpoint(budget) {
+        store
+            .report_failed(lease)
+            .map_err(CoordinatorError::OwnerStore)?;
+        return Err(CoordinatorError::Transport(failure));
+    }
+
+    match EnvelopeDeposit::deposit(adapter, &endpoint, request, control).await {
+        Ok(_receipt) => {
+            let completed_at =
+                control
+                    .wall_now_unix_seconds()
+                    .ok_or(CoordinatorError::Transport(TransportFailure::new(
+                        crate::TransportFailureCode::Internal,
+                        crate::RetryAdvice::Never,
+                    )))?;
+            store
+                .report_accepted(lease, completed_at)
+                .map_err(CoordinatorError::OwnerStore)?;
+            Ok(CoordinatorOutcome::Accepted)
+        }
+        Err(failure) => {
             store
                 .report_failed(lease)
                 .map_err(CoordinatorError::OwnerStore)?;
-            return Err(CoordinatorError::Transport(failure));
-        }
-
-        match EnvelopeDeposit::deposit(adapter, &endpoint, request, control).await {
-            Ok(_receipt) => {
-                let completed_at =
-                    control
-                        .wall_now_unix_seconds()
-                        .ok_or(CoordinatorError::Transport(TransportFailure::new(
-                            crate::TransportFailureCode::Internal,
-                            crate::RetryAdvice::Never,
-                        )))?;
-                store
-                    .report_accepted(lease, completed_at)
-                    .map_err(CoordinatorError::OwnerStore)?;
-                Ok(CoordinatorOutcome::Accepted)
-            }
-            Err(failure) => {
-                store
-                    .report_failed(lease)
-                    .map_err(CoordinatorError::OwnerStore)?;
-                Err(CoordinatorError::Transport(failure))
-            }
+            Err(CoordinatorError::Transport(failure))
         }
     }
 }

@@ -57,6 +57,7 @@ are background. [Contributor guidance](../AGENTS.md) defines security rules.
 - [Signed invitation specification](specs/SIGNED_INVITATION_V1.md)
 - [Protected capability join specification](specs/PROTECTED_CAPABILITY_JOIN_V1.md)
 - [Inviter join transaction specification](specs/INVITER_JOIN_TRANSACTION_V1.md)
+- [Guest Welcome recovery, proposed](specs/GUEST_WELCOME_RECOVERY_V1.md)
 - [Sealed invitation provider spike](spikes/SEALED_INVITATION_PROVIDER.md)
 - [Sealed invitation provider protocol](spikes/SEALED_INVITATION_PROVIDER_PROTOCOL.md)
 - [Client vault and portable realm hardening review](spikes/client-vault-portable-hosting/hardening.md)
@@ -64,6 +65,7 @@ are background. [Contributor guidance](../AGENTS.md) defines security rules.
 ### Plans and test evidence
 
 - [Platform validation](plans/FIRST_CONTACT_VALIDATION.md) · [Scenario catalog](plans/FIRST_CONTACT_SCENARIOS.md) · [Evidence and gaps](plans/FIRST_CONTACT_GAP_REVIEW.md)
+- [Policy before contact](plans/POLICY_BEFORE_CONTACT.md) covers route decisions, expiry, retry and restart
 - [Real-world test strategy and scenario IDs](plans/REAL_WORLD_E2E_TESTING.md)
 - [Transport implementation](plans/TRANSPORT_ABSTRACTION_IMPLEMENTATION.md)
 

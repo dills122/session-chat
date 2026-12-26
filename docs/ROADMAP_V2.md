@@ -26,7 +26,7 @@ phase gates below. Research can proceed ahead of a live integration.
 | Order | Deliverable | Evidence needed to advance |
 | --- | --- | --- |
 | 1 | [Forwarded invitation test](plans/FIRST_CONTACT_GAP_REVIEW.md#first-implementation-ticket) | Distinguish copied proof from a fresh request by another holder. Check decline, mistaken approval, timeout and recovery after commit. |
-| 2 | [Local policy and lifecycle decision table](plans/FIRST_CONTACT_VALIDATION.md#policy-and-lifecycle-deliverable) | On both clients, decide before starting endpoints or contacting providers. Test forbidden effects, independent deadlines and no downgrade during retry. |
+| 2 | [Local policy and lifecycle decision table](plans/POLICY_BEFORE_CONTACT.md) | On both clients, decide before starting endpoints or contacting providers. Test forbidden effects, independent deadlines and no downgrade during retry. |
 | 3 | Second admission provider in the laboratory | Signed synthetic guest proof can reach review. Refusal, replay and provider failure leave capability chat independent. |
 | 4 | Recipient authentication research | Specify how the guest establishes an expected recipient before contact and checks the actual MLS creator before readiness. Keep unsupported claims unavailable. |
 | 5 | Mailbox ownership and recovery contracts | Separate the invitation store, one-time Welcome and reusable queues. Specify scoped rights, checkpoint binding and how to detect stale restores or reset trust. |

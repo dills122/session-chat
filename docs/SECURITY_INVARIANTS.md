@@ -77,7 +77,13 @@ The client and transport selector must enforce the chosen profile and operator
 before contact, including on retry and restart. If Private is unavailable,
 refuse without starting Fast or direct contact.
 [ADR 0003](adr/0003-private-transport-fails-closed.md) ·
-[Profile binding](../crates/session-transport/tests/profile_binding.rs).
+[Decision table](plans/POLICY_BEFORE_CONTACT.md) ·
+[Profile binding](../crates/session-transport/tests/profile_binding.rs) ·
+[Route decision](../crates/session-transport/tests/route_policy.rs) ·
+[Terminal startup](../apps/sessionctl/src/l1_process/chat/route.rs) ·
+[Retry and restart](../apps/sessionctl/tests/route_retry.rs) ·
+[Adapter and clock checks](../crates/session-transport/tests/coordinator.rs) ·
+[Histories on both clients](../apps/sessionctl/tests/route_history_model.rs).
 A rejected unsupported profile gives no evidence of working Private delivery.
 
 ## SEC-008 · Resource use stays bounded
@@ -87,7 +93,9 @@ Exercise the last permitted operation and the first refusal. Check retained
 state, then demonstrate when capacity becomes available again.
 [ADR 0020](adr/0020-separate-vault-unlock-work-from-lifecycle-acceptance.md) ·
 [Unlock work](../crates/session-storage/tests/unlock_orchestration.rs) ·
-[Inbox](../crates/session-storage/tests/opaque_inbox.rs).
+[Inbox](../crates/session-storage/tests/opaque_inbox.rs) ·
+[Route retry budget](../apps/sessionctl/tests/route_history_model.rs) ·
+[One transaction per lease](../crates/storage-sqlcipher/tests/durable_outbox.rs).
 Local bounds do not establish service availability under load.
 
 ## SEC-009 · Expired or revoked authority stays inactive
@@ -99,6 +107,8 @@ operation separately. Terminal cleanup must release owned handoff artifacts.
 [Invitation model](../crates/session-core/tests/invitation_model.rs) ·
 [Terminal tests](../apps/sessionctl/tests/terminal_chat.rs).
 Closing a local client cannot ensure remote erasure or revoke copies.
+These checks use supplied or laboratory time. Expiry across system sleep or a
+regressing clock [remains open](plans/POLICY_BEFORE_CONTACT.md#current-clocks).
 
 ## SEC-010 · Claims stay within the evidence
 

@@ -95,6 +95,10 @@ that has already left it.
 
 ### Policy and lifecycle deliverable
 
+The [policy before contact table](POLICY_BEFORE_CONTACT.md) records these
+decisions for both clients and maps them to current behavior. The brief below
+defines what it must cover.
+
 After the [forwarded invitation test](FIRST_CONTACT_GAP_REVIEW.md#first-implementation-ticket),
 write a decision table for each client. Start with its own constraints,
 the realm minimum, the invitation restrictions and supported providers.
@@ -114,9 +118,9 @@ and exercise just before, exactly at and just after each boundary.
 | Welcome and mailbox | A committed join can outlive undelivered work. Expiry must neither authorize another Add nor imply receipt. |
 | Vault, session and replay | Lock restricts secret operations. Closing a conversation must not erase outstanding recovery or replay obligations prematurely. |
 
-Before implementing new clock rules, decide which source of time each
-owner can trust, how it handles uncertainty or regression, and which
-obligations survive restart. The terminal's laboratory clock and exercise
+Before implementing new clock rules, use the [time decisions](POLICY_BEFORE_CONTACT.md#time-that-is-unknown-moves-or-stops)
+to settle which source of time each owner can trust, how it handles
+uncertainty or regression, and which obligations survive restart. The terminal's laboratory clock and exercise
 ticks do not determine deployed lifetimes.
 
 ### Keep the services independently replaceable
