@@ -13,6 +13,9 @@
 //! ends any unexpected extra read at once. A separate test covers silence.
 
 use super::*;
+use session_admission::{
+    AdmissionMethod, ApprovalContext, ApprovalDecision as ManualApprovalDecision, ReviewBinding,
+};
 use tokio::time::advance;
 
 /// Milliseconds on the history's own clock, which starts before the prompt so
@@ -171,7 +174,10 @@ fn observe(rt: &Runtime, history: &[Line], queued_approval: bool) -> Outcome {
         show: &mut show,
     };
     wait_until(PROMPTED);
-    let decision = approve(rt.handle(), &mut ui, &REQUEST, APPROVAL_WAIT);
+    let (binding, review) = review_of(REQUEST);
+    let answer = approve(rt.handle(), &mut ui, review, APPROVAL_WAIT);
+    assert!(binding.accepts(&answer), "answered another review");
+    let decision = answer.decision();
     let mut unread = 0;
     while ui.input.try_recv().is_ok() {
         unread += 1;
@@ -188,6 +194,15 @@ fn lines(commands: &[Command], timings: &[Timing]) -> Vec<Line> {
         .iter()
         .flat_map(|command| timings.iter().map(|timing| (*command, *timing)))
         .collect()
+}
+
+/// One live review of a synthetic request, and the half that recognizes its answer.
+pub(super) fn review_of(reference: [u8; 32]) -> (ReviewBinding, ApprovalReview) {
+    let method = AdmissionMethod::SecretCapability;
+    let context = ApprovalContext::new(method, [1; 16], [2; 16], reference, 3).unwrap();
+    let mut binding = ReviewBinding::open(context);
+    let review = binding.take_review().unwrap();
+    (binding, review)
 }
 
 fn paused_runtime() -> Runtime {
@@ -238,6 +253,34 @@ fn only_fresh_input_inside_one_fixed_minute_can_approve() {
     assert_eq!((approved, refused), (253, 1_009));
 }
 
+/// Two requests that look the same on screen. The prompt was given one of them,
+/// so its answer must not count for the other, whether typed or timed out.
+#[test]
+fn a_prompt_answers_only_the_request_it_was_given() {
+    let rt = paused_runtime();
+    let _guard = rt.enter();
+    for (wait, expected) in [
+        (APPROVAL_WAIT, ManualApprovalDecision::Approve),
+        (Duration::ZERO, ManualApprovalDecision::Reject),
+    ] {
+        let (given, review) = review_of(REQUEST);
+        let (other, _unanswered) = review_of(REQUEST);
+        let (tx, input) = mpsc::channel(1);
+        let line = InputLine {
+            completed: Instant::now() + Duration::from_secs(1),
+            text: Zeroizing::new(Command::ApproveWithCode.text().to_owned()),
+        };
+        assert!(tx.try_send(line).is_ok());
+        let mut ui = Terminal {
+            input,
+            show: &mut |_| {},
+        };
+        let answer = approve(rt.handle(), &mut ui, review, wait);
+        assert_eq!(answer.decision(), expected);
+        assert!(given.accepts(&answer) && !other.accepts(&answer));
+    }
+}
+
 /// The host reviews after 20 seconds, then nobody types. This thread drives the
 /// paused runtime while another runs the prompt. The prompt's own timer is the
 /// only one, so the clock can move only to the moment that wait really ends.
@@ -276,7 +319,10 @@ fn silence_after_a_review_ends_at_the_original_limit() {
                 input,
                 show: &mut show,
             };
-            let decision = approve(rt.handle(), &mut ui, &REQUEST, APPROVAL_WAIT);
+            let (binding, review) = review_of(REQUEST);
+            let answer = approve(rt.handle(), &mut ui, review, APPROVAL_WAIT);
+            assert!(binding.accepts(&answer), "answered another review");
+            let decision = answer.decision();
             let _ = done.send((decision, prompts, prompted.elapsed()));
         });
         let outcome = rt.block_on(finished);

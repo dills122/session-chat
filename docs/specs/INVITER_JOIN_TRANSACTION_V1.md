@@ -162,7 +162,12 @@ focused suite, not independently replayable red-before-green commit evidence.
 1. Capability verification, exact KeyPackage ownership, automated policy, and
    explicit approval (simulated in headless tests) complete before the transaction
    begins. The durable authorization shadow is already bound to that live
-   attempt, but does not replace its provider-owned value.
+   attempt, but does not replace its provider-owned value. The approval came
+   from that attempt's own [live review](../adr/0022-use-a-provider-neutral-approval-context.md#amendment-bind-one-answer-to-one-live-review).
+   One owner keeps the attempt and its pending handle together from durable
+   reservation until approval is recorded. It checks that both name the same
+   invitation generation, request and KeyPackage before it uses the answer. The
+   store treats the approval record as opaque bytes.
 2. The MLS provider has prepared and applied exactly one Add, and supplies the
    complete post-Add snapshot required to reload that group without repeating
    the Add.

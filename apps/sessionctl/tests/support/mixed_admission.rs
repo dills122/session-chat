@@ -11,7 +11,7 @@ use admission_capability::{
     CapabilityApprovalOutcome, ManualApprovalDecision, PendingCapabilityApproval,
 };
 use ed25519_dalek::VerifyingKey;
-use session_admission::PendingAdmission;
+use session_admission::{PendingAdmission, ReviewedDecision};
 use session_core::{
     InvitationPolicy, InvitationRegistry, IssuedCapabilityInvitationV2,
     ValidatedCapabilityInvitationV2,
@@ -398,14 +398,41 @@ impl<H: SessionMlsConfig, G: SessionMlsConfig> CapabilityRun<H, G> {
         &mut self,
         decision: ManualApprovalDecision,
     ) -> Option<Box<ApprovedCapabilityAdmission>> {
+        let answer = self.answer(decision);
+        let Ok(approved) = self.offer(answer) else {
+            panic!("this run refused its own review's answer")
+        };
+        approved
+    }
+
+    /// Answers this run's own review, without delivering the answer.
+    pub fn answer(&mut self, decision: ManualApprovalDecision) -> ReviewedDecision {
+        let pending = self.pending.as_mut().expect("request awaits a decision");
+        let review = pending.take_review().expect("unused review");
+        match decision {
+            ManualApprovalDecision::Approve => review.approve(),
+            ManualApprovalDecision::Reject => review.reject(),
+        }
+    }
+
+    /// Offers an answer, which may belong to another run. That one comes back
+    /// and this run keeps waiting.
+    pub fn offer(
+        &mut self,
+        answer: ReviewedDecision,
+    ) -> Result<Option<Box<ApprovedCapabilityAdmission>>, ReviewedDecision> {
         let pending = self.pending.take().expect("request awaits a decision");
         match self
             .verifier
-            .decide_v2(&mut self.registry, pending, decision, NOW)
+            .decide_v2(&mut self.registry, pending, answer, NOW)
             .expect("decision")
         {
-            CapabilityApprovalOutcome::Approved(approved) => Some(approved),
-            CapabilityApprovalOutcome::Rejected => None,
+            CapabilityApprovalOutcome::Approved(approved) => Ok(Some(approved)),
+            CapabilityApprovalOutcome::Rejected => Ok(None),
+            CapabilityApprovalOutcome::Misdirected { pending, answer } => {
+                self.pending = Some(*pending);
+                Err(answer)
+            }
         }
     }
 

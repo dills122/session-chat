@@ -74,7 +74,8 @@ verification and reservation. Starting with RC3, the host compares the code
 separately and types `/approve` within 60 seconds. Retyping the code added
 friction without proving the host compared it with the guest. The client
 holds one verified request throughout the prompt, so the decision applies
-only to that reserved KeyPackage. The earlier `/approve CODE` form still
+only to that reserved KeyPackage. The prompt takes that request's live review
+and returns [its only answer](0022-use-a-provider-neutral-approval-context.md#amendment-bind-one-answer-to-one-live-review). The earlier `/approve CODE` form still
 requires the exact code if supplied.
 
 While awaiting approval, either terminal can use `/verify` to redisplay

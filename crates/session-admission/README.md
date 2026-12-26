@@ -9,15 +9,30 @@ one decision. It contains no proof, bearer capability, parsed KeyPackage,
 reservation token, or membership authority. Its identifiers and KeyPackage
 reference are redacted from `Debug` output.
 
-`PendingAdmission` is object-safe, but it exposes only that display context.
-The concrete admission provider continues to own its non-cloneable verified
-evidence and exact parsed KeyPackage until its approved value is consumed by
-membership preparation. `ApprovalDecision` is input to that concrete flow; a
-copied context or decision grants no authority by itself.
+One reservation has one live review, held in two halves:
 
-This crate does not verify an admission proof, implement approval policy,
-authorize MLS membership, dynamically load providers, or provide durable
-approval state.
+- The provider keeps a `ReviewBinding` inside its pending value.
+- The reviewer takes the matching `ApprovalReview` once. `approve` or `reject`
+  consumes it and returns one `ReviewedDecision`.
+
+`ReviewBinding::accepts` compares the live instance, never the bytes. A copied
+or equal context, a bare `ApprovalDecision` or an earlier review is refused.
+The review and its answer cannot be cloned, serialized or built from parts.
+A prompt or headless policy must receive the review and return its answer.
+Losing the review leaves only the provider's cancellation.
+
+`PendingAdmission` is object-safe. It exposes the display context and that one
+review. The concrete admission provider continues to own its non-cloneable
+verified evidence and exact parsed KeyPackage until its approved value is
+consumed by membership preparation. An answer grants nothing by itself.
+
+The binding lasts for one running process. It cannot show that a person looked
+at or compared anything. See the
+[ADR 0022 amendment](../../docs/adr/0022-use-a-provider-neutral-approval-context.md#amendment-bind-one-answer-to-one-live-review).
+
+This crate matches an answer to its review and does nothing else with it. It
+does not verify an admission proof, implement approval policy, authorize MLS
+membership, dynamically load providers, or provide durable approval state.
 
 ## Verification
 

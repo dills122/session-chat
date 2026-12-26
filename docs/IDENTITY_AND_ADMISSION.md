@@ -169,9 +169,10 @@ The results have these limits:
 
 The laboratory does not implement the shared `PendingAdmission` contract.
 `AdmissionMethod` names only `SecretCapability`, and the approval record
-stores that method as a code. Naming another method needs a reviewed change
-to [ADR 0022](adr/0022-use-a-provider-neutral-approval-context.md)
-and the record format. That decision is open.
+stores that method as a code. [ADR 0022](adr/0022-use-a-provider-neutral-approval-context.md)
+binds each approval to one live review, for capability requests only. Naming
+another method needs a further reviewed change to that record and the approval
+record format. That decision is open.
 
 ### Alternate capability and targeted runs
 
@@ -196,7 +197,8 @@ and reviews, then prints categories and counts only.
 | Targeted, issuer unavailable | 1 | 1 | 0 | 0 | 1 |
 | Targeted, matching proof | 1 | 1 | 1 | 1 | 1 |
 
-A stopped targeted run never tries capability admission. Proofs, requests and
+Two waiting capability runs that receive each other's answers decide nothing
+and make no account calls. A stopped targeted run never tries capability admission. Proofs, requests and
 approvals from one run fail in the next. The [durable headless flow](../apps/sessionctl/tests/phase_one.rs)
 also completes before and after an issuer outage.
 
@@ -407,6 +409,8 @@ consumption and the Welcome outbox atomically. Earlier authorization
 shadows follow ADR 0023 restart rules.
 
 ADR 0022's shared `ApprovalContext` is display-only metadata for that decision.
+The reviewer answers from the live review of that exact pending request, and
+the answer works once. A copied context or a bare decision approves nothing.
 It does not replace `VerifiedAdmission`, erase evidence provenance, or grant
 membership authority; each concrete provider retains its original exact proof,
 KeyPackage, and reservations through the one-shot membership operation.

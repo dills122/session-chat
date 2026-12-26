@@ -7,7 +7,6 @@ use std::{
 
 use admission_capability::{
     CapabilityAdmissionPolicy, CapabilityAdmissionVerifier, CapabilityApprovalOutcome,
-    ManualApprovalDecision,
 };
 use aws_lc_rs::digest::{SHA256, digest};
 use session_admission::{AdmissionMethod, PendingAdmission};
@@ -195,7 +194,7 @@ fn exercise_approved_guest(fault: PersistenceFault, lose_reply: bool) {
     let verified = verifier
         .verify_and_reserve(opened, NOW)
         .expect("automated admission");
-    let pending = verifier
+    let mut pending = verifier
         .reserve_v2_for_approval(&mut registry, &validated_invitation, verified, NOW)
         .expect("exact invitation reservation");
     let approval = pending.approval_context();
@@ -223,8 +222,9 @@ fn exercise_approved_guest(fault: PersistenceFault, lose_reply: bool) {
         )
         .expect("durable authorization reserved");
     let attempt_id = *durable_pending.attempt_id();
+    let review = pending.take_review().expect("live review");
     let CapabilityApprovalOutcome::Approved(approved) = verifier
-        .decide_v2(&mut registry, pending, ManualApprovalDecision::Approve, NOW)
+        .decide_v2(&mut registry, pending, review.approve(), NOW)
         .expect("approval decision")
     else {
         panic!("approval must produce exact authority");
@@ -560,7 +560,7 @@ fn approved_capability_restart_abandons_live_authority_and_reloads_exact_generat
     let first_verified = verifier
         .verify_and_reserve(first_opened, NOW)
         .expect("first admission verified");
-    let pending = verifier
+    let mut pending = verifier
         .reserve_v2_for_approval(&mut registry, &validated_invitation, first_verified, NOW)
         .expect("first approval reserved");
     let durable_pending = storage
@@ -586,8 +586,9 @@ fn approved_capability_restart_abandons_live_authority_and_reloads_exact_generat
         )
         .expect("first durable reservation");
     let attempt_id = *durable_pending.attempt_id();
+    let review = pending.take_review().expect("live review");
     let CapabilityApprovalOutcome::Approved(provider_approved) = verifier
-        .decide_v2(&mut registry, pending, ManualApprovalDecision::Approve, NOW)
+        .decide_v2(&mut registry, pending, review.approve(), NOW)
         .expect("provider approval")
     else {
         panic!("approval must produce exact provider authority");

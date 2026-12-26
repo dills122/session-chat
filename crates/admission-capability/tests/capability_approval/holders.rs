@@ -2,7 +2,7 @@
 //! The verifier sees two holders of the same invitation, never human identity.
 
 use super::*;
-use admission_capability::{CommittedCapabilityJoin, PendingCapabilityApproval};
+use admission_capability::CommittedCapabilityJoin;
 use session_crypto_mls::{
     SessionMlsClient, SessionMlsConfig, SessionMlsGroup, TransientStorage, ValidatedKeyPackage,
     WelcomeMessage,
@@ -132,7 +132,7 @@ impl Host {
         let reference = *pending.approval_context().key_package_reference();
         let outcome = self
             .verifier
-            .decide_v2(&mut self.registry, pending, decision, NOW)
+            .decide(&mut self.registry, pending, decision, NOW)
             .expect("decide pending request");
         let CapabilityApprovalOutcome::Approved(approved) = outcome else {
             return None;

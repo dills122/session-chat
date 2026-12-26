@@ -1,11 +1,15 @@
 #[path = "capability_approval/holders.rs"]
 mod holders;
+#[path = "capability_approval/review_model.rs"]
+mod review_model;
+#[path = "capability_approval/reviews.rs"]
+mod reviews;
 
 use std::sync::{Arc, Mutex};
 
 use admission_capability::{
     CapabilityAdmissionError, CapabilityAdmissionPolicy, CapabilityAdmissionVerifier,
-    CapabilityApprovalOutcome, ManualApprovalDecision,
+    CapabilityApprovalOutcome, ManualApprovalDecision, PendingCapabilityApproval,
 };
 use mls_rs::storage_provider::in_memory::{InMemoryGroupStateStorage, InMemoryKeyPackageStorage};
 use session_admission::{AdmissionMethod, PendingAdmission};
@@ -194,6 +198,34 @@ fn verifier() -> CapabilityAdmissionVerifier {
     )
 }
 
+/// Scripts a reviewer who answers from the pending request's own review.
+trait ScriptedReviewer {
+    fn decide(
+        &mut self,
+        registry: &mut InvitationRegistry,
+        pending: PendingCapabilityApproval,
+        decision: ManualApprovalDecision,
+        now_unix_seconds: u64,
+    ) -> Result<CapabilityApprovalOutcome, CapabilityAdmissionError>;
+}
+
+impl ScriptedReviewer for CapabilityAdmissionVerifier {
+    fn decide(
+        &mut self,
+        registry: &mut InvitationRegistry,
+        mut pending: PendingCapabilityApproval,
+        decision: ManualApprovalDecision,
+        now_unix_seconds: u64,
+    ) -> Result<CapabilityApprovalOutcome, CapabilityAdmissionError> {
+        let review = pending.take_review().expect("unused review");
+        let answer = match decision {
+            ManualApprovalDecision::Approve => review.approve(),
+            ManualApprovalDecision::Reject => review.reject(),
+        };
+        self.decide_v2(registry, pending, answer, now_unix_seconds)
+    }
+}
+
 fn group_id() -> SessionGroupId {
     SessionGroupId::new([0x91; 32]).expect("nonzero group ID")
 }
@@ -240,7 +272,7 @@ fn explicit_rejection_releases_invitation_and_replay_reservations() {
     assert_eq!(verifier.pending_count(), 1);
     assert!(matches!(
         verifier
-            .decide_v2(
+            .decide(
                 &mut fixture.registry,
                 pending,
                 ManualApprovalDecision::Reject,
@@ -311,7 +343,7 @@ fn foreign_verifier_decision_releases_invitation_but_not_owner_replay() {
     let mut foreign = verifier();
 
     assert!(matches!(
-        foreign.decide_v2(
+        foreign.decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Reject,
@@ -343,7 +375,7 @@ fn expired_pending_replay_releases_its_invitation_on_decision() {
         .expect("unrelated request prunes expired replay state");
 
     assert!(matches!(
-        verifier.decide_v2(
+        verifier.decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Reject,
@@ -369,7 +401,7 @@ fn request_expiry_before_prepare_releases_both_state_machines() {
         .reserve_v2_for_approval(&mut fixture.registry, &fixture.validated, verified, NOW)
         .expect("reserve invitation");
     let CapabilityApprovalOutcome::Approved(approved) = verifier
-        .decide_v2(
+        .decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,
@@ -428,7 +460,7 @@ fn endpoint_expiry_at_approval_decision_releases_both_state_machines() {
         .expect("reserve invitation");
 
     assert!(matches!(
-        verifier.decide_v2(
+        verifier.decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,
@@ -454,7 +486,7 @@ fn foreign_verifier_prepare_releases_invitation_but_not_owner_replay() {
         .reserve_v2_for_approval(&mut fixture.registry, &fixture.validated, verified, NOW)
         .expect("reserve invitation");
     let CapabilityApprovalOutcome::Approved(approved) = owner
-        .decide_v2(
+        .decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,
@@ -502,7 +534,7 @@ fn expired_approved_replay_releases_its_invitation_before_mls_prepare() {
         .reserve_v2_for_approval(&mut fixture.registry, &fixture.validated, verified, NOW)
         .expect("owner reserves invitation state");
     let CapabilityApprovalOutcome::Approved(approved) = verifier
-        .decide_v2(
+        .decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,
@@ -543,7 +575,7 @@ fn failed_mls_prepare_releases_invitation_and_replay_state() {
         .reserve_v2_for_approval(&mut fixture.registry, &fixture.validated, verified, NOW)
         .expect("reserve invitation");
     let CapabilityApprovalOutcome::Approved(approved) = verifier
-        .decide_v2(
+        .decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,
@@ -593,7 +625,7 @@ fn abandoning_approved_prepare_releases_both_state_machines() {
         .reserve_v2_for_approval(&mut fixture.registry, &fixture.validated, verified, NOW)
         .expect("reserve invitation");
     let CapabilityApprovalOutcome::Approved(approved) = verifier
-        .decide_v2(
+        .decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,
@@ -632,7 +664,7 @@ fn delayed_apply_rechecks_request_time_before_mls_mutation() {
         .reserve_v2_for_approval(&mut fixture.registry, &fixture.validated, verified, NOW)
         .expect("reserve invitation");
     let CapabilityApprovalOutcome::Approved(approved) = verifier
-        .decide_v2(
+        .decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,
@@ -697,7 +729,7 @@ fn delayed_apply_rechecks_response_endpoint_before_mls_mutation() {
         .reserve_v2_for_approval(&mut fixture.registry, &fixture.validated, verified, NOW)
         .expect("reserve invitation");
     let CapabilityApprovalOutcome::Approved(approved) = verifier
-        .decide_v2(
+        .decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,
@@ -734,7 +766,7 @@ fn only_approved_exact_value_applies_mls_and_consumes_invitation() {
         .reserve_v2_for_approval(&mut fixture.registry, &fixture.validated, verified, NOW)
         .expect("reserve invitation");
     let CapabilityApprovalOutcome::Approved(approved) = verifier
-        .decide_v2(
+        .decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,
@@ -781,7 +813,7 @@ fn durability_pending_join_defers_invitation_consumption_until_commit_is_confirm
         .reserve_v2_for_approval(&mut fixture.registry, &fixture.validated, verified, NOW)
         .expect("reserve invitation");
     let CapabilityApprovalOutcome::Approved(approved) = verifier
-        .decide_v2(
+        .decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,
@@ -853,7 +885,7 @@ fn proven_uncommitted_durable_join_releases_admission_reservations() {
         .reserve_v2_for_approval(&mut fixture.registry, &fixture.validated, verified, NOW)
         .expect("reserve invitation");
     let CapabilityApprovalOutcome::Approved(approved) = verifier
-        .decide_v2(
+        .decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,
@@ -903,7 +935,7 @@ fn abandoning_ambiguous_durable_join_preserves_reservations_fail_closed() {
         .reserve_v2_for_approval(&mut fixture.registry, &fixture.validated, verified, NOW)
         .expect("reserve invitation");
     let CapabilityApprovalOutcome::Approved(approved) = verifier
-        .decide_v2(
+        .decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,
@@ -959,7 +991,7 @@ fn approved_join_returns_only_the_deposit_endpoint_for_local_welcome_delivery() 
         .reserve_v2_for_approval(&mut fixture.registry, &fixture.validated, verified, NOW)
         .expect("reserve invitation");
     let CapabilityApprovalOutcome::Approved(approved) = verifier
-        .decide_v2(
+        .decide(
             &mut fixture.registry,
             pending,
             ManualApprovalDecision::Approve,

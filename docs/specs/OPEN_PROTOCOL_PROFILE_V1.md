@@ -334,7 +334,7 @@ first, because a generated refusal needs a passing control too.
 | H3 | [Approval prompt](../../apps/sessionctl/tests/unit/approval_history.rs). `cargo test --locked --offline -p sessionctl --lib approval_history` | Membership. The fixed `approval_clock` case checks that no Add follows. Also system sleep, real time and what a person understood. |
 | H4 | [Admission time](../../crates/admission-capability/tests/capability_admission/timing.rs). `cargo test --locked --offline -p admission-capability --test capability_admission timing::` | A real clock and durable storage. The in-memory verifier's 5 s allowance does not help a KeyPackage made in the same second. [Durable reservation](#request-issue-time) allows none. |
 | H4, H6 | [Join values](../../crates/session-protocol/tests/join_wire.rs), with a fuzz target. `cargo test --locked --offline -p session-protocol --test join_wire` | Encryption, policy and unknown versions, which have fixed tests |
-| H5 | [Two holders](../../crates/admission-capability/tests/capability_approval/holders.rs) checks 12 competing orders against a model. Command above. | Longer histories and more holders |
+| H5 | [Two holders](../../crates/admission-capability/tests/capability_approval/holders.rs) checks 12 competing orders against a model. [Two open reviews](../../crates/admission-capability/tests/capability_approval/reviews.rs) adds a rival, swapped answers and restart. Command above, and `cargo test --locked --offline -p admission-capability --test capability_approval review`. | More holders. Shipped hosts review one request at a time. |
 | H7, H9 | [Route histories](../../apps/sessionctl/tests/route_history_model.rs). `cargo test --locked --offline -p sessionctl --test route_history_model` | Real networks. Only H9's named test starts a fresh session. |
 | H8 | [Durable commit histories](../../crates/storage-sqlcipher/tests/unit/commit_history.rs). `cargo test --locked --offline -p storage-sqlcipher --lib commit_history`. An [in-memory model](../../crates/session-inviter-transaction/tests/join_history.rs) also has a fuzz target. | Power loss and restored older storage |
 | H10 | [Welcome mailbox](../../crates/session-transport/tests/welcome_mailbox_model.rs). `cargo test --locked --offline -p session-transport --test welcome_mailbox_model` | Concurrent callers, storage, a remote operator and [time moving backward](../GENERATED_TESTING.md#replay-admission-time-welcome-mailbox-and-join-values) |
@@ -400,13 +400,14 @@ every network.
 ## Proposed rules, not in force
 
 These come from cross-checking the admission, recipient and recovery research.
-None is adopted by listing it here.
+None is adopted by listing it here. The second column says where one already
+applies.
 
 | Proposed rule | Today |
 | --- | --- |
 | The admission method is fixed when the invitation is issued | True for this profile, which signs mode 1. A second method has no code point. |
-| Each review has one local handle that works once | The in-memory capability approval is single use. No shared handle covers other methods. |
-| A policy or context change cancels an open review | Expiry is checked again before the Add. A policy change during review is not noticed. |
+| Each review has one local handle that works once | In force for capability requests, inside one process ([ADR 0022](../adr/0022-use-a-provider-neutral-approval-context.md#amendment-bind-one-answer-to-one-live-review)). No other method can be approved. |
+| A policy or context change cancels an open review | A review can be cancelled without an answer, and expiry is checked again before the Add. A policy change during review is not noticed. |
 | Work before proof is bounded, and reservation comes only after verification | In force for capability requests |
 | An independent expectation is checked before import when required, and again before ready | Unsupported. No verified-recipient mode ([#512](https://github.com/dills122/session-chat/issues/512)). |
 | Expiry of a role and expiry of a mailbox are separate limits | No role exists |

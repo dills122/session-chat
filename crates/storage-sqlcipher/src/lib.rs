@@ -345,9 +345,21 @@ struct AuthorizationHandle {
     attempt_id: [u8; 16],
     invitation_id: [u8; 16],
     invitation_generation: [u8; 64],
+    join_request_id: [u8; 16],
+    key_package_reference: [u8; 32],
 }
 
 /// Open-scope authority for one exact pending authorization attempt.
+///
+/// The request accessors return what this open store reserved, so a caller can
+/// detect a handle paired with a different request. They grant nothing. Equal
+/// values do not prove the same attempt, so keep the handle with the live
+/// request it was reserved for. The handle has no `Debug` output:
+///
+/// ```compile_fail,E0277
+/// fn require_debug<T: std::fmt::Debug>() {}
+/// require_debug::<storage_sqlcipher::PendingAuthorization>();
+/// ```
 pub struct PendingAuthorization(AuthorizationHandle);
 
 impl PendingAuthorization {
@@ -355,6 +367,30 @@ impl PendingAuthorization {
     #[must_use]
     pub const fn attempt_id(&self) -> &[u8; 16] {
         &self.0.attempt_id
+    }
+
+    /// Returns the reserved invitation identifier.
+    #[must_use]
+    pub const fn invitation_id(&self) -> &[u8; 16] {
+        &self.0.invitation_id
+    }
+
+    /// Returns the signature naming the reserved invitation generation.
+    #[must_use]
+    pub const fn invitation_generation(&self) -> &[u8; 64] {
+        &self.0.invitation_generation
+    }
+
+    /// Returns the reserved request identifier.
+    #[must_use]
+    pub const fn join_request_id(&self) -> &[u8; 16] {
+        &self.0.join_request_id
+    }
+
+    /// Returns the KeyPackage reference reserved with the request.
+    #[must_use]
+    pub const fn key_package_reference(&self) -> &[u8; 32] {
+        &self.0.key_package_reference
     }
 }
 

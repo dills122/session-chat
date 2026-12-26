@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
  "mls-rs",
+ "proptest",
  "session-admission",
  "session-core",
  "session-crypto-hpke",

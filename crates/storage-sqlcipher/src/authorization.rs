@@ -323,6 +323,8 @@ impl SqlCipherStorage {
             attempt_id,
             invitation_id: input.invitation_id,
             invitation_generation: input.invitation_generation,
+            join_request_id: input.join_request_id,
+            key_package_reference: input.key_package_reference,
         }))
     }
 

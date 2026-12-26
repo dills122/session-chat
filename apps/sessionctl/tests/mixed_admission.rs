@@ -167,6 +167,37 @@ fn declining_a_capability_request_adds_nobody() {
     assert_eq!(lab.capability(Approve), JOINED);
 }
 
+/// Two capability runs wait at once and get each other's answers. Neither is
+/// decided, and nothing falls back to the account service to sort it out.
+#[test]
+fn a_swapped_capability_answer_decides_nothing_and_calls_no_account_service() {
+    for available in [true, false] {
+        let mut lab = MixedLab::new();
+        lab.accounts.available = available;
+        let (mut first, mut second) = (capability_run(), capability_run());
+        assert!(first.present() && second.present());
+        let approve = second
+            .offer(first.answer(Approve))
+            .err()
+            .expect("another run's approval was used");
+        let decline = first
+            .offer(second.answer(Reject))
+            .err()
+            .expect("another run's decline was used");
+        assert!(first.awaits_decision() && second.awaits_decision());
+        assert_eq!(first.membership(), Membership::HOST_ONLY);
+        assert_eq!(second.membership(), Membership::HOST_ONLY);
+
+        let approved = first.offer(approve).expect("own approval");
+        assert!(second.offer(decline).expect("own decline").is_none());
+        assert!(first.add(approved.expect("approval to add")));
+        first.join();
+        assert_eq!(first.membership(), JOINED.membership);
+        assert_eq!(second.membership(), Membership::HOST_ONLY);
+        assert_eq!(lab.accounts.calls(), NO_CALLS);
+    }
+}
+
 #[test]
 fn the_durable_headless_flow_needs_no_account_service() {
     let mut lab = MixedLab::new();

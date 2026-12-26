@@ -104,6 +104,24 @@ fn approval_fault_releases_invitation_and_replay_reservations() {
     );
 }
 
+/// The whole durable flow, so the encrypted store must let go as well.
+#[test]
+fn a_refused_approval_releases_both_owners_and_adds_nobody() {
+    for (fault, refusal) in [
+        (
+            PhaseOneFaultPoint::ApprovalAnswerMismatch,
+            "approval answer mismatch",
+        ),
+        (PhaseOneFaultPoint::ApprovalDeadline, "approval decision"),
+    ] {
+        assert_coarse_failure(
+            fault,
+            refusal,
+            PhaseOneObservation::ApprovalReservationsReleased,
+        );
+    }
+}
+
 #[test]
 fn membership_apply_fault_abandons_pending_add_and_reservations() {
     assert_coarse_failure(
