@@ -47,7 +47,8 @@ SQLCipher sets itself up when a process first opens a database. `create` and
 `open` make the first caller finish one in-memory open before any caller checks
 a path, reserves a file or uses a key. Other callers wait only for that. Once it
 has worked, later opens take no shared lock. If it fails, that call returns
-`Rejected`, no file is made, and a later call starts again. Nothing is retried.
+`Rejected` without touching the path, and a later call starts again. Nothing is
+retried.
 
 This is a mitigation for a [rare refusal](../../docs/evidence/generated-scenarios.md#intermittent-store-creation-refusal)
 whose cause is not confirmed. It has limits:
@@ -60,11 +61,17 @@ whose cause is not confirmed. It has limits:
   does not register, select or observe a named one.
 - It cannot tell whether a direct user has finished its own setup.
 
-**A refused create can leave an empty file.** The main file is reserved before
-SQLCipher opens it. If a later step is refused, that empty file stays, and both
-`create` and `open` refuse the path until its owner removes it. Other paths work.
-A refused open leaves an existing store unchanged. This crate deletes nothing,
-because it cannot know that a file is safe to remove.
+**A refused create can leave a file.** The main file is reserved before SQLCipher
+opens it. In the tested case, a blocked journal path refuses the call before
+anything is written. The empty file stays, and both `create` and `open` refuse
+that path until its owner removes it. Other paths work. The same block refuses
+an `open` without changing the existing database's bytes.
+
+**Later failures have no such guarantee.** A create may already have written
+data. An open can commit a schema migration and then report that the stored
+bounds do not match. Do not assume that a failed open left the old schema in
+place. This crate deletes nothing, because it cannot know that a file is safe to
+remove.
 
 ```sh
 cargo test -p storage-sqlcipher --locked --offline --lib first_use

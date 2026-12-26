@@ -1,9 +1,10 @@
-//! What a refusal leaves behind once the main file has been reserved.
+//! What a blocked journal path leaves behind.
 //!
-//! A directory in the rollback journal's place makes the refusal repeatable. It
-//! comes after the file is created and before the key is used. These tests
-//! record current behavior. Nothing is cleaned up, and whether it should be is
-//! a separate decision.
+//! A directory in the rollback journal's place makes a refusal repeatable. It
+//! comes after the main file is reserved and before the key is used. Later
+//! failures are not covered: an open can commit a migration and then fail.
+//! These tests record current behavior. Nothing is cleaned up, and whether it
+//! should be is a separate decision.
 
 use std::{ffi::OsString, fs, path::PathBuf};
 
@@ -30,7 +31,7 @@ fn assert_refused(result: Result<SqlCipherStorage, StoreError>) {
 }
 
 #[test]
-fn a_refused_create_leaves_an_empty_file_that_blocks_only_its_path() {
+fn a_blocked_journal_leaves_a_refused_create_with_an_empty_file() {
     let database = TestDatabase::new("refused-create");
     let journal = block_journal(&database);
     assert_refused(SqlCipherStorage::create(&database.0, key()));
@@ -54,7 +55,7 @@ fn a_refused_create_leaves_an_empty_file_that_blocks_only_its_path() {
 }
 
 #[test]
-fn a_refused_open_leaves_an_existing_store_usable() {
+fn a_blocked_journal_leaves_an_existing_store_unchanged() {
     let database = TestDatabase::new("refused-open");
     let protector = AwsLcInvitationJoinProtector::new();
     let storage = SqlCipherStorage::create(&database.0, key()).expect("storage created");

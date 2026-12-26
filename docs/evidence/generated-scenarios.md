@@ -191,11 +191,14 @@ caught that in 165 of 200 runs, so a fixed test now enters at that point. It fai
 200 of 200 runs without the second look and none with it. The [crate guide](../../crates/storage-sqlcipher/README.md#first-open-in-a-process)
 lists what the order cannot cover.
 
-A separate, repeatable case shows what a refusal can leave. With the journal path
-blocked, create is refused after its file is reserved. The [test](../../crates/storage-sqlcipher/tests/refused_open_residue.rs)
-finds an empty file that blocks only that path, and an existing store that still
-opens. The intermittent refusal comes later, so this is a close match, not a
-recording of it. Nothing removes the file. That needs its own decision.
+A separate, repeatable case shows what one refusal leaves. With the journal path
+blocked, create is refused after its file is reserved but before the key is used.
+The [test](../../crates/storage-sqlcipher/tests/refused_open_residue.rs) finds an
+empty file that blocks only that path. The same block refuses to open an existing
+store, keeps its bytes and lets it open later. The intermittent refusal comes at
+the next stage, so this is a close match, not a recording of it. Failures after
+the key is used are not covered. An open can commit a migration before it fails.
+Nothing removes a leftover file. That needs its own decision.
 
 ```sh
 cargo test --locked --offline -p storage-sqlcipher --lib first_use
