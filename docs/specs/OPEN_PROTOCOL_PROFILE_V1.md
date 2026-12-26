@@ -299,6 +299,7 @@ first, because a generated refusal needs a passing control too.
 | Cases | Generated check | Still not covered by it |
 | --- | --- | --- |
 | H1, H2, H12 | [Admission sequences](../../apps/sessionctl/tests/admission_sequence_model.rs). `cargo test --locked --offline -p sessionctl --test admission_sequence_model` | Readiness, chat text and close. Account sessions are simulated. |
+| H3 | [Approval prompt](../../apps/sessionctl/tests/unit/approval_history.rs). `cargo test --locked --offline -p sessionctl --lib approval_history` | Membership. The fixed `approval_clock` case checks that no Add follows. Also system sleep, real time and what a person understood. |
 | H4 | [Admission time](../../crates/admission-capability/tests/capability_admission/timing.rs). `cargo test --locked --offline -p admission-capability --test capability_admission timing::` | A real clock. The 5 s request skew does not help a KeyPackage made in the same second. |
 | H4, H6 | [Join values](../../crates/session-protocol/tests/join_wire.rs), with a fuzz target. `cargo test --locked --offline -p session-protocol --test join_wire` | Encryption, policy and unknown versions, which have fixed tests |
 | H5 | [Two holders](../../crates/admission-capability/tests/capability_approval/holders.rs) checks 12 competing orders against a model. Command above. | Longer histories and more holders |
@@ -306,7 +307,6 @@ first, because a generated refusal needs a passing control too.
 | H8 | [Durable commit histories](../../crates/storage-sqlcipher/tests/unit/commit_history.rs). `cargo test --locked --offline -p storage-sqlcipher --lib commit_history`. An [in-memory model](../../crates/session-inviter-transaction/tests/join_history.rs) also has a fuzz target. | Power loss and restored older storage |
 | H10 | [Welcome mailbox](../../crates/session-transport/tests/welcome_mailbox_model.rs). `cargo test --locked --offline -p session-transport --test welcome_mailbox_model` | Concurrent callers, storage, a remote operator and [time moving backward](../GENERATED_TESTING.md#replay-admission-time-welcome-mailbox-and-join-values) |
 | H11 | [Commit order](../../crates/session-crypto-mls/tests/membership_history.rs) and [message delivery](../../crates/transport-conformance/tests/memory/model.rs). `cargo test --locked --offline -p session-crypto-mls --test membership_history` and `cargo test --locked --offline -p transport-conformance --test memory` | Loss across a real link, and the 1,024-message limit |
-| H3 | None. `approval_clock` moves the clock through chosen points. | Suspension and real time |
 
 ### Test a substitute
 

@@ -110,6 +110,7 @@ operation separately. Terminal cleanup must release owned handoff artifacts.
 [ADR 0016](adr/0016-use-a-session-scoped-sealed-vault-contract.md) ·
 [Invitation model](../crates/session-core/tests/invitation_model.rs) ·
 [Admission time](../crates/admission-capability/tests/capability_admission/timing.rs) ·
+[Approval prompt](../apps/sessionctl/tests/unit/approval_history.rs) ·
 [Mailbox deadlines](../crates/session-transport/tests/welcome_mailbox_model.rs) ·
 [Commit clock](../crates/storage-sqlcipher/src/commit_clock.rs) ·
 [Terminal tests](../apps/sessionctl/tests/terminal_chat.rs).
