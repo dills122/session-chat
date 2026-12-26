@@ -582,6 +582,8 @@ fn waiting_and_restart_never_extend_the_original_expiry() {
     let expired = [
         step(0, Original),
         step(60, PrivateRequired),
+        // One second later no whole lease fits, but the Welcome has not expired.
+        restarted(last + 1, true),
         restarted(OUTBOX_LIFE, true),
         restarted(OUTBOX_LIFE + 1, true),
     ];
@@ -590,6 +592,7 @@ fn waiting_and_restart_never_extend_the_original_expiry() {
         [
             row(outage(), 1, Pending),
             row(refused(RouteRefusalV1::ProviderIncompatible), 1, Pending),
+            row(IDLE, 1, Pending),
             row(IDLE, 1, Expired),
             row(IDLE, 1, Expired),
         ]

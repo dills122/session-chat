@@ -96,8 +96,14 @@ pub trait ExactWelcomeOutboxPort: WelcomeOutboxPort {
     /// [`WelcomeOutboxPort::lease_next`].
     ///
     /// Every other transaction keeps its state, attempts and deadline. Returns
-    /// `None` when this one is not eligible, even if another is. A transaction
-    /// this owner never committed is a [`OutboxPortError::Conflict`].
+    /// `None` when this one is not eligible, even if another is. That includes
+    /// a lease that would end after the Welcome expires. One that ends exactly
+    /// then still fits. `None` spends no attempt and leaves a live lease valid,
+    /// though the owner may record that work as expired or exhausted.
+    ///
+    /// A transaction this owner never committed is a
+    /// [`OutboxPortError::Conflict`]. A lease length the owner does not allow,
+    /// or an end time it cannot represent, is an error and changes nothing.
     fn lease_exact(
         &mut self,
         transaction_id: &[u8; 16],
