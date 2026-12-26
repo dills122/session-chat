@@ -28,6 +28,10 @@ validated MLS KeyPackage. A simulated clock limits proofs to 60 seconds.
 Failures leave the request pending. A match removes it before displaying
 review, so a replay cannot reopen review.
 
+The [signed admission laboratory](../IDENTITY_AND_ADMISSION.md#run-the-signed-admission-laboratory)
+shares the example's synthetic issuer and proof input. Both stay in example
+and test sources. The interactive preview remains separate.
+
 ## Limits
 
 The example reads one bounded reply and accepts no credentials or external

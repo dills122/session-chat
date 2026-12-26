@@ -21,9 +21,9 @@ for active issues. The decisions below precede claims about deployed systems.
 | Cases | Open decision | Evidence needed |
 | --- | --- | --- |
 | A03–A05, P01–P02 | Which decisions and clocks govern the next local effect? | Independent client traces at timeout, cancellation, initial contact, outage and restart |
-| C01–C03 | How does a second proof method preserve provider-free admission? | Synthetic refusal, replay and capability isolation before the [bridge decision](#github-identity) |
-| B01–B07 | Who establishes a recipient expectation and binds it to the eventual creator? | Compare [early and late authorization](research/RECIPIENT_AUTHENTICATION.md#choices-for-a-later-protocol-review), issuer changes, staleness and revocation |
-| D03–D09, P03 | What survives lock, duplicate delivery, operator change and rollback? | Exact import recovery, independent freshness or explicit reset, and successful authorized resume alongside refusal cases |
+| C01–C03 | How does a second proof method preserve provider-free admission? | [Synthetic refusal, replay and isolation](IDENTITY_AND_ADMISSION.md#alternate-capability-and-targeted-runs) exist. Review shared approval support before the [bridge decision](#github-identity). |
+| B01–B07 | Who establishes a recipient expectation and binds it to the eventual creator? | Compare [early and late authorization](research/RECIPIENT_AUTHENTICATION.md#two-ways-to-authorize-the-creator), issuer changes, staleness and revocation |
+| D03–D09, P03 | What survives lock, duplicate delivery, operator change and rollback? | Review of the [proposed Welcome contract](specs/GUEST_WELCOME_RECOVERY_V1.md), exact import recovery, independent freshness or explicit reset, and successful authorized resume alongside refusal cases |
 
 ## Cryptographic protocol
 

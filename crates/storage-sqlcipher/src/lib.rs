@@ -12,6 +12,12 @@ pub mod fault_testing;
 
 mod authorization;
 use authorization::authorization_matches_inviter;
+mod commit_clock;
+use commit_clock::{CommitClock, StagedTime};
+// Test-only, so it stays outside `src` and out of production coverage.
+#[cfg(test)]
+#[path = "../tests/unit/commit_history.rs"]
+mod commit_history;
 mod mls_storage;
 mod outbox;
 mod schema;
@@ -34,7 +40,6 @@ use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
-    time::Instant,
 };
 
 #[cfg(unix)]
@@ -578,8 +583,7 @@ struct StagedInviter {
     transaction: InviterJoinTransaction,
     authorization: Option<MembershipAuthorization>,
     addition: Option<CommittedAdditionStorageBinding>,
-    now_unix_seconds: u64,
-    staged_at: Instant,
+    staged_time: StagedTime,
     fault: PersistenceFault,
 }
 
@@ -625,6 +629,7 @@ pub struct SqlCipherStorage {
     inner: Arc<Mutex<StorageInner>>,
     lease_scope: Arc<()>,
     authorization_policy: AuthorizationPolicy,
+    commit_clock: CommitClock,
 }
 
 fn open_private_file(path: &Path, create: bool) -> Result<File, std::io::Error> {
@@ -770,6 +775,7 @@ impl SqlCipherStorage {
         now_unix_seconds: u64,
         fault: PersistenceFault,
     ) -> Result<(), StoreError> {
+        let staged_time = self.commit_clock.stage(now_unix_seconds);
         validate_inviter(&transaction, now_unix_seconds)?;
         if transaction.bound_welcome.is_some() {
             return Err(StoreError::Rejected);
@@ -785,8 +791,7 @@ impl SqlCipherStorage {
             transaction,
             authorization: None,
             addition: None,
-            now_unix_seconds,
-            staged_at: Instant::now(),
+            staged_time,
             fault,
         });
         Ok(())
@@ -801,6 +806,7 @@ impl SqlCipherStorage {
         now_unix_seconds: u64,
         fault: PersistenceFault,
     ) -> Result<(), StoreError> {
+        let staged_time = self.commit_clock.stage(now_unix_seconds);
         if !Arc::ptr_eq(&self.lease_scope, &authorization.open_scope)
             || transaction.bound_welcome.is_none()
         {
@@ -837,8 +843,7 @@ impl SqlCipherStorage {
             transaction,
             authorization: Some(authorization),
             addition: Some(addition),
-            now_unix_seconds,
-            staged_at: Instant::now(),
+            staged_time,
             fault,
         });
         Ok(())
@@ -853,6 +858,7 @@ impl SqlCipherStorage {
         now_unix_seconds: u64,
         fault: PersistenceFault,
     ) -> Result<(), StoreError> {
+        let staged_time = self.commit_clock.stage(now_unix_seconds);
         validate_inviter(&transaction, now_unix_seconds)?;
         if transaction.bound_welcome.is_none() {
             return Err(StoreError::Rejected);
@@ -868,8 +874,7 @@ impl SqlCipherStorage {
             transaction,
             authorization: None,
             addition: Some(addition),
-            now_unix_seconds,
-            staged_at: Instant::now(),
+            staged_time,
             fault,
         });
         Ok(())
@@ -1133,6 +1138,7 @@ impl SqlCipherStorage {
             })),
             lease_scope: Arc::new(()),
             authorization_policy,
+            commit_clock: CommitClock::monotonic(),
         })
     }
 }

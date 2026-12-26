@@ -9,6 +9,7 @@ exact request replay record, approval result, advanced MLS snapshot and
 pending encrypted Welcome with deposit-only destination under one idempotency
 key. Network delivery stays separate. Failed delivery or acknowledgement
 cannot release the invitation, erase replay or reverse the MLS epoch.
+The guest's side is a separate, unadopted [proposal](GUEST_WELCOME_RECOVERY_V1.md).
 
 The bounded memory model injects faults deterministically.
 `storage-sqlcipher` exercises durable Welcome ownership across migration and
@@ -101,9 +102,16 @@ delegating wrapper that substitutes state fails closed.
 The write transaction revalidates its exact KeyPackage reference, credential
 identity, leaf key, group, epoch transition, Welcome, and one-shot authorization
 under the same database lock used for MLS, outbox, authorization, and invitation
-updates. Expiry is evaluated there using staging time advanced by monotonic
-elapsed time, so lock wait, suspension, or application delay cannot preserve a
-stale authorization. A recovery that first proves the exact
+updates. The owner first reads its monotonic clock when staging is requested,
+before it waits for its own store lock. After acquiring the database write lock
+it reads the clock once more and advances staging time by the whole elapsed
+seconds. Measured store wait, database lock wait and application delay therefore
+count toward expiry. A reading earlier than staging, or an unrepresentable
+result, rejects before any write. Partial seconds do not count. Neither does time
+between the caller reading Unix time and requesting staging, which the owner
+cannot measure. This check can therefore trail real time. System suspension is not a measured duration: the
+monotonic clock may pause during it, and the owner neither detects nor rejects
+that case. A recovery that first proves the exact
 transaction absent records `Abandoned` and fences any staged writer. An
 ambiguous, unavailable, malformed, or conflicting recovery result remains
 `MembershipOutcomeUnknown`. Only the atomic authorized commit consumes the

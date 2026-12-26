@@ -107,6 +107,7 @@ impl GroupStateStorage for SqlCipherStorage {
                 .map(|authorization| authorization.attempt_id);
             let result = commit_inviter(
                 &mut inner.connection,
+                &self.commit_clock,
                 staged,
                 &state,
                 &epoch_inserts,

@@ -3,8 +3,8 @@
 #[cfg(session_chat_storage_fault_testing)]
 use super::fault_testing;
 use super::{
-    AUTHORIZATION_COMMITTED, AUTHORIZATION_MEMBERSHIP_OUTCOME_UNKNOWN, Connection, EpochRecord,
-    GroupState, InviterJoinTransaction, LocalWelcomeDepositEndpoint, MAX_EPOCH_WRITES,
+    AUTHORIZATION_COMMITTED, AUTHORIZATION_MEMBERSHIP_OUTCOME_UNKNOWN, CommitClock, Connection,
+    EpochRecord, GroupState, InviterJoinTransaction, LocalWelcomeDepositEndpoint, MAX_EPOCH_WRITES,
     MAX_GROUP_ID_BYTES, MAX_MLS_STATE_BYTES, MAXIMUM_WELCOME_DELIVERY_ATTEMPTS, OPENING_CONSUMED,
     OPENING_RESERVED, OpaqueEnvelope, OptionalExtension, PendingJoiner, PersistenceFault,
     StagedInviter, StagedJoiner, StorageInner, StoreError, TransactionBehavior, all_zero,
@@ -13,6 +13,7 @@ use super::{
 
 pub(super) fn commit_inviter(
     connection: &mut Connection,
+    commit_clock: &CommitClock,
     mut staged: StagedInviter,
     state: &GroupState,
     epoch_inserts: &[EpochRecord],
@@ -51,10 +52,9 @@ pub(super) fn commit_inviter(
         0,
     )?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let commit_now_unix_seconds = staged
-        .now_unix_seconds
-        .checked_add(staged.staged_at.elapsed().as_secs())
-        .ok_or(StoreError::Rejected)?;
+    // Read only after the write lock is held, so time spent waiting for another
+    // writer counts against every deadline below.
+    let commit_now_unix_seconds = commit_clock.commit_unix_seconds(staged.staged_time)?;
     validate_inviter(commit, commit_now_unix_seconds)?;
     if let Some(addition) = &staged.addition
         && !addition.authorizes_current_provider_write(state, epoch_inserts, epoch_updates)

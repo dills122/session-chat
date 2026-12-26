@@ -143,6 +143,78 @@ and device details the host would see. Nothing goes to GitHub or a peer.
 The example cannot approve anyone or grant membership.
 See [ADR 0039](adr/0039-preview-github-targeting-offline.md).
 
+### Run the signed admission laboratory
+
+The [test-only laboratory](../apps/sessionctl/tests/signed_admission_lab.rs)
+runs a second provider with a synthetic issuer and no network.
+
+```sh
+cargo test --locked --offline -p sessionctl --test signed_admission_lab
+```
+
+The guest consents to one account, destination, request and device before the
+issuer is contacted. The host derives the expected ADR 0009 binding from its
+own invitation and the validated KeyPackage. One matching proof reaches review
+once. A refused proof leaves the request pending. Restart loses pending
+requests and refuses their request IDs.
+
+The results have these limits:
+
+- Restart is simulated in one process. Seen request IDs stay in memory, so
+  this is not evidence of durable replay handling.
+- A mutex serializes simultaneous submissions in the test.
+- The flow ends at review. It has no approval, MLS Add or mailbox step.
+- No live issuer, OAuth flow or wire format is exercised.
+
+The laboratory does not implement the shared `PendingAdmission` contract.
+`AdmissionMethod` names only `SecretCapability`, and the approval record
+stores that method as a code. Naming another method needs a reviewed change
+to [ADR 0022](adr/0022-use-a-provider-neutral-approval-context.md)
+and the record format. That decision is open.
+
+### Alternate capability and targeted runs
+
+The [mixed-method driver](../apps/sessionctl/tests/mixed_admission.rs) runs
+capability admission and the targeted laboratory one after another.
+
+```sh
+cargo test --locked --offline -p sessionctl --test mixed_admission -- --nocapture
+```
+
+Every run gets a fresh invitation, host group, mailbox and device. Capability
+runs use the real admission, MLS and local mailbox code. Targeted runs end at
+review. The test supplies every decision, so an approval here is not evidence that
+a person compared anything. The driver counts account lookups, bridge contacts, signed evidence
+and reviews, then prints categories and counts only.
+
+| Run | Lookup | Bridge | Evidence | Review | Host group members |
+| --- | --- | --- | --- | --- | --- |
+| Capability, approved | 0 | 0 | 0 | 0 | 2 |
+| Targeted, guest declines | 1 | 0 | 0 | 0 | 1 |
+| Targeted, saved account changed | 1 | 0 | 0 | 0 | 1 |
+| Targeted, issuer unavailable | 1 | 1 | 0 | 0 | 1 |
+| Targeted, matching proof | 1 | 1 | 1 | 1 | 1 |
+
+A stopped targeted run never tries capability admission. Proofs, requests and
+approvals from one run fail in the next. The [durable headless flow](../apps/sessionctl/tests/phase_one.rs)
+also completes before and after an issuer outage.
+
+The shipped capability code has no account-provider hook, so its zero counts
+show that the driver kept the paths separate. They do not test a client that
+selects between live providers. Targeted runs send nothing, so protected
+delivery of account evidence is untested.
+
+The [sequence model](../apps/sessionctl/tests/admission_sequence_model.rs)
+generates consecutive sessions over the same steps. It varies the method,
+provider availability, saved account, disclosure, decisions, restart and
+replay. After every action it compares all four counts, the group's members
+and epoch, and which run's exact device was added. An invitation keeps the
+account it was issued for. Correcting the saved account needs a new invitation.
+
+Restart discards the host's in-memory invitation and pending work. Durable
+restart has [separate evidence](adr/0023-use-restartable-durable-capability-authorization-shadows.md).
+See [replay instructions](GENERATED_TESTING.md#replay-admission-sequences).
+
 ### Recommended flow
 
 1. The recipient creates or loads local device material and generates a fresh

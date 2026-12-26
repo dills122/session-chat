@@ -49,6 +49,8 @@ test a successful same-scope resume before interpreting negative results.
 experimental adapters to refuse checkpoint-bound polls. An unbound retry
 cannot demonstrate durable resume. Keep one-time Welcome delivery and
 reusable session queues separate.
+The [guest Welcome proposal](specs/GUEST_WELCOME_RECOVERY_V1.md) covers restart
+and acknowledgement for the one-time Welcome. It is not adopted.
 
 ## Transport profiles
 
