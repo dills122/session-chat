@@ -93,11 +93,17 @@ const fn release(guest: Guest, holder: usize, stray: bool) -> Action {
     }
 }
 
+const LATE: &str = "a request reserved after its deadline cannot be approved";
+/// Without a review there is nothing to approve.
+const LATE_REFUSED: [Event; 2] = [Verified, LateReserve];
+
 struct Case {
     name: &'static str,
     scene: u8,
     actions: Vec<Action>,
     events: Vec<Event>,
+    /// The other exact outcome, where the contract allows two.
+    or: Option<Vec<Event>>,
 }
 
 impl Case {
@@ -122,6 +128,7 @@ fn cases() -> Vec<Case> {
         scene,
         actions: actions.to_vec(),
         events: events.to_vec(),
+        or: None,
     };
     vec![
         case(
@@ -523,12 +530,16 @@ fn cases() -> Vec<Case> {
             &[Submit(A, 0), approve(0), finish(0, Finish::ApplyLater)],
             &[Verified, Review, Approved, ApplyAfterEndpoint],
         ),
-        case(
-            "a request reserved after its deadline cannot be approved",
-            PLAIN,
-            &[Verify(A, 0), Deadline, reserve(A, 0, false), approve(0)],
-            &[Verified, LateReserve, ApprovedTooLate],
-        ),
+        // A verifier may open a review here or refuse and free the entry.
+        Case {
+            or: Some(LATE_REFUSED.to_vec()),
+            ..case(
+                LATE,
+                PLAIN,
+                &[Verify(A, 0), Deadline, reserve(A, 0, false), approve(0)],
+                &[Verified, LateReserve, ApprovedTooLate],
+            )
+        },
         case(
             "a lost review can only be cancelled",
             PLAIN,
@@ -790,12 +801,37 @@ fn required() -> HashSet<Event> {
 #[test]
 fn every_named_history_gives_exactly_its_events() {
     for case in cases() {
-        assert_eq!(
-            scenario::check(&case.encode()),
-            case.events,
-            "{}",
-            case.name
-        );
+        let events = scenario::check(&case.encode());
+        if case.or.as_ref() != Some(&events) {
+            assert_eq!(events, case.events, "{}", case.name);
+        }
+    }
+}
+
+/// Only one case allows two outcomes. The other one passes every state check,
+/// and the corpus still reaches every event without the review it never opens.
+#[test]
+fn refusing_a_late_reservation_also_conforms() {
+    let cases = cases();
+    let either: Vec<_> = cases.iter().filter(|case| case.or.is_some()).collect();
+    assert_eq!(either.len(), 1);
+    assert_eq!(either[0].name, LATE);
+    let history = &either[0].actions;
+    let events = run(Fault::RefusesLateReserve, history).expect("a conforming host");
+    assert_eq!(events, LATE_REFUSED);
+    let outcomes = cases
+        .iter()
+        .map(|case| case.or.as_ref().unwrap_or(&case.events));
+    let reached: HashSet<_> = outcomes.flatten().copied().collect();
+    assert_eq!(reached, required());
+
+    // Neither outcome excuses a kept entry or an approval after the deadline.
+    for (fault, at, what) in [
+        (Fault::LateRefusalKeepsEntry, 3, "state"),
+        (Fault::InclusiveDeadline, 4, "result"),
+    ] {
+        let found = run(fault, history).expect_err("the fault was not noticed");
+        assert_eq!((found.at, found.what), (at, what), "{fault:?}: {found:#?}");
     }
 }
 
@@ -864,6 +900,10 @@ fn replaying_an_input_starts_from_nothing_and_gives_the_same_events() {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Fault {
     Sound,
+    /// Not wrong. The contract allows this answer to a late reservation.
+    RefusesLateReserve,
+    /// Refuses it too, but the replay entry stays.
+    LateRefusalKeepsEntry,
     RefusesEverything,
     /// Uses the owner's verifier whoever was asked, as when two verifiers could
     /// not tell their entries apart before #523.
@@ -884,6 +924,7 @@ enum Fault {
 struct Broken {
     host: Box<dyn Host>,
     fault: Fault,
+    now: u64,
 }
 
 impl Broken {
@@ -918,6 +959,18 @@ impl Host for Broken {
         verified: VerifiedCapabilityAdmission,
     ) -> (Reply, Option<ApprovalReview>) {
         let verifier = self.owner(verifier);
+        // Every request in a plain scene ends at 120.
+        if self.now >= 120 {
+            match self.fault {
+                Fault::RefusesLateReserve => {
+                    let reply = self.host.release(verifier, verified);
+                    assert_eq!(reply, Reply::Released);
+                    return (Reply::Rejected, None);
+                }
+                Fault::LateRefusalKeepsEntry => return (Reply::Rejected, None),
+                _ => {}
+            }
+        }
         self.host.reserve(verifier, invitation, verified)
     }
 
@@ -961,6 +1014,7 @@ impl Host for Broken {
     }
 
     fn set_time(&mut self, now: u64) {
+        self.now = now;
         let early = u64::from(self.fault == Fault::InclusiveDeadline);
         self.host.set_time(now.saturating_sub(early));
     }
@@ -999,10 +1053,12 @@ fn run(fault: Fault, actions: &[Action]) -> Result<Vec<Event>, Difference> {
         scene: PLAIN,
         actions: actions.to_vec(),
         events: Vec::new(),
+        or: None,
     };
     let mut host = Broken {
         host: real_host(Scene::decode(PLAIN)),
         fault,
+        now: 0,
     };
     scenario::replay(&mut host, &case.encode())
 }

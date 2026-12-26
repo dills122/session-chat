@@ -51,8 +51,12 @@ with an endpoint that ends after it, so the endpoint check refuses first or at
 the same second. As a control, the table's deadline rows break both checks
 together, and those versions fail.
 
-Ten [broken hosts](../../crates/admission-capability/tests/admission_history.rs)
-stay in the suite. Each must fail at its first wrong action.
+Eleven [broken hosts](../../crates/admission-capability/tests/admission_history.rs)
+stay in the suite. Each must fail at its first wrong action. One history has
+two allowed outcomes, because the contract does not say whether a review may
+open after the request's deadline. A host that refuses and frees the entry must
+pass, and the corpus still reaches all 70 events. One that refuses and keeps
+the entry, or that later approves, must fail.
 
 **Discovery without seeds.** One disposable copy treated reviews with equal
 details as interchangeable, as before [#523](https://github.com/dills122/session-chat/pull/523).

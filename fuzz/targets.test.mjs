@@ -83,15 +83,30 @@ test('a control may find less than the baseline but never nothing', () => {
 });
 
 // A selected path that never starts the workflow would skip its target silently.
-test('the workflow starts for every input the selector knows', () => {
-  const workflow = readFileSync(new URL('../.github/workflows/invitation-fuzz.yml', import.meta.url), 'utf8');
-  const block = workflow.match(/^ {2}pull_request:\n {4}paths:\n((?: {6}- '[^']+'\n)+)/m);
+const workflow = readFileSync(new URL('../.github/workflows/invitation-fuzz.yml', import.meta.url), 'utf8');
+
+function unwatched(text) {
+  const block = text.replaceAll('\r\n', '\n').match(/^ {2}pull_request:\n {4}paths:\n((?: {6}- '[^']+'\n)+)/m);
   const globs = [...block[1].matchAll(/'([^']+)'/g)].map(([, glob]) =>
     new RegExp(`^${glob.replaceAll('.', '\\.').replace(/\*+/g, stars => stars === '*' ? '[^/]*' : '.*')}$`));
-  for (const name of Object.keys(targets)) {
-    for (const path of inputs(name)) {
-      assert.ok(globs.some(glob => glob.test(path)), `${path} does not start the workflow`);
-      assert.ok(existsSync(new URL(`../${path}`, import.meta.url)), `${path} is missing`);
-    }
+  const paths = new Set(Object.keys(targets).flatMap(inputs));
+  return [...paths].filter(path => !globs.some(glob => glob.test(path)));
+}
+
+test('the workflow starts for every input the selector knows', () => {
+  assert.deepEqual(unwatched(workflow), []);
+  for (const path of Object.keys(targets).flatMap(inputs)) {
+    assert.ok(existsSync(new URL(`../${path}`, import.meta.url)), `${path} is missing`);
+  }
+});
+
+test('a missing workflow path is found with either line ending', () => {
+  const path = 'crates/session-core/src/lib.rs';
+  for (const ending of ['\n', '\r\n']) {
+    const text = workflow.replace(/\r?\n/g, ending);
+    assert.deepEqual(unwatched(text), []);
+    const without = text.replace(`      - '${path}'${ending}`, '');
+    assert.notEqual(without, text);
+    assert.deepEqual(unwatched(without), [path]);
   }
 });
