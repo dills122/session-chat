@@ -3389,6 +3389,7 @@ name = "session-transport"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
+ "proptest",
  "session-protocol",
  "thiserror 2.0.21",
  "zeroize",
