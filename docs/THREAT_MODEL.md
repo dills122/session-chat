@@ -659,8 +659,8 @@ only HPKE-opened provenance, retains the exact invitation signature, enforces
 current time and request lifetime, independently validates and owns the exact
 provider KeyPackage, compares the reference/credential/leaf tuple before
 mutation, and reserves both request ID and nonce in bounded in-memory state. It
-binds that value to exact local v2 state and requires an explicit simulated
-approval token before MLS preparation. Rejected, expired, failed, or dropped
+binds that value to exact local v2 state and requires an explicit approval from
+[that request's own review](#approval-answers) before MLS preparation. Rejected, expired, failed, or dropped
 preparation releases invitation and replay reservations while leaving
 membership unchanged. Apply rechecks request and invitation expiry using a
 fresh caller-supplied time before MLS mutation, and independently rechecks the
@@ -719,6 +719,42 @@ invitation expires and is reissued with the same invitation and request IDs.
 The fresh challenge, signing key, HPKE key/key ID, exact local record, and replay
 state must reject it before reservation. A stale request cannot use or replace
 the new Welcome mailbox.
+
+#### Approval answers
+
+Relevant attacks and faults include an answer applied to a different pending
+request, an old answer reused after a cancel or an identical new request, a
+second use of one answer, and an approval recorded on another request's row.
+A guest who holds a second invitation could benefit from such a mix-up, but
+cannot cause it alone. It needs a fault in the host's own composition.
+
+[ADR 0022](adr/0022-use-a-provider-neutral-approval-context.md#amendment-bind-one-answer-to-one-live-review)
+requires each reservation to accept one answer, made by the reviewer from that
+reservation's live review. Compare the live instance, never equal bytes. An
+answer from another review changes neither request, whether it approves or
+declines, and the right request can still be answered. Losing a review leaves
+only cancellation. Restart discards every review. Deadlines, replay,
+reservation and KeyPackage checks remain independent of the answer. Before a
+durable row is marked approved, compare it with the approved request.
+
+Terminal hosts and scripted runs review one request at a time, so today this
+guards against a composition fault. It does not add support for several
+requests in one host.
+
+What remains:
+
+- A person can answer the wrong review or approve without comparing. The answer
+  shows which review was used. It cannot show what a person saw or understood.
+- A compromised host process can answer any review it holds.
+- A policy, route or vault change does not end a review by itself. The owner of
+  that change must cancel it.
+- The binding ends with the process. The stored approval record is history. The
+  store does not recompute it from the request when membership commits.
+
+Attacker story: Mallory and Bob hold different invitations and both requests
+are waiting. The host approves Bob, and a fault delivers that answer to
+Mallory's request. Mallory must gain no membership, both requests must stay
+pending and unchanged, and Bob's answer must still admit only Bob.
 
 ### First-contact directory and sealed invitation mailboxes
 

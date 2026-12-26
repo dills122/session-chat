@@ -20,8 +20,10 @@ Fresh credentials alone cannot establish unlinkability.
 
 Capability admission must bind approval to the exact verified KeyPackage.
 Only the MLS transition adds that member. Invitation ownership, a preview or a
-matching code alone cannot admit anyone. Check the selected peer, the losing
-holder and the final member count.
+matching code alone cannot admit anyone. An approval counts only when it came
+from the [live review of that exact pending request](adr/0022-use-a-provider-neutral-approval-context.md#amendment-bind-one-answer-to-one-live-review).
+A copied or equal context, a bare decision or an earlier review cannot replace
+it. Check the selected peer, the losing holder and the final member count.
 [ADR 0009](adr/0009-bind-admission-to-the-mls-key-package.md) ·
 [Holder tests](../crates/admission-capability/tests/capability_approval/holders.rs) ·
 [Alternating admission methods](../apps/sessionctl/tests/admission_sequence_model.rs).
@@ -33,7 +35,8 @@ A mistaken human choice can still admit the wrong person.
 Transport must distinguish deposit, receive and acknowledgement. A right from
 another owner must leave the intended delivery intact. MLS groups and vaults
 must independently check their own context. An open vault grants no access to
-a second session.
+a second session. An approval answer for one request must leave every other
+pending request unchanged, whether it approves or declines.
 [ADR 0010](adr/0010-use-right-specific-mailbox-capabilities.md) ·
 [Mailbox tests](../crates/session-transport/tests/local_welcome_mailbox.rs) ·
 [Two-owner histories](../crates/session-transport/tests/welcome_mailbox_model.rs) ·
@@ -107,8 +110,10 @@ Local bounds do not establish service availability under load.
 ## SEC-009 · Expired or revoked authority stays inactive
 
 Invitation, MLS and vault owners must reject expired authority at the deadline
-and refuse stale operations after removal or lock. Check a fresh authorized
-operation separately. Terminal cleanup must release owned handoff artifacts.
+and refuse stale operations after removal or lock. An answer from a cancelled,
+declined or restarted review stays inactive, even for an identical new request.
+Cancelling a review must stay possible without an answer and must never grant.
+Check a fresh authorized operation separately. Terminal cleanup must release owned handoff artifacts.
 The MLS adapter also refuses a KeyPackage leaf that lasts more than 3,600
 seconds in total, on the host before reservation and on the guest before use.
 [ADR 0016](adr/0016-use-a-session-scoped-sealed-vault-contract.md) ·

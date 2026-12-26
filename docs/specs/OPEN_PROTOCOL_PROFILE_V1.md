@@ -400,13 +400,14 @@ every network.
 ## Proposed rules, not in force
 
 These come from cross-checking the admission, recipient and recovery research.
-None is adopted by listing it here.
+None is adopted by listing it here. The second column says where one already
+applies.
 
 | Proposed rule | Today |
 | --- | --- |
 | The admission method is fixed when the invitation is issued | True for this profile, which signs mode 1. A second method has no code point. |
-| Each review has one local handle that works once | The in-memory capability approval is single use. No shared handle covers other methods. |
-| A policy or context change cancels an open review | Expiry is checked again before the Add. A policy change during review is not noticed. |
+| Each review has one local handle that works once | In force for capability requests, inside one process ([ADR 0022](../adr/0022-use-a-provider-neutral-approval-context.md#amendment-bind-one-answer-to-one-live-review)). No other method can be approved. |
+| A policy or context change cancels an open review | A review can be cancelled without an answer, and expiry is checked again before the Add. A policy change during review is not noticed. |
 | Work before proof is bounded, and reservation comes only after verification | In force for capability requests |
 | An independent expectation is checked before import when required, and again before ready | Unsupported. No verified-recipient mode ([#512](https://github.com/dills122/session-chat/issues/512)). |
 | Expiry of a role and expiry of a mailbox are separate limits | No role exists |
