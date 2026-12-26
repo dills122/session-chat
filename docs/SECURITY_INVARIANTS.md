@@ -26,6 +26,7 @@ A copied or equal context, a bare decision or an earlier review cannot replace
 it. Check the selected peer, the losing holder and the final member count.
 [ADR 0009](adr/0009-bind-admission-to-the-mls-key-package.md) ·
 [Holder tests](../crates/admission-capability/tests/capability_approval/holders.rs) ·
+[Two open reviews](../crates/admission-capability/tests/capability_approval/reviews.rs) ·
 [Alternating admission methods](../apps/sessionctl/tests/admission_sequence_model.rs).
 In that model only capability runs can add a member. Account review is simulated.
 A mistaken human choice can still admit the wrong person.
@@ -41,6 +42,7 @@ pending request unchanged, whether it approves or declines.
 [Mailbox tests](../crates/session-transport/tests/local_welcome_mailbox.rs) ·
 [Two-owner histories](../crates/session-transport/tests/welcome_mailbox_model.rs) ·
 [Right secrets](../crates/session-transport/tests/unit/right_secrets.rs) ·
+[Paired durable rows](../apps/sessionctl/tests/unit/held_request.rs) ·
 [Vault tests](../crates/session-storage/tests/vault_lifecycle.rs).
 Local adapters cannot establish the behavior of a hosted provider.
 
@@ -122,6 +124,7 @@ seconds in total, on the host before reservation and on the guest before use.
 [Admission time](../crates/admission-capability/tests/capability_admission/timing.rs) ·
 [Leaf lifetime](../crates/session-crypto-mls/tests/leaf_lifetime.rs) ·
 [Approval prompt](../apps/sessionctl/tests/unit/approval_history.rs) ·
+[Review model](../crates/admission-capability/tests/capability_approval/review_model.rs) ·
 [Mailbox deadlines](../crates/session-transport/tests/welcome_mailbox_model.rs) ·
 [Commit clock](../crates/storage-sqlcipher/src/commit_clock.rs) ·
 [Terminal tests](../apps/sessionctl/tests/terminal_chat.rs).

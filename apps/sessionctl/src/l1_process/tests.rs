@@ -1,6 +1,6 @@
 //! L1 process, IPC, root, and evidence unit tests.
 
-use super::super::MAILBOX_EXPIRES_AT;
+use super::super::{MAILBOX_EXPIRES_AT, SessionCtlError, StageResult, stage};
 #[cfg(unix)]
 use super::ROOT_MARKER;
 use super::controller::run_l1_process_internal_role;
@@ -17,12 +17,13 @@ use super::resources::{
 };
 #[cfg(unix)]
 use super::resources::{create_private_directory, read_bounded_file};
-use super::roles::run_alice_init_with_wait;
+use super::roles::{init_host, run_alice_init_with_wait};
 use super::{
     FRAME_WAIT, IPC_HEADER_BYTES, IPC_MAGIC, IPC_VERSION, MAX_EVIDENCE_BYTES, MAX_IPC_FRAME_BYTES,
     MAX_IPC_PARTS, MAX_LOCKFILE_BYTES, MAX_TOOLCHAIN_BYTES, NETWORK_OPERATION_WAIT,
     PRIVATE_STATE_BYTES,
 };
+use session_admission::{ApprovalReview, ReviewBinding, ReviewedDecision};
 use session_crypto_mls::{SESSION_GROUP_ID_BYTES, SessionGroupId};
 use session_protocol::{MAX_WIRE_OBJECT_BYTES, OpaqueEnvelope, SignedCapabilityInvitationV2};
 use std::ffi::OsStr;
@@ -666,4 +667,54 @@ fn evidence_is_bounded_and_has_no_local_paths() {
     assert!(evidence.len() <= MAX_EVIDENCE_BYTES);
     assert!(!evidence.contains('/'));
     assert!(!evidence.contains(".sqlite"));
+}
+
+/// Runs the real host role for one valid guest, with `answer` as its reviewer.
+fn host_with_reviewer(
+    answer: impl FnOnce(ApprovalReview) -> ReviewedDecision,
+) -> Result<(), SessionCtlError> {
+    let root = ProcessRoot::new()?;
+    init_host(
+        root.path(),
+        None,
+        &mut (),
+        |_, handoff, validate| {
+            let invitation = SignedCapabilityInvitationV2::decode_and_verify(handoff)
+                .at_stage("test invitation")?;
+            // This fixture is an ordinary valid request. Nothing is reordered.
+            let join = build_hostile_join_request(&invitation, HostileJoinCase::Reordered)?;
+            let bytes = join.encode_canonical().at_stage("test join")?;
+            let frame = IpcFrame::new(FrameKind::ProtectedJoin, 1, vec![bytes])?.encode()?;
+            assert!(validate(&frame));
+            Ok(frame)
+        },
+        |_, review| answer(review),
+    )
+    .map(drop)
+}
+
+#[test]
+fn host_role_follows_the_answer_from_its_own_review() {
+    assert_eq!(host_with_reviewer(ApprovalReview::approve), Ok(()));
+    assert_eq!(
+        host_with_reviewer(ApprovalReview::reject),
+        Err(stage("join declined"))
+    );
+}
+
+/// The callback can only return an answer, but it could come from another
+/// review. An equal context does not help, and a stray decline is not taken for
+/// this request's decline.
+#[test]
+fn host_role_refuses_an_answer_from_an_equal_review() {
+    for answer in [ApprovalReview::approve, ApprovalReview::reject] {
+        let result = host_with_reviewer(|review| {
+            let copy = ReviewBinding::open(*review.context())
+                .take_review()
+                .expect("a review of the copied context");
+            assert_eq!(copy.context(), review.context());
+            answer(copy)
+        });
+        assert_eq!(result, Err(stage("approval answer mismatch")));
+    }
 }

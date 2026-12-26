@@ -144,11 +144,14 @@ so a named test covers it.
 
 ```sh
 cargo test --locked --offline -p sessionctl --lib approval_history
+cargo test --locked --offline -p admission-capability --test capability_approval review -- --nocapture
+cargo test --locked --offline -p sessionctl --lib held_request
 cargo test --locked --offline -p admission-capability --test capability_admission timing::
 cargo test --locked --offline -p session-crypto-mls --test leaf_lifetime
 cargo test --locked --offline -p session-transport --test welcome_mailbox_model -- --nocapture
 cargo test --locked --offline -p session-transport --lib right_secrets
 cargo test --locked --offline -p session-protocol --test join_wire
+REVIEW_MODEL_SEED=20261226 cargo test --locked --offline -p admission-capability --test capability_approval -- --ignored --exact reviews::extended_histories --nocapture
 WELCOME_MAILBOX_MODEL_SEED=20261226 cargo test --locked --offline -p session-transport --test welcome_mailbox_model -- --ignored --exact extended_histories --nocapture
 ```
 
@@ -157,12 +160,15 @@ WELCOME_MAILBOX_MODEL_SEED=20261226 cargo test --locked --offline -p session-tra
 | [Admission time](../crates/admission-capability/tests/capability_admission/timing.rs) | 132 combinations of issue, expiry, endpoint and package time, plus 240 clock steps across the opening and closing edges. No seed. | Time is supplied by the test. It records how the in-memory verifier's request skew and package lifetime combine and sets no skew policy. [Durable reservation](specs/OPEN_PROTOCOL_PROFILE_V1.md#request-issue-time) allows no skew. |
 | [Leaf lifetime](../crates/session-crypto-mls/tests/leaf_lifetime.rs) | Eight total lifetimes at five clocks on each side, 40 cases for the host and 40 for the guest. 9 are accepted and 31 refused on each. Named cases cover backdating, the guest's own leaf, a key update, stored effects and loading. [Two frozen packages](../crates/admission-capability/tests/fixtures/leaf-lifetime/README.md) check that a refusal reserves nothing. No seed. | Both sides and the package maker use the same library. Time is supplied by the test. No clock skew rule and no limit on session length. |
 | [Approval prompt](../apps/sessionctl/tests/unit/approval_history.rs) | All 1,262 combinations of up to two retries, a last line and a possible queued approval. 253 approve and 1,009 refuse, including early input, input handled late and input left unread. Another test reviews at 20 seconds, stays silent and must end at the original 60. No seed. | The host prompt alone, on a paused clock. A 30-second real-time stop only prevents a hang if the prompt loses its timer. No system sleep, and no evidence of what a person understood. The fixed `approval_clock` case in [chat.rs](../apps/sessionctl/src/l1_process/chat.rs) checks membership. |
+| [Approval reviews](../crates/admission-capability/tests/capability_approval/review_model.rs) | All 29,274 useful histories of up to five actions on a small fake host with two invitations and a rival. Eleven broken hosts must fail, each at its shortest history. The [real host](../crates/admission-capability/tests/capability_approval/reviews.rs) runs 256 generated histories of up to 24 actions with the provider, registry and MLS, then every guest tries a Welcome. | One caller at a time, in memory. Restart is simulated and time is supplied. No evidence of what a person saw. |
+| [Held requests](../apps/sessionctl/tests/unit/held_request.rs) | Fixed cases with two requests in one encrypted store: swapped rows, swapped answers, equal requests, reopening and the deadline. The right pair then commits. | Fixed cases only. The store does not check the approval record. |
 | [Welcome mailbox](../crates/session-transport/tests/welcome_mailbox_model.rs) | All 4,369 histories of up to three selected actions, then 64 generated histories of up to 24 parts. Nine broken doubles must fail. | One caller at a time, in memory, with time moving forward. |
 | [Right secrets](../crates/session-transport/tests/unit/right_secrets.rs) | Receive and acknowledgement rights carrying another right's secret, another mailbox's secret or one changed bit | A unit test, because callers cannot build such rights |
 | [Join values](../crates/session-protocol/tests/join_wire.rs) | 53 outcomes over time, package and ciphertext widths, compared with separately written bytes. Eight broken codecs must fail, including a matching encoder and decoder mistake that a round trip misses. | Serialization only. No encryption, expiry policy or package validity. |
 
-The extended mailbox run uses 512 histories of up to 48 parts. It is manual
-and has no scheduled job. For discovery on join values use the
+The extended mailbox and approval review runs use 512 histories of up to 48
+parts. They are manual and have no scheduled job. The approval binding adds no
+parser or byte format, so it has no fuzz target. For discovery on join values use the
 [fuzz driver](../fuzz/README.md#protected-join-values). A change to
 `protected_join.rs` selects that target. A change to the shared definitions
 in `session-protocol/src/lib.rs` runs only its stable tests.

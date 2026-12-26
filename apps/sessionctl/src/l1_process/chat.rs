@@ -14,8 +14,8 @@ use super::roles::{init_host, join_guest, resume_host};
 use super::terminal_menu::{Choice, INVALID_SELECTION, menu};
 use super::{MAX_IPC_FRAME_BYTES, NETWORK_OPERATION_WAIT as IO_WAIT, OPERATOR_HANDOFF_WAIT};
 use crate::{MAILBOX_EXPIRES_AT, SessionCtlError, StageResult, random_nonzero, stage};
-use admission_capability::ManualApprovalDecision;
 use route::{N0, NO_ROUTE, PublicFast, Reach, RoutePolicy};
+use session_admission::{ApprovalReview, ReviewedDecision};
 use session_crypto::{MessageEvent, MessageSession, ProtectedMessage};
 use session_protocol::OpaqueEnvelope;
 use std::{
@@ -352,13 +352,15 @@ fn verification(code: &str) -> String {
     )
 }
 
+// The prompt owns the one live review. It shows that request and answers it, so
+// no caller can attach this decision to another request.
 fn approve(
     rt: &Handle,
     ui: &mut Terminal<'_>,
-    reference: &[u8; 32],
+    review: ApprovalReview,
     wait: Duration,
-) -> ManualApprovalDecision {
-    let code = code(reference);
+) -> ReviewedDecision {
+    let code = code(review.context().key_package_reference());
     let mut prompt = Instant::now();
     let deadline = prompt + wait;
     (ui.show)(&format!(
@@ -378,14 +380,14 @@ fn approve(
             break "Input arrived before the approval prompt.";
         };
         match text {
-            "/approve" => return ManualApprovalDecision::Approve,
-            "/reject" | "/quit" => return ManualApprovalDecision::Reject,
+            "/approve" => return review.approve(),
+            "/reject" | "/quit" => return review.reject(),
             _ => {
                 if let Some(supplied) = text.strip_prefix("/approve ")
                     && !supplied.trim().is_empty()
                 {
                     if supplied == code {
-                        return ManualApprovalDecision::Approve;
+                        return review.approve();
                     }
                     break "Approval code did not match.";
                 }
@@ -404,7 +406,7 @@ fn approve(
         }
     };
     (ui.show)(reason);
-    ManualApprovalDecision::Reject
+    review.reject()
 }
 
 async fn accept(
@@ -505,7 +507,7 @@ fn host_session(
             accepted = Some(link);
             Ok(bytes)
         }),
-        |ui, reference| approve(rt, ui, reference, APPROVAL_WAIT),
+        |ui, review| approve(rt, ui, review, APPROVAL_WAIT),
     ).inspect_err(|_| {
         if let Some(link) = accepted.take() {
             let _ = rt.block_on(link.abort(CLOSE_WAIT));
@@ -760,7 +762,12 @@ mod approval_clock {
         After,
     }
 
-    fn prompt(reference: &[u8; 32], arrival: Arrival, reviews: usize) -> ManualApprovalDecision {
+    fn prompt(
+        reference: &[u8; 32],
+        review: ApprovalReview,
+        arrival: Arrival,
+        reviews: usize,
+    ) -> ReviewedDecision {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .start_paused(true)
@@ -801,17 +808,17 @@ mod approval_clock {
                 .is_ok()
             );
         };
-        let decision = approve(
+        let answer = approve(
             rt.handle(),
             &mut Terminal {
                 input,
                 show: &mut show,
             },
-            reference,
+            review,
             APPROVAL_WAIT,
         );
         assert_eq!(prompts, reviews + 1);
-        decision
+        answer
     }
 
     fn exercise(arrival: Arrival, reviews: usize) {
@@ -839,7 +846,7 @@ mod approval_clock {
         let mut admission =
             CapabilityAdmissionVerifier::new(CapabilityAdmissionPolicy::new(3600, 5, 8).unwrap());
         let verified = admission.verify_and_reserve(opened, NOW).unwrap();
-        let pending = admission
+        let mut pending = admission
             .reserve_v2_for_approval(&mut registry, &validated, verified, NOW)
             .unwrap();
         let context = pending.approval_context();
@@ -849,12 +856,16 @@ mod approval_clock {
             .create_group(SessionGroupId::new([0x31; 32]).unwrap(), NOW)
             .unwrap();
 
-        let decision = prompt(context.key_package_reference(), arrival, reviews);
+        let review = pending.take_review().unwrap();
+        let answer = prompt(&reference, review, arrival, reviews);
         let outcome = admission
-            .decide_v2(&mut registry, pending, decision, NOW)
+            .decide_v2(&mut registry, pending, answer, NOW)
             .unwrap();
         let committed = match outcome {
             CapabilityApprovalOutcome::Rejected => None,
+            CapabilityApprovalOutcome::Misdirected { .. } => {
+                panic!("the prompt answered another review")
+            }
             CapabilityApprovalOutcome::Approved(approved) => Some(
                 admission
                     .prepare_approved_add(&mut registry, approved, &mut group, NOW)
@@ -902,6 +913,14 @@ mod approval_clock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use session_admission::ApprovalDecision;
+
+    fn decide(rt: &Runtime, ui: &mut Terminal<'_>, wait: Duration) -> ApprovalDecision {
+        let (binding, review) = approval_history::review_of([0xab; 32]);
+        let answer = approve(rt.handle(), ui, review, wait);
+        assert!(binding.accepts(&answer), "answered another review");
+        answer.decision()
+    }
 
     #[tokio::test]
     async fn long_paste_and_idle_warning_preserve_the_pending_wait() {
@@ -1255,8 +1274,8 @@ mod tests {
             show: &mut |_| {},
         };
         assert_eq!(
-            approve(rt.handle(), &mut ui, &[0xab; 32], APPROVAL_WAIT),
-            ManualApprovalDecision::Reject
+            decide(&rt, &mut ui, APPROVAL_WAIT),
+            ApprovalDecision::Reject
         );
     }
 
@@ -1288,18 +1307,17 @@ mod tests {
         let rt = Runtime::new().unwrap();
         let (_tx, input) = mpsc::channel(1);
         assert_eq!(
-            approve(
-                rt.handle(),
+            decide(
+                &rt,
                 &mut Terminal {
                     input,
                     show: &mut |_| {}
                 },
-                &[0xab; 32],
                 Duration::ZERO
             ),
-            ManualApprovalDecision::Reject
+            ApprovalDecision::Reject
         );
-        use ManualApprovalDecision::{Approve, Reject};
+        use ApprovalDecision::{Approve, Reject};
         let mismatch = Some("Approval code did not match.");
         let oversized = format!("{}\n/approve\n", "a".repeat(MAX_TEXT + 1));
         for (line, wait, expected, reason) in [
@@ -1353,7 +1371,7 @@ mod tests {
                 input,
                 show: &mut show,
             };
-            assert_eq!(approve(rt.handle(), &mut ui, &[0xab; 32], wait), expected);
+            assert_eq!(decide(&rt, &mut ui, wait), expected);
             assert_eq!(feedback.as_deref(), reason);
         }
     }

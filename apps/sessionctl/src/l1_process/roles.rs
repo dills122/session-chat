@@ -9,13 +9,10 @@ use super::ipc::{FrameKind, IpcFrame, atomic_write, read_bounded_wait, write_fra
 use super::model::PrivateState;
 use super::resources::{database_path, direct_invitation_path, relay_in, relay_out};
 use super::{EXPECTED_FRAMES, FRAME_WAIT, MAX_IPC_FRAME_BYTES};
-use admission_capability::{
-    CapabilityAdmissionPolicy, CapabilityAdmissionVerifier, CapabilityApprovalOutcome,
-    ManualApprovalDecision,
-};
+use crate::held_request::{HeldOutcome, HeldRequest};
+use admission_capability::{CapabilityAdmissionPolicy, CapabilityAdmissionVerifier};
 use aws_lc_rs::digest::{SHA256, digest};
-use session_admission::AdmissionMethod;
-use session_admission::PendingAdmission;
+use session_admission::{AdmissionMethod, ApprovalReview, PendingAdmission, ReviewedDecision};
 use session_core::{InvitationPolicy, InvitationRegistry};
 use session_crypto::MessageSession;
 use session_crypto::{MessageEvent, ProtectedMessage};
@@ -102,7 +99,8 @@ pub(super) fn run_alice_init_with_receiver(
             crate::handoff::publish_invitation(&direct_invitation_path(root), invitation)?;
             receive(validate)
         },
-        |_, _| ManualApprovalDecision::Approve,
+        // Scripted runs approve any valid request without a comparison.
+        |_, review| review.approve(),
     )?;
     print!("role=alice-init\nresult=pass\n");
     Ok(state)
@@ -113,7 +111,7 @@ pub(super) fn init_host<T>(
     host: Option<transport_iroh::FastEndpointId>,
     context: &mut T,
     receive: impl FnOnce(&mut T, &[u8], &dyn Fn(&[u8]) -> bool) -> Result<Vec<u8>, SessionCtlError>,
-    decide: impl FnOnce(&mut T, &[u8; 32]) -> ManualApprovalDecision,
+    decide: impl FnOnce(&mut T, ApprovalReview) -> ReviewedDecision,
 ) -> Result<PrivateState, SessionCtlError> {
     let database_key = Zeroizing::new(random_nonzero::<32>()?);
     let storage = SqlCipherStorage::create(
@@ -219,24 +217,37 @@ pub(super) fn init_host<T>(
     {
         return Err(stage("process approval context"));
     }
-    let durable_pending = storage
-        .reserve_authorization(&protector, authorization_shadow, NOW)
+    let mut held = HeldRequest::reserve(pending, authorization_shadow, &storage, &protector, NOW)
         .at_stage("process durable reservation")?;
-    let authorization_attempt_id = *durable_pending.attempt_id();
-    let decision = decide(context, approval_context.key_package_reference());
-    let approval_record = encode_approval_record(approval_context);
-    let CapabilityApprovalOutcome::Approved(approved) = admission
-        .decide_v2(&mut registry, pending, decision, NOW)
-        .at_stage("process approval")?
-    else {
-        storage
-            .abandon_pending_authorization(durable_pending, &protector, NOW)
-            .at_stage("process rejection cleanup")?;
-        return Err(stage("join declined"));
+    let authorization_attempt_id = *held.attempt_id();
+    let review = held
+        .take_review()
+        .ok_or_else(|| stage("process approval review"))?;
+    let answer = decide(context, review);
+    let (approved, durable_approved) = match held.decide(
+        &mut admission,
+        &mut registry,
+        &storage,
+        &protector,
+        answer,
+        NOW,
+    )? {
+        HeldOutcome::Approved { approved, row } => (approved, row),
+        HeldOutcome::Declined { row } => {
+            storage
+                .abandon_pending_authorization(row, &protector, NOW)
+                .at_stage("process rejection cleanup")?;
+            return Err(stage("join declined"));
+        }
+        // This run holds one request, so a stray answer has nowhere to go and no
+        // valid one can follow. Withdraw without granting.
+        HeldOutcome::Unchanged { held, answer } => {
+            drop(answer);
+            held.cancel(&mut admission, &mut registry, &storage, &protector, NOW)?;
+            return Err(stage("approval answer mismatch"));
+        }
     };
-    let durable_approved = storage
-        .approve_authorization(durable_pending, &protector, NOW)
-        .at_stage("process durable approval")?;
+    let approval_record = encode_approval_record(approved.approval_context());
 
     let group_id = SessionGroupId::new(random_nonzero()?).at_stage("process group ID")?;
     let alice = create_durable_client_with_storage(

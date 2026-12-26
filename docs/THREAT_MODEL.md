@@ -734,8 +734,10 @@ reservation's live review. Compare the live instance, never equal bytes. An
 answer from another review changes neither request, whether it approves or
 declines, and the right request can still be answered. Losing a review leaves
 only cancellation. Restart discards every review. Deadlines, replay,
-reservation and KeyPackage checks remain independent of the answer. Before a
-durable row is marked approved, compare it with the approved request.
+reservation and KeyPackage checks remain independent of the answer. One owner
+keeps the live request and its durable row together until approval is recorded,
+and refuses a row that names another request. Equal identifiers alone do not
+show that a row belongs to this attempt.
 
 Terminal hosts and scripted runs review one request at a time, so today this
 guards against a composition fault. It does not add support for several

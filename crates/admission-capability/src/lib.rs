@@ -2,7 +2,10 @@
 
 //! Capability admission for the local protected-join profile.
 
-use session_admission::{AdmissionMethod, ApprovalContext, PendingAdmission};
+use session_admission::{
+    AdmissionMethod, ApprovalContext, ApprovalReview, PendingAdmission, ReviewBinding,
+    ReviewedDecision,
+};
 use session_core::{InvitationRegistry, InvitationReservation, ValidatedCapabilityInvitationV2};
 use session_crypto_hpke::OpenedCapabilityJoinRequest;
 use session_crypto_mls::{
@@ -13,7 +16,8 @@ use session_crypto_mls::{
 use session_protocol::LocalWelcomeDepositEndpoint;
 use thiserror::Error;
 
-/// Backward-compatible name for the shared provider-neutral approval decision.
+/// Backward-compatible name for the shared description of an answer. It names no
+/// request, so [`CapabilityAdmissionVerifier::decide_v2`] does not accept it.
 pub use session_admission::ApprovalDecision as ManualApprovalDecision;
 
 const IDENTIFIER_BYTES: usize = 16;
@@ -258,21 +262,30 @@ impl CapabilityAdmissionVerifier {
         Ok(PendingCapabilityApproval {
             verified,
             invitation_reservation,
-            approval_context,
+            review: ReviewBinding::open(approval_context),
         })
     }
 
-    /// Applies one explicit simulated manual-approval decision.
+    /// Applies the one answer from the pending request's own live review.
     ///
-    /// Rejection releases both state machines. Approval produces the only value
-    /// accepted by the cross-state MLS preparation API.
+    /// An answer from any other review, approve or reject, changes nothing here
+    /// or in the registry. Both values come back so each can still reach its own
+    /// counterpart. A matching rejection releases both state machines. A
+    /// matching approval still has to pass every time and reservation check, and
+    /// produces the only value accepted by the cross-state MLS preparation API.
     pub fn decide_v2(
         &mut self,
         registry: &mut InvitationRegistry,
         pending: PendingCapabilityApproval,
-        decision: ManualApprovalDecision,
+        answer: ReviewedDecision,
         now_unix_seconds: u64,
     ) -> Result<CapabilityApprovalOutcome, CapabilityAdmissionError> {
+        if !pending.review.accepts(&answer) {
+            return Ok(CapabilityApprovalOutcome::Misdirected {
+                pending: Box::new(pending),
+                answer,
+            });
+        }
         if self
             .reservation_position(&pending.verified.reservation)
             .is_none()
@@ -280,7 +293,7 @@ impl CapabilityAdmissionVerifier {
             let _ = registry.release(pending.invitation_reservation, now_unix_seconds);
             return Err(CapabilityAdmissionError::ReservationMismatch);
         }
-        match decision {
+        match answer.decision() {
             ManualApprovalDecision::Reject => {
                 self.release_pending(registry, pending, now_unix_seconds)?;
                 Ok(CapabilityApprovalOutcome::Rejected)
@@ -305,10 +318,27 @@ impl CapabilityAdmissionVerifier {
                     ApprovedCapabilityAdmission {
                         verified: pending.verified,
                         invitation_reservation: pending.invitation_reservation,
+                        approval_context: *pending.review.context(),
                     },
                 )))
             }
         }
+    }
+
+    /// Withdraws a pending request without an answer and releases both
+    /// reservations.
+    ///
+    /// This is the only exit when the review was lost or its answer went astray.
+    /// It never grants. Releasing is best effort across owners: a verifier that
+    /// no longer holds the replay entry still frees the invitation and then
+    /// reports the mismatch, as [`Self::decide_v2`] does.
+    pub fn cancel_v2(
+        &mut self,
+        registry: &mut InvitationRegistry,
+        pending: PendingCapabilityApproval,
+        now_unix_seconds: u64,
+    ) -> Result<(), CapabilityAdmissionError> {
+        self.release_pending(registry, pending, now_unix_seconds)
     }
 
     /// Prepares MLS Add from the exact explicitly approved cross-state value.
@@ -331,6 +361,7 @@ impl CapabilityAdmissionVerifier {
         let ApprovedCapabilityAdmission {
             verified,
             invitation_reservation,
+            approval_context: _,
         } = *approved;
         if self.reservation_position(&verified.reservation).is_none() {
             let _ = registry.release(invitation_reservation, now_unix_seconds);
@@ -440,13 +471,20 @@ impl VerifiedCapabilityAdmission {
     }
 }
 
-/// Result of consuming one pending approval value.
+/// Result of offering one answer to one pending approval value.
 #[must_use]
 pub enum CapabilityApprovalOutcome {
     /// Exact admission authority that may enter MLS preparation once.
     Approved(Box<ApprovedCapabilityAdmission>),
     /// The request was rejected and both reservations were released.
     Rejected,
+    /// The answer came from another review, so nothing was decided or changed.
+    Misdirected {
+        /// The untouched request, still waiting for its own review's answer.
+        pending: Box<PendingCapabilityApproval>,
+        /// The unused answer, still valid for the review that produced it.
+        answer: ReviewedDecision,
+    },
 }
 
 /// Exact automated admission plus inviter-owned invitation reservation awaiting approval.
@@ -454,7 +492,7 @@ pub enum CapabilityApprovalOutcome {
 pub struct PendingCapabilityApproval {
     verified: VerifiedCapabilityAdmission,
     invitation_reservation: InvitationReservation,
-    approval_context: ApprovalContext,
+    review: ReviewBinding,
 }
 
 impl PendingCapabilityApproval {
@@ -464,16 +502,32 @@ impl PendingCapabilityApproval {
         self.verified.invitation_id()
     }
 
+    /// Returns the signature naming the exact issued invitation generation.
+    #[must_use]
+    pub const fn invitation_generation(&self) -> &[u8; 64] {
+        self.verified.opened.invitation_signature()
+    }
+
     /// Returns the exact request identifier awaiting approval.
     #[must_use]
     pub const fn join_request_id(&self) -> &[u8; IDENTIFIER_BYTES] {
         self.verified.join_request_id()
     }
+
+    /// Returns the canonical reference of the exact owned KeyPackage.
+    #[must_use]
+    pub const fn key_package_reference(&self) -> &KeyPackageReference {
+        self.verified.key_package_reference()
+    }
 }
 
 impl PendingAdmission for PendingCapabilityApproval {
     fn approval_context(&self) -> ApprovalContext {
-        self.approval_context
+        *self.review.context()
+    }
+
+    fn take_review(&mut self) -> Option<ApprovalReview> {
+        self.review.take_review()
     }
 }
 
@@ -482,9 +536,16 @@ impl PendingAdmission for PendingCapabilityApproval {
 pub struct ApprovedCapabilityAdmission {
     verified: VerifiedCapabilityAdmission,
     invitation_reservation: InvitationReservation,
+    approval_context: ApprovalContext,
 }
 
 impl ApprovedCapabilityAdmission {
+    /// Returns the display-only description that the approved review showed.
+    #[must_use]
+    pub const fn approval_context(&self) -> &ApprovalContext {
+        &self.approval_context
+    }
+
     /// Returns the exact KeyPackage reference authorized for MLS Add.
     #[must_use]
     pub const fn key_package_reference(&self) -> &KeyPackageReference {

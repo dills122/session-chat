@@ -77,9 +77,20 @@ that was opened for that reservation.
 A matching answer replaces no other check. Time, policy, replay, reservation,
 vault and exact KeyPackage checks still run when they ran before.
 
-Before a durable row is marked approved, `sessionctl` compares the approved
-in-memory value with that row's open handle: invitation ID and generation,
-request ID and KeyPackage reference. A difference leaves the row pending.
+**Which pairing is enforced where**
+
+- **Provider, in memory.** One answer belongs to one live review, and that
+  review to one pending value with its exact KeyPackage and reservations.
+- **`sessionctl`, in memory.** One `HeldRequest` owns the pending value and the
+  durable row's open handle. It reserves the row itself, so no code attaches a
+  row later, and keeps both until approval is recorded. Before it uses an
+  answer, it compares invitation ID and generation, request ID and KeyPackage
+  reference. A difference changes nothing. Equal values do not show that two
+  attempts are the same. The single owner does that.
+- **Store, on disk.** A handle works only in the open store that made it. One
+  invitation generation has at most one waiting row, and a request already seen
+  there is refused. At commit the store compares the row with the exact MLS Add.
+  It does not know about reviews and does not check the approval record's bytes.
 
 This covers secret-capability admission only. It adds no method, wire value or
 schema change, and the stored approval record keeps its exact bytes. Another

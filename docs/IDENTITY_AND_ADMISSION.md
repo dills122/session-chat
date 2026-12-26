@@ -197,7 +197,8 @@ and reviews, then prints categories and counts only.
 | Targeted, issuer unavailable | 1 | 1 | 0 | 0 | 1 |
 | Targeted, matching proof | 1 | 1 | 1 | 1 | 1 |
 
-A stopped targeted run never tries capability admission. Proofs, requests and
+Two waiting capability runs that receive each other's answers decide nothing
+and make no account calls. A stopped targeted run never tries capability admission. Proofs, requests and
 approvals from one run fail in the next. The [durable headless flow](../apps/sessionctl/tests/phase_one.rs)
 also completes before and after an issuer outage.
 

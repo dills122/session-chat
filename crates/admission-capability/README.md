@@ -4,10 +4,11 @@
 approval boundary for ADR 0014's local secret-capability profile.
 
 Pending requests implement ADR 0022's provider-neutral `PendingAdmission`
-observation seam. The returned approval context contains only redacted,
-non-authorizing metadata; the capability adapter retains its original exact
-proof, KeyPackage, and reservation authorities. The shared approval decision
-therefore does not create a detachable or reconstructible membership token.
+seam. The returned approval context contains only redacted, non-authorizing
+metadata; the capability adapter retains its original exact proof, KeyPackage,
+and reservation authorities. `take_review` hands out the request's one live
+review. Its answer works once, for this pending request only, and is not a
+detachable or reconstructible membership token.
 
 The verifier accepts only an `OpenedCapabilityJoinRequest` privately produced
 by the HPKE PSK adapter. It independently validates the request's exact MLS
@@ -20,10 +21,15 @@ be paired with a replacement KeyPackage.
 
 After automated verification, `reserve_v2_for_approval` binds the full HPKE
 generation and exact invitation signature to the locally issued v2 record.
-`decide_v2` consumes one explicit `Approve` or `Reject` input. Only the returned
-approved one-shot value is accepted by `prepare_approved_add`; the former direct
-verified-to-MLS public path no longer exists. A value from an unrelated verifier
-cannot mutate invitation or MLS state.
+`decide_v2` consumes the pending value and one answer. An answer from another
+review, approve or reject, returns `Misdirected` with both values and changes
+nothing. That check comes first, so a wrong answer cannot trigger any release.
+`cancel_v2` withdraws a pending request without an answer and never grants. Use
+it when the review was lost. Only the returned approved one-shot value is
+accepted by `prepare_approved_add`; the former direct verified-to-MLS public
+path no longer exists. A value from an unrelated verifier cannot mutate MLS
+state. Deciding or cancelling through the wrong verifier still frees the
+invitation, but leaves the owner's replay entry.
 
 Replay reservations bind the invitation ID, challenge, encryption key ID,
 intended verifier, request ID, and nonce. Request IDs and nonces are single-use
@@ -41,8 +47,8 @@ the exact invitation in memory, and keeps replay state through request expiry.
 Provider contradiction after MLS apply preserves the remaining authorities
 fail-closed.
 
-This crate's provider state is single-process and in memory. `Approve` is a
-simulated headless decision, not evidence of a human UI action. Durable
+This crate's provider state is single-process and in memory. An approval shows
+which live review was answered, not that a person looked or compared anything. Durable
 composition transfers the exact provider-applied Add to the SQLCipher
 authorization owner while a separate one-shot settlement value keeps the
 provider's invitation and replay shadows fail-closed until storage proves the

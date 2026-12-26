@@ -4,6 +4,7 @@
 
 mod fast_adapter;
 mod handoff;
+mod held_request;
 mod l1_process;
 mod provenance;
 
@@ -32,14 +33,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use admission_capability::{
-    CapabilityAdmissionPolicy, CapabilityAdmissionVerifier, CapabilityApprovalOutcome,
-    ManualApprovalDecision,
-};
+use admission_capability::{CapabilityAdmissionPolicy, CapabilityAdmissionVerifier};
 use aws_lc_rs::{
     digest::{SHA256, digest},
     rand,
 };
+use held_request::{HeldOutcome, HeldRequest};
 use session_admission::{AdmissionMethod, ApprovalContext, PendingAdmission};
 use session_core::{InvitationLifecycle, InvitationPolicy, InvitationRegistry};
 use session_crypto::{MessageEvent, MessageSession, ProtectedMessage};
@@ -524,7 +523,7 @@ fn run_phase_one_flow(
     {
         return Err(stage("approval context"));
     }
-    let durable_pending = operation_result(
+    let mut held = operation_result(
         faults,
         PhaseOneFaultPoint::DurableReservation,
         AuthorizationShadowInput::new(
@@ -542,26 +541,30 @@ fn run_phase_one_flow(
             request.expires_at_unix_seconds(),
             issued.invitation().expires_at_unix_seconds(),
         )
-        .and_then(|shadow| storage.reserve_authorization(&protector, shadow, NOW)),
+        .and_then(|shadow| HeldRequest::reserve(pending, shadow, &storage, &protector, NOW)),
         "durable reservation",
     )?;
-    let authorization_attempt_id = *durable_pending.attempt_id();
-    let approval_record = encode_approval_record(approval_context);
+    let authorization_attempt_id = *held.attempt_id();
+    // The scripted policy answers from this request's own review. No person
+    // compares anything here.
+    let review = held.take_review().ok_or_else(|| stage("approval review"))?;
     if faults.fail_at(PhaseOneFaultPoint::ApprovalDecision) {
+        let HeldOutcome::Declined { row } = held.decide(
+            &mut admission,
+            &mut invitation_registry,
+            &storage,
+            &protector,
+            review.reject(),
+            NOW,
+        )?
+        else {
+            return Err(stage("approval cleanup"));
+        };
         storage
-            .reject_authorization(durable_pending, &protector, NOW)
+            .reject_authorization(row, &protector, NOW)
             .at_stage("durable approval cleanup")?;
         let invitation_id = *issued.invitation().invitation_id();
-        let outcome = admission
-            .decide_v2(
-                &mut invitation_registry,
-                pending,
-                ManualApprovalDecision::Reject,
-                NOW,
-            )
-            .at_stage("approval cleanup")?;
-        if !matches!(outcome, CapabilityApprovalOutcome::Rejected)
-            || admission.pending_count() != 0
+        if admission.pending_count() != 0
             || invitation_registry.lifecycle(&invitation_id) != Some(InvitationLifecycle::Available)
             || storage
                 .authorization_state(&authorization_attempt_id)
@@ -577,20 +580,21 @@ fn run_phase_one_flow(
         faults.observe(PhaseOneObservation::ApprovalReservationsReleased);
         return Err(stage("approval decision"));
     }
-    let CapabilityApprovalOutcome::Approved(approved) = admission
-        .decide_v2(
-            &mut invitation_registry,
-            pending,
-            ManualApprovalDecision::Approve,
-            NOW,
-        )
-        .at_stage("approval decision")?
+    let HeldOutcome::Approved {
+        approved,
+        row: durable_approved,
+    } = held.decide(
+        &mut admission,
+        &mut invitation_registry,
+        &storage,
+        &protector,
+        review.approve(),
+        NOW,
+    )?
     else {
         return Err(stage("approval decision"));
     };
-    let durable_approved = storage
-        .approve_authorization(durable_pending, &protector, NOW)
-        .at_stage("durable approval decision")?;
+    let approval_record = encode_approval_record(approved.approval_context());
 
     let mut alice_group = operation_result(
         faults,
@@ -1232,7 +1236,7 @@ impl Drop for TempDatabase {
     }
 }
 
-fn encode_approval_record(context: ApprovalContext) -> Vec<u8> {
+fn encode_approval_record(context: &ApprovalContext) -> Vec<u8> {
     let mut record = Vec::with_capacity(73);
     record.push(match context.method() {
         AdmissionMethod::SecretCapability => 1,
