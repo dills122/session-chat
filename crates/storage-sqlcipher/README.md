@@ -182,7 +182,7 @@ cargo clippy -p storage-sqlcipher --all-targets --all-features --locked --offlin
 stops before the provider callback, then drops every handle and reopens the
 SQLCipher file. It checks authorization, invitation, MLS membership and Welcome
 rows before retry, after reopening, after recovery and after a fresh request.
-Replay it from the repository root. The second command must report 22 tests.
+Replay it from the repository root. The second command must report 23 tests.
 
 ```sh
 cargo test -p storage-sqlcipher --all-features --locked --offline --lib commit_history -- --nocapture

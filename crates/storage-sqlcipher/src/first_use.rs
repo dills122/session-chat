@@ -35,6 +35,15 @@ impl FirstUse {
         if self.ready.get().is_some() {
             return Ok(());
         }
+        self.admit_in_turn(setup)
+    }
+
+    /// Continues for a caller that saw the process not ready. Another caller may
+    /// have finished since, so it must look again once it has its turn.
+    fn admit_in_turn(
+        &self,
+        setup: impl FnOnce() -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
         // The lock holds no data, so a panic in setup leaves nothing to distrust.
         let _turn = self.setup.lock().unwrap_or_else(PoisonError::into_inner);
         if self.ready.get().is_some() {

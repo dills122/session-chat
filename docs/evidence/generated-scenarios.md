@@ -177,7 +177,10 @@ set its key. That comes from reading the source, not from an observed run.
 touches a path. The [injected schedules](../../crates/storage-sqlcipher/tests/unit/first_use.rs)
 hold the first caller inside setup and check that a second one waits. A double
 that reports ready too soon must fail. They prove that order, **not that the refusal is
-gone**. The [crate guide](../../crates/storage-sqlcipher/README.md#first-open-in-a-process)
+gone**. A caller can also look too early and get its turn after setup has finished.
+Without its second look, a disposable build repeated setup. The thread schedule
+caught that in 165 of 200 runs, so a fixed test now enters at that point. It failed
+200 of 200 runs without the second look and none with it. The [crate guide](../../crates/storage-sqlcipher/README.md#first-open-in-a-process)
 lists what the order cannot cover.
 
 A separate, repeatable case shows what a refusal can leave. With the journal path

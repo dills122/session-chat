@@ -121,6 +121,22 @@ fn the_schedule_catches_an_order_that_is_ready_too_soon() {
     assert_eq!(seen.during_setup, Some(false));
 }
 
+/// The thread schedule above reaches this only if the second caller looks before
+/// the first finishes. Entering after that look makes the late case certain.
+#[test]
+fn a_caller_that_looked_too_early_does_not_repeat_setup() {
+    let order = FirstUse::new();
+    let setups = AtomicUsize::new(0);
+    let setup = || {
+        setups.fetch_add(1, SeqCst);
+        Ok(())
+    };
+    order.admit_in_turn(setup).expect("first caller");
+    assert_eq!(setups.load(SeqCst), 1, "the first turn runs setup");
+    order.admit_in_turn(setup).expect("late caller");
+    assert_eq!(setups.load(SeqCst), 1, "a late turn must not");
+}
+
 #[test]
 fn failed_setup_admits_nobody_and_does_not_stick() {
     let order = FirstUse::new();
