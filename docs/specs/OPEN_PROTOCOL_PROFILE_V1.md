@@ -96,6 +96,11 @@ operator B. The route check refuses with `RouteChanged`. B receives no
 connection, the Welcome stays pending and the membership commit is unchanged.
 A retry on operator A can still succeed. History H9 runs both halves.
 
+The check asks the adapter and the resolver which operator each is set up for.
+It trusts their answers, so a substitute that names A but contacts B defeats it.
+Permission covers one committed Welcome, not any other that is waiting. No
+client uses this checked delivery yet.
+
 Changing Fast to Private is a different profile, not a different operator.
 No Private provider exists, so requiring it refuses today.
 
