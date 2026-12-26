@@ -22,7 +22,7 @@ use mls_rs::{
     crypto::{HpkePublicKey, SignaturePublicKey, SignatureSecretKey},
     extension::ExtensionType,
     external_client::{ExternalClient, builder::MlsConfig as ExternalMlsConfig},
-    group::{CommitEffect, LeafNode, ReceivedMessage},
+    group::{CommitEffect, LeafNode, LeafNodeSource, Node, ReceivedMessage},
     identity::{
         SigningIdentity,
         basic::{BasicCredential, BasicIdentityProvider},
@@ -57,7 +57,10 @@ pub const DURABLE_CLIENT_IDENTITY_BYTES: usize = 141;
 /// Maximum TLS-serialized KeyPackage accepted before parsing.
 pub const MAX_KEY_PACKAGE_BYTES: usize = 16 * 1024;
 const KEY_PACKAGE_REFERENCE_BYTES: usize = 32;
+/// How long a leaf made by this client lasts.
 const KEY_PACKAGE_LIFETIME: Duration = Duration::from_secs(3_600);
+/// Longest total lifetime accepted in any KeyPackage leaf (ADR 0041).
+const MAX_LEAF_LIFETIME_SECONDS: u64 = 3_600;
 const CIPHERSUITE: CipherSuite = CipherSuite::CURVE25519_AES128;
 const DURABLE_IDENTITY_MAGIC: &[u8; 8] = b"SCMLSID1";
 const DURABLE_IDENTITY_FORMAT_VERSION: u8 = 1;
@@ -755,6 +758,10 @@ impl<C: MlsConfig, S: SessionStorageMode> SessionMlsClient<C, S> {
 
     /// Processes one Welcome for a previously generated KeyPackage.
     ///
+    /// Every leaf in the joined tree that carries a lifetime must be valid now
+    /// and last no longer than 3,600 seconds in total. A refusal returns no
+    /// group and writes no group state.
+    ///
     /// A transient client's pending identity is consumed before parsing, so a
     /// failed attempt cannot be retried with another Welcome.
     pub fn join_group(
@@ -780,6 +787,17 @@ impl<C: MlsConfig, S: SessionStorageMode> SessionMlsClient<C, S> {
             .group_info_extensions()
             .iter()
             .any(|extension| extension.extension_type != ExtensionType::RATCHET_TREE)
+        {
+            return Err(MlsAdapterError::ProtocolRejected);
+        }
+        // The provider has only built this group in memory. Check here, not in
+        // the roster invariants, which also guard already committed groups.
+        if inner
+            .export_tree()
+            .nodes()
+            .iter()
+            .flatten()
+            .any(|node| matches!(node, Node::Leaf(leaf) if !leaf_lifetime_allowed(leaf)))
         {
             return Err(MlsAdapterError::ProtocolRejected);
         }
@@ -830,6 +848,20 @@ pub struct KeyPackageValidator<C: ExternalMlsConfig> {
     crypto: AwsLcCryptoProvider,
 }
 
+/// Limits the whole signed interval, so backdating counts and time already
+/// spent does not help. The provider separately checks the current time.
+fn leaf_lifetime_allowed(leaf: &LeafNode) -> bool {
+    match &leaf.leaf_node_source {
+        LeafNodeSource::KeyPackage(lifetime) => lifetime
+            .not_after
+            .seconds_since_epoch()
+            .checked_sub(lifetime.not_before.seconds_since_epoch())
+            .is_some_and(|total| total <= MAX_LEAF_LIFETIME_SECONDS),
+        // These leaves carry no lifetime.
+        LeafNodeSource::Update | LeafNodeSource::Commit(_) => true,
+    }
+}
+
 #[derive(MlsDecode)]
 struct KeyPackagePolicyView {
     version: ProtocolVersion,
@@ -854,6 +886,9 @@ pub fn create_key_package_validator() -> KeyPackageValidator<impl ExternalMlsCon
 
 impl<C: ExternalMlsConfig> KeyPackageValidator<C> {
     /// Parses, cryptographically validates, and binds one exact KeyPackage.
+    ///
+    /// The package must be valid now and last no longer than 3,600 seconds in
+    /// total, including any time before now.
     pub fn validate_key_package(
         &self,
         encoded: &[u8],
@@ -889,7 +924,8 @@ impl<C: ExternalMlsConfig> KeyPackageValidator<C> {
         // mls-rs 0.56.0 does not expose the KeyPackage leaf through its public
         // accessor API. Re-decode the provider-validated KeyPackage with the
         // exact pinned TLS layout solely to enforce the closed Phase 1 leaf
-        // extension/capability policy. Cryptographic validation remains above.
+        // extension/capability policy and the maximum total lifetime.
+        // Cryptographic validation remains above.
         let encoded_key_package = key_package
             .mls_encode_to_vec()
             .map_err(|_| MlsAdapterError::RejectedKeyPackage)?;
@@ -908,6 +944,7 @@ impl<C: ExternalMlsConfig> KeyPackageValidator<C> {
             || policy_view.leaf_node.capabilities.cipher_suites() != [CIPHERSUITE]
             || policy_view.leaf_node.capabilities.credentials()
                 != [BasicCredential::credential_type()]
+            || !leaf_lifetime_allowed(&policy_view.leaf_node)
         {
             return Err(MlsAdapterError::RejectedKeyPackage);
         }
@@ -2169,6 +2206,55 @@ mod tests {
             provider_state_write_digest(&state, &updates, &inserts).expect("ordered digest"),
             expected
         );
+    }
+
+    /// Decodes leaves no signer in the public API can make, so that this check
+    /// stays correct even without the provider's own range check before it.
+    #[test]
+    fn leaf_lifetime_limit_covers_every_source_and_a_reversed_range() -> Result<(), MlsAdapterError>
+    {
+        const NOW: u64 = 1_800_000_000;
+        let package = create_client()?.generate_key_package(NOW)?;
+        // Message and package headers, then a 33-byte init key.
+        let leaf = &package.as_bytes()[41..];
+        // The leaf source byte follows keys, credential and capabilities.
+        let (before_source, rest) = leaf.split_at(112);
+        let after_lifetime = &rest[17..];
+        let allowed = |source: &[u8]| {
+            let encoded = [before_source, source, after_lifetime].concat();
+            leaf_lifetime_allowed(
+                &LeafNode::mls_decode(&mut encoded.as_slice()).expect("synthetic leaf"),
+            )
+        };
+        let key_package = |not_before: u64, not_after: u64| {
+            [
+                [1].as_slice(),
+                &not_before.to_be_bytes(),
+                &not_after.to_be_bytes(),
+            ]
+            .concat()
+        };
+
+        for (not_before, not_after, expected) in [
+            (NOW, NOW, true),
+            (NOW, NOW + 3_600, true),
+            (NOW, NOW + 3_601, false),
+            (0, 3_600, true),
+            (0, 3_601, false),
+            (0, u64::MAX, false),
+            (u64::MAX - 3_600, u64::MAX, true),
+            (NOW + 1, NOW, false),
+            (u64::MAX, 0, false),
+        ] {
+            assert_eq!(
+                allowed(&key_package(not_before, not_after)),
+                expected,
+                "{not_before} to {not_after}"
+            );
+        }
+        assert!(allowed(&[2]), "an Update leaf has no lifetime");
+        assert!(allowed(&[3, 0]), "a Commit leaf has no lifetime");
+        Ok(())
     }
 
     #[test]

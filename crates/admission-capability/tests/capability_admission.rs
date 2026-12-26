@@ -1,3 +1,5 @@
+#[path = "capability_admission/leaf_lifetime.rs"]
+mod leaf_lifetime;
 #[path = "capability_admission/timing.rs"]
 mod timing;
 
@@ -98,7 +100,45 @@ impl SealedFixture {
     }
 }
 
+/// One package as the guest sends it, with the values the request claims.
+struct PackageFixture {
+    encoded: Vec<u8>,
+    reference: KeyPackageReference,
+    credential_identity: [u8; 32],
+    leaf_signature_key: [u8; 32],
+}
+
 fn sealed_fixture(options: FixtureOptions) -> SealedFixture {
+    sealed_package_fixture(options, generated_package(options))
+}
+
+fn generated_package(options: FixtureOptions) -> PackageFixture {
+    let joiner = create_client().expect("create joiner");
+    let key_package = joiner
+        .generate_key_package(options.key_package_created_at)
+        .expect("generate KeyPackage");
+    let expected = create_key_package_validator()
+        .validate_key_package(key_package.as_bytes(), options.key_package_created_at)
+        .expect("validate fixture KeyPackage");
+    let encoded = if options.substitute_key_package {
+        create_client()
+            .expect("create substitute joiner")
+            .generate_key_package(options.key_package_created_at)
+            .expect("generate substitute KeyPackage")
+            .as_bytes()
+            .to_vec()
+    } else {
+        key_package.as_bytes().to_vec()
+    };
+    PackageFixture {
+        encoded,
+        reference: *expected.key_package_reference(),
+        credential_identity: *expected.credential_identity(),
+        leaf_signature_key: *expected.leaf_signature_key(),
+    }
+}
+
+fn sealed_package_fixture(options: FixtureOptions, package: PackageFixture) -> SealedFixture {
     let hpke = AwsLcInvitationJoinProtector::new();
     let generated_hpke = hpke
         .generate_invitation_key()
@@ -119,27 +159,6 @@ fn sealed_fixture(options: FixtureOptions) -> SealedFixture {
         .expect("sign invitation");
     let invitation_private_key = generated_hpke.into_private_key();
 
-    let joiner = create_client().expect("create joiner");
-    let key_package = joiner
-        .generate_key_package(options.key_package_created_at)
-        .expect("generate KeyPackage");
-    let validator = create_key_package_validator();
-    let expected = validator
-        .validate_key_package(key_package.as_bytes(), options.key_package_created_at)
-        .expect("validate fixture KeyPackage");
-    let substituted_key_package = if options.substitute_key_package {
-        let substitute = create_client().expect("create substitute joiner");
-        Some(
-            substitute
-                .generate_key_package(options.key_package_created_at)
-                .expect("generate substitute KeyPackage"),
-        )
-    } else {
-        None
-    };
-    let encoded_key_package = substituted_key_package
-        .as_ref()
-        .map_or(key_package.as_bytes(), |substitute| substitute.as_bytes());
     let invitation_binding = InvitationJoinBinding::new(
         options.invitation_id,
         options.challenge,
@@ -155,16 +174,12 @@ fn sealed_fixture(options: FixtureOptions) -> SealedFixture {
     )
     .expect("valid request binding");
     let mls_binding = MlsKeyPackageBinding::new(
-        options
-            .reference_override
-            .unwrap_or(*expected.key_package_reference()),
-        encoded_key_package.to_vec(),
+        options.reference_override.unwrap_or(package.reference),
+        package.encoded,
         options
             .credential_override
-            .unwrap_or(*expected.credential_identity()),
-        options
-            .leaf_override
-            .unwrap_or(*expected.leaf_signature_key()),
+            .unwrap_or(package.credential_identity),
+        options.leaf_override.unwrap_or(package.leaf_signature_key),
     )
     .expect("valid MLS binding");
     let response_endpoint = LocalWelcomeDepositEndpoint::new(
@@ -191,7 +206,7 @@ fn sealed_fixture(options: FixtureOptions) -> SealedFixture {
         invitation,
         invitation_private_key,
         protected,
-        key_package_reference: *expected.key_package_reference(),
+        key_package_reference: package.reference,
     }
 }
 

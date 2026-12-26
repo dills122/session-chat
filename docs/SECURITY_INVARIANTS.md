@@ -109,9 +109,13 @@ Local bounds do not establish service availability under load.
 Invitation, MLS and vault owners must reject expired authority at the deadline
 and refuse stale operations after removal or lock. Check a fresh authorized
 operation separately. Terminal cleanup must release owned handoff artifacts.
+The MLS adapter also refuses a KeyPackage leaf that lasts more than 3,600
+seconds in total, on the host before reservation and on the guest before use.
 [ADR 0016](adr/0016-use-a-session-scoped-sealed-vault-contract.md) ·
+[ADR 0041](adr/0041-cap-total-leafnode-lifetime.md) ·
 [Invitation model](../crates/session-core/tests/invitation_model.rs) ·
 [Admission time](../crates/admission-capability/tests/capability_admission/timing.rs) ·
+[Leaf lifetime](../crates/session-crypto-mls/tests/leaf_lifetime.rs) ·
 [Approval prompt](../apps/sessionctl/tests/unit/approval_history.rs) ·
 [Mailbox deadlines](../crates/session-transport/tests/welcome_mailbox_model.rs) ·
 [Commit clock](../crates/storage-sqlcipher/src/commit_clock.rs) ·
