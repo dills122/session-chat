@@ -764,13 +764,17 @@ Backend selection must come from a compiled, reviewed allowlist for new
 sessions. Network-supplied code, arbitrary dynamic crypto plugins, and silent
 mid-session implementation or storage-format switching are prohibited.
 
-Whoever holds an envelope can read the MLS group ID and epoch. Update and
-removal commits are signed but not encrypted under current library defaults.
-A mailbox operator could link mailboxes of one session this way. A relay on
-the Fast link sees encrypted traffic and connection metadata, not this
+Whoever holds an envelope with an application message or commit can read its MLS
+group ID and epoch. Update and removal commits are signed but not encrypted
+under current library defaults. A mailbox operator could link the mailboxes that
+carry them. A Welcome shows neither value, so this header does not link a
+mailbox that holds only a Welcome. Timing, size or network address might. A
+relay on the Fast link sees encrypted traffic and connection metadata, not this
 header. The terminal has no mailbox and sends no commits. A [test](../crates/session-crypto-mls/tests/lifecycle.rs) records this
 framing. Padding, skipped-message and epoch-retention limits are also library
 defaults, [not reviewed choices](specs/OPEN_PROTOCOL_PROFILE_V1.md#mls-settings).
+Received commits are not checked for authenticated data. Only application
+messages with any are refused.
 
 Current isolated evidence covers bounded exact KeyPackage/Welcome/message
 parsing, retained KeyPackage ownership through Add and Welcome targeting,

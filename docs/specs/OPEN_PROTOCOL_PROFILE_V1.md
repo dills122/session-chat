@@ -94,7 +94,7 @@ No Private provider exists, so requiring it refuses today.
 | 1. Choose route | Each client's local policy | None | Known policy, time and compatible provider | No endpoint, lookup or invitation |
 | 2. Issue | Host | Signed invitation v2 | Opening keys saved durably | Nothing to share |
 | 3. Hand off | Two people | Same bytes, confidential channel | Guest trusts the sender | Outside the protocol |
-| 4. Request | Guest | Protected join request | Valid unexpired invitation, own route allowed, fresh KeyPackage and mailbox | No contact |
+| 4. Request | Guest | Protected join request | Valid unexpired invitation, own route allowed, fresh KeyPackage and mailbox | Nothing sent. [Contact may already have happened](#contact-before-the-request). |
 | 5. Verify | Host | None | Size, version, time, HPKE opening, exact KeyPackage tuple and replay, before any reservation | No new reservation. One coarse error. |
 | 6. Approve | Host's person | None | Verified request reserved. Expiry checked again. | No Add. See [what a refusal leaves](#refuse-do-not-repair). |
 | 7. Commit | Host's store | None | Exact approved KeyPackage | [Unknown result](INVITER_JOIN_TRANSACTION_V1.md#recovery-api) stays reserved. Ask the store. Never repeat Add. |
@@ -107,6 +107,18 @@ No Private provider exists, so requiring it refuses today.
 Verification, approval, commit, delivery, import and readiness are separate
 facts. None proves the next. The guest may only learn that joining failed,
 with no reason, even when the host committed.
+
+### Contact before the request
+
+Only a failed **local check** guarantees no contact: a bad or expired invitation,
+or a route the client's own policy refuses. The terminal guest runs those first.
+It then looks up and connects to the host, and only after that builds its request.
+
+A request can still fail there. The terminal asks for a fixed 120 seconds. An
+invitation with 60 seconds left passes the local checks, but its request would
+outlive it, so sealing fails. No request leaves the guest, yet the lookup service
+and the host may already have seen the connection. Do not report that as a route
+refusal. Nothing requires a client to check this before contact.
 
 ### Two existing paths
 
@@ -169,7 +181,7 @@ The right column is what `mls-rs` 0.56.0 or our store happens to do. It is
 | Identities | Fresh random 32-byte credential and group ID per session | None. Multiple devices are unsupported. |
 | Welcome | Ratchet tree is the only GroupInfo extension accepted | None |
 | Joins and proposals | One Add of the approved KeyPackage. Any result other than a message or commit is refused, including reinitialization. | Which proposals a commit may contain. External joins are only off by library default. |
-| Authenticated data | Empty when sent. A message with any is refused. | None |
+| Authenticated data | Empty when sent. An **application message** with any is refused. | Commits with any. Our adapter does not check them. |
 | Commit framing | Nothing | Update and removal commits are signed but **not encrypted** |
 | Reordering | Replays and future-epoch messages are refused. Future messages are not buffered. | Library accepts up to 1,024 skipped messages per sender. Buffering policy. |
 | Past epochs | Nothing | Memory store keeps 3. SQLCipher store never deletes them. |
@@ -185,12 +197,15 @@ This table follows from the formats and code. It is not a packet capture.
 | Host and guest | Each other's session credential, public keys and plaintext. On a direct Fast path, each other's network address. | An account identity through the protocol. The other's private keys. |
 | Handoff channel | The whole invitation. Anyone who can read it can try to join. | Approval or membership |
 | Relay or lookup service on a Fast link | Endpoint public keys, addresses, timing and sizes | Envelopes or MLS headers. The link encrypts them. |
-| Mailbox operator | Envelopes, expiry and size. Inside them, the **MLS group ID and epoch in clear**, and commits with their sender position. | Message text, the invitation, private keys |
+| Mailbox operator | Every envelope's expiry and size. In application messages and commits, the **MLS group ID and epoch in clear**. Commits also show their sender position. A Welcome shows neither group ID nor epoch. | Message text, the invitation, private keys |
 | Identity provider | Nothing from this profile. Its client code makes no such call. | Any request |
 
-The group ID lets an operator link mailboxes that serve the same session. The
-live terminal has no mailbox operator and sends no commits, so there only the
-two members see that header. The scripted path and any future mailbox differ.
+The group ID lets an operator link mailboxes that carry messages or commits of
+the same session. It does not link a mailbox that holds only a Welcome. Timing,
+size or network address might.
+
+The live terminal has no mailbox operator and sends no commits, so there only
+the two members see that header. The scripted path and any future mailbox differ.
 Changing operators does not remove data an earlier operator already saw.
 
 ## Refuse, do not repair
