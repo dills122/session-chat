@@ -83,6 +83,16 @@ impl ProviderRouteV1 {
     }
 }
 
+/// A delivery component that can say which route it is set up to use.
+///
+/// Read the answer from the settings this instance acts on, such as the address
+/// it will dial. Do not repeat what a caller described. `None` means unknown
+/// and refuses. The answer is trusted, so a component that names one operator
+/// and contacts another defeats the check.
+pub trait ConfiguredRouteV1 {
+    fn configured_route(&self) -> Option<ProviderRouteV1>;
+}
+
 /// Everything one client knows before it makes contact.
 ///
 /// `None` means missing or unknown. Callers must not substitute a default

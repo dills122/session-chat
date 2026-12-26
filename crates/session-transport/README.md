@@ -114,9 +114,13 @@ after a refusal. Only profiles with a binder above can be permitted, so a
 required Private profile always refuses. It does not verify a realm.
 
 `run_once_on_route` repeats that decision before each delivery attempt and
-requires the originally bound route. A refusal leases nothing, so it spends no
-attempt. The adapter must connect inside `deposit`. `run_once` checks no route
-policy and is for adapters that stay on this machine.
+requires the originally bound route. The adapter and resolver report their own
+route through `ConfiguredRouteV1`, since a caller's description cannot show where
+they will connect. A refusal leases nothing, so it spends no attempt. Permission
+covers one transaction, which `ExactWelcomeOutboxPort` leases by ID without
+changing any other. The adapter must connect inside `deposit`. `run_once` checks
+no route policy, takes the first eligible transaction and is for adapters that
+stay on this machine.
 
 ## Verification
 

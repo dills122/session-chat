@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
-use session_transport::{LeasedWelcome, OutboxPortError, WelcomeOutboxPort};
+use session_transport::{
+    ExactWelcomeOutboxPort, LeasedWelcome, OutboxPortError, WelcomeOutboxPort,
+};
 
 #[cfg(session_chat_storage_fault_testing)]
 use super::fault_testing;
@@ -13,14 +15,15 @@ use super::{
     random_nonzero_identifier, store_id_on, validate_delivery_material,
 };
 
-impl WelcomeOutboxPort for SqlCipherStorage {
-    type Lease = SqlCipherWelcomeLease;
-
-    fn lease_next(
+impl SqlCipherStorage {
+    /// Leases the first eligible Welcome, or only the named one, in one SQL
+    /// transaction. Naming one leaves every other row unchanged.
+    fn lease_welcome(
         &mut self,
+        only: Option<&[u8; 16]>,
         now_unix_seconds: u64,
         lease_seconds: u64,
-    ) -> Result<Option<LeasedWelcome<Self::Lease>>, OutboxPortError> {
+    ) -> Result<Option<LeasedWelcome<SqlCipherWelcomeLease>>, OutboxPortError> {
         if now_unix_seconds > i64::MAX as u64
             || lease_seconds == 0
             || lease_seconds > MAXIMUM_LEASE_SECONDS
@@ -38,16 +41,30 @@ impl WelcomeOutboxPort for SqlCipherStorage {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| OutboxPortError::Internal)?;
+        if let Some(transaction_id) = only {
+            let committed: bool = transaction
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM inviter_joins WHERE transaction_id = ?1)",
+                    params![transaction_id],
+                    |row| row.get(0),
+                )
+                .map_err(|_| OutboxPortError::Internal)?;
+            if !committed {
+                return Err(OutboxPortError::Conflict);
+            }
+        }
         transaction
             .execute(
                 "UPDATE inviter_joins
                  SET outbox_state = ?1, lease_id = NULL, lease_expires_at = NULL
-                 WHERE outbox_state IN (?2, ?3) AND outbox_expires_at <= ?4",
+                 WHERE outbox_state IN (?2, ?3) AND outbox_expires_at <= ?4
+                   AND (?5 IS NULL OR transaction_id = ?5)",
                 params![
                     OUTBOX_EXPIRED,
                     OUTBOX_PENDING,
                     OUTBOX_LEASED,
-                    now_unix_seconds as i64
+                    now_unix_seconds as i64,
+                    only
                 ],
             )
             .map_err(|_| OutboxPortError::Internal)?;
@@ -60,12 +77,14 @@ impl WelcomeOutboxPort for SqlCipherStorage {
                    AND (
                        outbox_state = ?3
                        OR (outbox_state = ?4 AND lease_expires_at <= ?2)
-                   )",
+                   )
+                   AND (?5 IS NULL OR transaction_id = ?5)",
                 params![
                     OUTBOX_ATTEMPTS_EXHAUSTED,
                     now_unix_seconds as i64,
                     OUTBOX_PENDING,
-                    OUTBOX_LEASED
+                    OUTBOX_LEASED,
+                    only
                 ],
             )
             .map_err(|_| OutboxPortError::Internal)?;
@@ -85,13 +104,15 @@ impl WelcomeOutboxPort for SqlCipherStorage {
                        outbox_state = ?2
                        OR (outbox_state = ?3 AND lease_expires_at <= ?4)
                    )
+                   AND (?5 IS NULL OR transaction_id = ?5)
                  ORDER BY transaction_id
                  LIMIT 1",
                 params![
                     lease_expires_at as i64,
                     OUTBOX_PENDING,
                     OUTBOX_LEASED,
-                    now_unix_seconds as i64
+                    now_unix_seconds as i64,
+                    only
                 ],
                 |row| {
                     Ok((
@@ -199,6 +220,29 @@ impl WelcomeOutboxPort for SqlCipherStorage {
             endpoint,
             outbox_expires_at,
         )))
+    }
+}
+
+impl ExactWelcomeOutboxPort for SqlCipherStorage {
+    fn lease_exact(
+        &mut self,
+        transaction_id: &[u8; 16],
+        now_unix_seconds: u64,
+        lease_seconds: u64,
+    ) -> Result<Option<LeasedWelcome<Self::Lease>>, OutboxPortError> {
+        self.lease_welcome(Some(transaction_id), now_unix_seconds, lease_seconds)
+    }
+}
+
+impl WelcomeOutboxPort for SqlCipherStorage {
+    type Lease = SqlCipherWelcomeLease;
+
+    fn lease_next(
+        &mut self,
+        now_unix_seconds: u64,
+        lease_seconds: u64,
+    ) -> Result<Option<LeasedWelcome<Self::Lease>>, OutboxPortError> {
+        self.lease_welcome(None, now_unix_seconds, lease_seconds)
     }
 
     fn report_accepted(
