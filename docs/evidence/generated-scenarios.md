@@ -173,8 +173,8 @@ and code. In the pinned source, the library reports itself ready shortly before
 SQLCipher's own setup ends. A caller in between could connect and then fail to
 set its key. That comes from reading the source, not from an observed run.
 
-`storage-sqlcipher` now finishes one in-memory open before any `create` or `open`
-touches a path. The [injected schedules](../../crates/storage-sqlcipher/tests/unit/first_use.rs)
+`storage-sqlcipher` now opens and keys one empty in-memory database before any
+`create` or `open` touches a path. The [injected schedules](../../crates/storage-sqlcipher/tests/unit/first_use.rs)
 hold the first caller inside setup and check that a second one waits. A double
 that reports ready too soon must fail. They prove that order, **not that the refusal is
 gone**. A caller can also look too early and get its turn after setup has finished.
@@ -182,6 +182,14 @@ Without its second look, a disposable build repeated setup. The thread schedule
 caught that in 165 of 200 runs, so a fixed test now enters at that point. It failed
 200 of 200 runs without the second look and none with it. The [crate guide](../../crates/storage-sqlcipher/README.md#first-open-in-a-process)
 lists what the order cannot cover.
+
+Review of the first version found a gap. It only opened the database. In the
+pinned source the library stays marked ready even if SQLCipher's setup fails, so
+an open still works and only keying fails. A test now gives a child process an
+OpenSSL configuration without a usable random generator. The first version
+recorded itself as ready there. The current one refuses each call and leaves no
+file. The library does not repeat a failed setup, so the process must restart.
+This was found by reading and injection. It does not explain the rare refusal.
 
 A separate, repeatable case shows what one refusal leaves. With the journal path
 blocked, create is refused after its file is reserved but before the key is used.

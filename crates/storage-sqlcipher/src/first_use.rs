@@ -9,7 +9,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use rusqlite::Connection;
 
-use crate::StoreError;
+use crate::{StoreError, VaultKey};
 
 #[cfg(test)]
 #[path = "../tests/unit/first_use.rs"]
@@ -56,11 +56,25 @@ impl FirstUse {
     }
 }
 
-/// Returns once this process has completed one whole open.
+/// Returns once this process has opened and keyed one database.
 pub(crate) fn admit() -> Result<(), StoreError> {
     LIBRARY.admit(|| {
-        // In memory, so no path, key or named VFS is involved.
-        drop(Connection::open_in_memory()?);
-        Ok(())
+        // In memory, so no path, vault key or named VFS is involved.
+        let connection = Connection::open_in_memory()?;
+        // SQLite reports itself ready even if SQLCipher's setup then failed, so
+        // an open alone proves nothing. Keying returns that failure. The key is
+        // public and protects nothing.
+        connection.execute_batch(&VaultKey::new([1; 32])?.raw_key_pragma())?;
+        require_cipher(&connection)
     })
+}
+
+/// Checks that keying attached a working cipher to this connection.
+fn require_cipher(connection: &Connection) -> Result<(), StoreError> {
+    let status: String = connection.query_row("PRAGMA cipher_status;", [], |row| row.get(0))?;
+    if status == "1" {
+        Ok(())
+    } else {
+        Err(StoreError::Rejected)
+    }
 }

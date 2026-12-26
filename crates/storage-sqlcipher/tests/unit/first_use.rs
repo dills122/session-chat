@@ -20,6 +20,7 @@ use std::{
 use test_private_dir::TestDatabase;
 
 const CHILD: &str = "SESSION_CHAT_TEST_FIRST_USE_CHILD";
+const FINISHED: &str = "SESSION_CHAT_TEST_FIRST_USE_FINISHED";
 type Setup<'a> = &'a dyn Fn() -> Result<(), StoreError>;
 
 fn key() -> VaultKey {
@@ -204,20 +205,37 @@ fn failed_first_use_leaves_every_path_as_it_was() {
     drop(SqlCipherStorage::open(&new.0, key()).expect("the store still opens"));
 }
 
-/// Needs a process that has not used the library, so each case runs in its own.
+/// Runs `test` again as `case` in a process that has not used the library.
+///
+/// A filter that matches nothing also exits with success, so the child must
+/// leave a file to show that it reached the end.
+fn run_cold(test: &str, case: &str, environment: &[(&str, &Path)]) {
+    let scratch = TestDatabase::new("finished");
+    let status = Command::new(std::env::current_exe().expect("test executable"))
+        .args(["--exact", &format!("first_use::tests::{test}")])
+        .env(CHILD, case)
+        .env(FINISHED, &scratch.0)
+        .envs(environment.iter().copied())
+        .status()
+        .expect("child runs");
+    assert!(status.success(), "{case}");
+    assert!(scratch.0.exists(), "{case}: the child ran no test");
+}
+
+fn finish_child() {
+    let path = std::env::var_os(FINISHED).expect("set by the parent");
+    fs::write(path, []).expect("child reports");
+}
+
 #[test]
 fn ordinary_create_and_open_both_wait_for_first_use() {
     let Some(case) = std::env::var_os(CHILD) else {
         for case in ["create", "open"] {
-            let status = Command::new(std::env::current_exe().expect("test executable"))
-                .args([
-                    "--exact",
-                    "first_use::tests::ordinary_create_and_open_both_wait_for_first_use",
-                ])
-                .env(CHILD, case)
-                .status()
-                .expect("child runs");
-            assert!(status.success(), "{case}");
+            run_cold(
+                "ordinary_create_and_open_both_wait_for_first_use",
+                case,
+                &[],
+            );
         }
         return;
     };
@@ -233,4 +251,58 @@ fn ordinary_create_and_open_both_wait_for_first_use() {
     assert_eq!(result.is_ok(), created);
     assert_eq!(database.0.exists(), created);
     assert!(LIBRARY.ready.get().is_some());
+    finish_child();
+}
+
+#[test]
+fn only_a_keyed_connection_counts_as_a_working_cipher() {
+    let connection = Connection::open_in_memory().expect("open");
+    assert!(matches!(
+        require_cipher(&connection),
+        Err(StoreError::Rejected)
+    ));
+    connection
+        .execute_batch(&key().raw_key_pragma())
+        .expect("keyed");
+    require_cipher(&connection).expect("cipher attached");
+}
+
+/// Makes SQLCipher's own setup fail for real. Its OpenSSL reads this file and
+/// finds no such random generator, and the setup needs random bytes.
+const NO_RANDOM: &str = "openssl_conf = init
+[init]
+random = random
+[random]
+random = SESSION-CHAT-NO-SUCH-GENERATOR
+";
+
+#[test]
+fn a_library_that_opens_but_cannot_key_is_never_ready() {
+    let Some(_) = std::env::var_os(CHILD) else {
+        let config = TestDatabase::new("openssl-config");
+        fs::write(&config.0, NO_RANDOM).expect("config written");
+        run_cold(
+            "a_library_that_opens_but_cannot_key_is_never_ready",
+            "no-random",
+            &[("OPENSSL_CONF", &config.0)],
+        );
+        return;
+    };
+    let database = TestDatabase::new("unready");
+    // The library never repeats its setup, so a second call is refused as well.
+    for attempt in 0..2 {
+        for result in [
+            SqlCipherStorage::create(&database.0, key()),
+            SqlCipherStorage::open(&database.0, key()),
+        ] {
+            assert!(matches!(result, Err(StoreError::Rejected)), "{attempt}");
+        }
+        assert!(LIBRARY.ready.get().is_none(), "{attempt}");
+        let left = fs::read_dir(database.directory()).expect("listing").count();
+        assert_eq!(left, 0, "{attempt}: no file may be reserved");
+    }
+    // This is why an open alone proves nothing here.
+    let connection = Connection::open_in_memory().expect("an open still works");
+    assert!(connection.execute_batch(&key().raw_key_pragma()).is_err());
+    finish_child();
 }

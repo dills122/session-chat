@@ -44,11 +44,17 @@ production blocker.
 ### First open in a process
 
 SQLCipher sets itself up when a process first opens a database. `create` and
-`open` make the first caller finish one in-memory open before any caller checks
-a path, reserves a file or uses a key. Other callers wait only for that. Once it
-has worked, later opens take no shared lock. If it fails, that call returns
-`Rejected` without touching the path, and a later call starts again. Nothing is
+`open` make the first caller open and key one empty in-memory database before any
+caller checks a path, reserves a file or uses the vault key. That database uses a
+fixed public key and holds nothing. Other callers wait only for this step. Once
+it has worked, later opens take no shared lock. If it fails, that call returns
+`Rejected` without touching the path, and a later call checks again. Nothing is
 retried.
+
+Opening alone is not enough. The pinned library reports itself ready before
+SQLCipher's own setup runs. If that setup fails, later opens still work and only
+keying fails. The library does not repeat the setup, so **every call is then
+refused until the process restarts**. No call reserves a file in that state.
 
 This is a mitigation for a [rare refusal](../../docs/evidence/generated-scenarios.md#intermittent-store-creation-refusal)
 whose cause is not confirmed. It has limits:
@@ -59,7 +65,9 @@ whose cause is not confirmed. It has limits:
 - It runs before the private-path checks, so waiting never comes between those
   checks and the file they protect. It uses the default VFS, in memory, and
   does not register, select or observe a named one.
-- It cannot tell whether a direct user has finished its own setup.
+- It does not wait for a direct user that is still setting the library up. By our
+  reading of the source, keying fails at that point, so the call is refused before
+  it touches a path. This case is not tested.
 
 **A refused create can leave a file.** The main file is reserved before SQLCipher
 opens it. In the tested case, a blocked journal path refuses the call before
