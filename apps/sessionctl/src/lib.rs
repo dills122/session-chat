@@ -214,7 +214,19 @@ pub trait PhaseOneFaultPlan {
 
     /// Receives a coarse cleanup observation.
     fn observe(&mut self, _observation: PhaseOneObservation) {}
+
+    /// Returns the monotonic clock that times the Welcome delivery.
+    ///
+    /// That delivery commits to disk inside a one-second limit. A test that
+    /// needs a later stage can control this clock, so that a slow disk cannot
+    /// decide which stage fails. The limit itself is the same for every plan.
+    fn welcome_clock(&self) -> MonotonicClock {
+        Box::new(Instant::now)
+    }
 }
+
+/// A monotonic time source for one supervised operation.
+pub type MonotonicClock = Box<dyn Fn() -> Instant + Send + Sync>;
 
 struct NoFaults;
 
@@ -795,7 +807,11 @@ fn run_phase_one_flow(
         CoordinatorPolicy::new(Duration::from_secs(1), 30, 64 * 1024)
             .at_stage("Welcome coordinator policy")?,
     );
-    let (dispatch_control, _cancellation) = ThreadDispatchControl::new();
+    let (supervisor_control, _cancellation) = ThreadDispatchControl::new();
+    let dispatch_control = WelcomeDispatchControl {
+        supervisor: &supervisor_control,
+        clock: faults.welcome_clock(),
+    };
     let coordinator_outcome = BlockingFutureSupervisor::run(
         coordinator.run_once(
             &mut delivery_store,
@@ -803,7 +819,7 @@ fn run_phase_one_flow(
             &mut welcome_transport,
             &dispatch_control,
         ),
-        &dispatch_control,
+        &supervisor_control,
         Instant::now() + Duration::from_secs(2),
     )
     .at_stage("Welcome supervision")?
@@ -1140,6 +1156,25 @@ fn deliver_opaque_envelope<D: EnvelopeDelivery>(
         "message acknowledgement",
     )?;
     Ok(delivered)
+}
+
+struct WelcomeDispatchControl<'a> {
+    supervisor: &'a ThreadDispatchControl,
+    clock: MonotonicClock,
+}
+
+impl DispatchControl for WelcomeDispatchControl<'_> {
+    fn monotonic_now(&self) -> Instant {
+        (self.clock)()
+    }
+
+    fn wall_now_unix_seconds(&self) -> Option<u64> {
+        self.supervisor.wall_now_unix_seconds()
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.supervisor.is_cancelled()
+    }
 }
 
 struct PhaseOneDispatchControl<'a>(&'a ThreadDispatchControl);
