@@ -62,8 +62,13 @@ impl CommitClock {
     /// Returns a whole second to compare with whole-second deadlines. If it is
     /// before one, so was the time of this reading.
     pub(super) fn commit_unix_seconds(&self, staged: StagedTime) -> Result<u64, StoreError> {
-        let elapsed = self
-            .read()
+        let now = self.read();
+        // Compare first. On Windows, `checked_duration_since` reports a step
+        // back within one counter tick as zero elapsed time.
+        if now < staged.read_at {
+            return Err(StoreError::Rejected);
+        }
+        let elapsed = now
             .checked_duration_since(staged.read_at)
             .ok_or(StoreError::Rejected)?;
         advance(staged.unix_seconds, elapsed)
@@ -630,6 +635,7 @@ pub(super) mod tests {
     fn clock_regression_is_refused_and_cannot_be_retried_into_a_commit() {
         for case in CASES {
             let fixture = Fixture::new();
+            // One nanosecond is less than a Windows counter tick.
             let effects = fixture.run(case, DAY, |fixture| fixture.clock.rewind(TICK));
             assert_eq!(effects, REFUSED, "{case:?}");
 
