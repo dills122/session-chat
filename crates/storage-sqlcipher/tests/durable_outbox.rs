@@ -1127,14 +1127,62 @@ fn an_exact_lease_does_not_settle_another_transactions_lost_attempt() {
 fn an_exact_lease_that_cannot_fit_before_expiry_keeps_its_attempts() {
     let (_database, mut storage) = two_pending("exact-lease-fit");
     let untouched = (WelcomeOutboxState::Pending, 0);
+    for now in NOW + 111..NOW + 120 {
+        let late = storage.lease_exact(&TRANSACTION_ID, now, 10);
+        assert!(late.expect("lease transition").is_none());
+        assert_eq!(outbox(&storage, &TRANSACTION_ID), untouched);
+    }
+    for (attempts, now) in [(1, NOW + 109), (2, NOW + 110)] {
+        let lease = storage
+            .lease_exact(&TRANSACTION_ID, now, 10)
+            .expect("lease transition")
+            .expect("whole lease fits");
+        let leased = (WelcomeOutboxState::Leased, attempts);
+        assert_eq!(outbox(&storage, &TRANSACTION_ID), leased);
+        storage
+            .report_failed(lease.discard_payload())
+            .expect("failure retained");
+    }
+
+    // Asking again too late never takes a live lease away.
+    let live = storage
+        .lease_exact(&TRANSACTION_ID, NOW + 110, 10)
+        .expect("lease transition")
+        .expect("last attempt");
     let late = storage.lease_exact(&TRANSACTION_ID, NOW + 111, 10);
     assert!(late.expect("lease transition").is_none());
-    assert_eq!(outbox(&storage, &TRANSACTION_ID), untouched);
-    let fits = storage.lease_exact(&TRANSACTION_ID, NOW + 110, 10);
-    assert!(fits.expect("lease transition").is_some());
+    storage
+        .report_accepted(live.discard_payload(), NOW + 119)
+        .expect("live lease settles");
+    assert_eq!(outbox(&storage, &NEIGHBOUR_ID), untouched);
+}
+
+/// SQLite holds signed times, so this owner's range ends at `i64::MAX`.
+#[test]
+fn an_exact_lease_with_no_representable_end_is_an_error_not_idle() {
+    const LAST: u64 = i64::MAX as u64;
+    let (_database, mut storage) = two_pending("exact-lease-range");
+    let untouched = (WelcomeOutboxState::Pending, 0);
+    for (now, length) in [
+        (u64::MAX, 1),
+        (u64::MAX - 9, 10),
+        (LAST + 1, 1),
+        (LAST - 9, 10),
+    ] {
+        assert!(matches!(
+            storage.lease_exact(&TRANSACTION_ID, now, length),
+            Err(OutboxPortError::Conflict)
+        ));
+        assert_eq!(outbox(&storage, &TRANSACTION_ID), untouched);
+    }
+    // The last representable end is only too late.
+    assert!(matches!(
+        storage.lease_exact(&TRANSACTION_ID, LAST - 10, 10),
+        Ok(None)
+    ));
     assert_eq!(
         outbox(&storage, &TRANSACTION_ID),
-        (WelcomeOutboxState::Leased, 1)
+        (WelcomeOutboxState::Expired, 0)
     );
     assert_eq!(outbox(&storage, &NEIGHBOUR_ID), untouched);
 }

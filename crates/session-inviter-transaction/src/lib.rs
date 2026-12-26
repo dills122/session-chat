@@ -880,12 +880,13 @@ impl InMemoryInviterJoinStore {
         now_unix_seconds: u64,
         lease_seconds: u64,
     ) -> Result<Option<LeasedWelcome<DeliveryLease>>, OutboxPortError> {
-        if lease_seconds == 0
-            || lease_seconds > self.policy.maximum_lease_seconds
-            || now_unix_seconds.checked_add(lease_seconds).is_none()
-        {
+        if lease_seconds == 0 || lease_seconds > self.policy.maximum_lease_seconds {
             return Err(map_outbox_port_error(TransactionError::InvalidInput));
         }
+        let lease_expires_at = now_unix_seconds
+            .checked_add(lease_seconds)
+            .ok_or(TransactionError::InvalidInput)
+            .map_err(map_outbox_port_error)?;
         if only.is_some_and(|only| !self.commits.contains_key(only)) {
             return Err(OutboxPortError::Conflict);
         }
@@ -916,9 +917,10 @@ impl InMemoryInviterJoinStore {
         };
         // A named Welcome that cannot hold a whole lease is not eligible.
         if only.is_some()
-            && self.commits.get(&transaction_id).is_some_and(|record| {
-                record.outbox_expires_at_unix_seconds < now_unix_seconds + lease_seconds
-            })
+            && self
+                .commits
+                .get(&transaction_id)
+                .is_some_and(|record| record.outbox_expires_at_unix_seconds < lease_expires_at)
         {
             return Ok(None);
         }

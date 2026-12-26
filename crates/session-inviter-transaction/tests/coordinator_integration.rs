@@ -477,22 +477,8 @@ fn a_gated_retry_delivers_only_the_transaction_it_was_permitted_for() {
 /// The outbox expires at `NOW + 120` and the coordinator leases for ten
 /// seconds, so `NOW + 110` is the last time a whole lease fits.
 #[test]
-fn a_named_welcome_too_close_to_expiry_is_idle_and_keeps_its_attempts() {
+fn a_named_welcome_too_close_to_expiry_is_idle_and_never_deposited() {
     let named = [11; 16];
-    let (adapter, endpoint, _receive) = local_composition();
-    let mut store = InMemoryInviterJoinStore::new(policy());
-    commit_as(&mut store, &endpoint, 0);
-    commit_as(&mut store, &endpoint, 1);
-    let untouched = [store.recover(&[10; 16]), store.recover(&named)];
-    assert!(store.lease_exact(&named, NOW + 111, 10).unwrap().is_none());
-    // The unnamed lease keeps its earlier answer for the same situation.
-    assert!(matches!(
-        store.lease_next(NOW + 111, 10),
-        Err(OutboxPortError::Conflict)
-    ));
-
-    let mut adapter = Configured(adapter, 0xa1);
-    let mut resolver = Configured(LocalV1DepositEndpointResolver, 0xa1);
     let current = RouteInputsV1 {
         local: Some(LocalRoutePolicyV1::require(TransportProfileId::LocalV1)),
         realm: RealmRouteV1::NotRequired,
@@ -501,26 +487,189 @@ fn a_named_welcome_too_close_to_expiry_is_idle_and_keeps_its_attempts() {
         now_unix_seconds: Some(NOW),
     };
     let permit = decide_route_v1(current.clone()).expect("original route");
-    let control = TestControl {
-        monotonic_now: Instant::now(),
-        wall_now_unix_seconds: NOW + 111,
-    };
-    let outcome = ready(coordinator().run_once_on_route(
-        RoutedWelcomeV1 {
-            transaction_id: &named,
-            bound: Some(permit.binding()),
-        },
-        current,
-        &mut store,
-        &mut resolver,
-        &mut adapter,
-        &control,
-    ));
-    assert_eq!(outcome, Ok(CoordinatorOutcome::Idle));
-    assert_eq!([store.recover(&[10; 16]), store.recover(&named)], untouched);
+    for (now, fits) in [
+        (NOW + 109, true),
+        (NOW + 110, true),
+        (NOW + 111, false),
+        (NOW + 119, false),
+        (NOW + 120, false),
+    ] {
+        let (adapter, endpoint, receive) = local_composition();
+        let mut store = InMemoryInviterJoinStore::new(policy());
+        commit_as(&mut store, &endpoint, 0);
+        commit_as(&mut store, &endpoint, 1);
+        let untouched = [store.recover(&[10; 16]), store.recover(&named)];
+        let mut adapter = Configured(adapter, 0xa1);
+        let mut resolver = Configured(LocalV1DepositEndpointResolver, 0xa1);
+        let control = TestControl {
+            monotonic_now: Instant::now(),
+            wall_now_unix_seconds: now,
+        };
+        let outcome = ready(coordinator().run_once_on_route(
+            RoutedWelcomeV1 {
+                transaction_id: &named,
+                bound: Some(permit.binding()),
+            },
+            current.clone(),
+            &mut store,
+            &mut resolver,
+            &mut adapter,
+            &control,
+        ));
+        let deposited = adapter.0.receive(&receive, now).unwrap().is_some();
+        assert_eq!(deposited, fits, "{now}");
+        assert_eq!(store.recover(&[10; 16]), untouched[0], "{now}");
+        if fits {
+            assert_eq!(outcome, Ok(CoordinatorOutcome::Accepted), "{now}");
+            assert_eq!(store.recover(&named).unwrap().delivery_attempts, 1);
+        } else {
+            assert_eq!(outcome, Ok(CoordinatorOutcome::Idle), "{now}");
+            assert_eq!(store.recover(&named), untouched[1], "{now}");
+        }
+    }
+}
 
-    // Equality still fits.
-    assert!(store.lease_exact(&named, NOW + 110, 10).unwrap().is_some());
-    assert_eq!(store.recover(&named).unwrap().delivery_attempts, 1);
-    assert_eq!(store.recover(&[10; 16]), untouched[0]);
+/// Naming a Welcome changes the answer here. The unnamed lease keeps its own.
+#[test]
+fn an_unnamed_lease_that_cannot_fit_is_still_a_conflict() {
+    let (_adapter, endpoint, _receive) = local_composition();
+    let mut store = InMemoryInviterJoinStore::new(policy());
+    seeded_commit(&mut store, &endpoint);
+    assert!(matches!(
+        store.lease_next(NOW + 111, 10),
+        Err(OutboxPortError::Conflict)
+    ));
+    assert_eq!(store.recover(&[10; 16]).unwrap().delivery_attempts, 0);
+}
+
+#[test]
+fn an_exact_lease_with_no_representable_end_is_an_error_not_idle() {
+    let (_adapter, endpoint, _receive) = local_composition();
+    let one_attempt = TransactionPolicy::new(4, 255, 4_096, 2_097_152, 65_536, 4_096, 1, 60)
+        .expect("one-attempt transaction policy");
+    let mut store = InMemoryInviterJoinStore::new(one_attempt);
+    commit_as(&mut store, &endpoint, 0);
+    let _lost_result = store.lease_delivery([10; 16], NOW, 1).expect("last lease");
+    let before = store.recover(&[10; 16]);
+    // A length of 61 is over this policy's limit of 60.
+    for (now, length) in [(u64::MAX, 1), (u64::MAX - 9, 10), (NOW + 1, 61)] {
+        assert!(matches!(
+            store.lease_exact(&[10; 16], now, length),
+            Err(OutboxPortError::Internal)
+        ));
+        assert_eq!(store.recover(&[10; 16]), before);
+    }
+    // The last representable end is only too late.
+    assert!(matches!(
+        store.lease_exact(&[10; 16], u64::MAX - 10, 10),
+        Ok(None)
+    ));
+    assert_eq!(store.recover(&[10; 16]), before);
+}
+
+/// What had already happened to the named Welcome.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Earlier {
+    Nothing,
+    LostLease,
+    LiveLease,
+    LostLastLease,
+    Delivered,
+}
+
+/// Every clock reading and lease length around one expiry, from each earlier
+/// state, against the rule the port documents.
+#[test]
+fn a_named_lease_is_granted_exactly_when_all_of_it_fits_before_expiry() {
+    const EXPIRY: u64 = NOW + 120;
+    const NAMED: [u8; 16] = [11; 16];
+    let mut granted_count = 0;
+    let mut cases = 0;
+    for earlier in [
+        Earlier::Nothing,
+        Earlier::LostLease,
+        Earlier::LiveLease,
+        Earlier::LostLastLease,
+        Earlier::Delivered,
+    ] {
+        for (now, length) in
+            (EXPIRY - 12..=EXPIRY + 1).flat_map(|now| (1..=13).map(move |length| (now, length)))
+        {
+            let case = format!(
+                "{earlier:?} at expiry{:+} for {length}",
+                now as i64 - EXPIRY as i64
+            );
+            let maximum_attempts = if earlier == Earlier::LostLastLease {
+                1
+            } else {
+                3
+            };
+            let policy = TransactionPolicy::new(
+                4,
+                255,
+                4_096,
+                2_097_152,
+                65_536,
+                4_096,
+                maximum_attempts,
+                60,
+            )
+            .expect("transaction policy");
+            let (_adapter, endpoint, _receive) = local_composition();
+            let mut store = InMemoryInviterJoinStore::new(policy);
+            commit_as(&mut store, &endpoint, 0);
+            commit_as(&mut store, &endpoint, 1);
+            let held = match earlier {
+                Earlier::Nothing => None,
+                Earlier::LostLease | Earlier::LostLastLease | Earlier::Delivered => {
+                    Some(store.lease_delivery(NAMED, NOW, 1).expect("earlier lease"))
+                }
+                // Ends exactly at expiry, so it is live for as long as it can be.
+                Earlier::LiveLease => Some(
+                    store
+                        .lease_delivery(NAMED, EXPIRY - 60, 60)
+                        .expect("live lease"),
+                ),
+            };
+            if earlier == Earlier::Delivered {
+                store
+                    .complete_delivery(held.as_ref().unwrap(), NOW)
+                    .unwrap();
+            }
+            let neighbour = store.recover(&[10; 16]);
+            let before = store.recover(&NAMED).unwrap();
+
+            let granted = store
+                .lease_exact(&NAMED, now, length)
+                .expect(&case)
+                .is_some();
+
+            let open = matches!(earlier, Earlier::Nothing | Earlier::LostLease);
+            assert_eq!(granted, open && now + length <= EXPIRY, "{case}");
+            let after = store.recover(&NAMED).unwrap();
+            assert_eq!(
+                after.delivery_attempts,
+                before.delivery_attempts + u32::from(granted),
+                "{case}"
+            );
+            let expected = if granted {
+                OutboxState::Leased
+            } else if earlier == Earlier::LostLastLease && now < EXPIRY {
+                OutboxState::AttemptsExhausted
+            } else {
+                before.outbox_state
+            };
+            assert_eq!(after.outbox_state, expected, "{case}");
+            assert_eq!(store.recover(&[10; 16]), neighbour, "{case}");
+            if earlier == Earlier::LiveLease {
+                // Being asked again never took the live lease away.
+                let settled = store.complete_delivery(held.as_ref().unwrap(), now);
+                assert_eq!(settled.is_ok(), now < EXPIRY, "{case}");
+            }
+            cases += 1;
+            granted_count += usize::from(granted);
+        }
+    }
+    // 14 readings by 13 lengths by 5 states. The triangle below expiry fits.
+    assert_eq!((cases, granted_count), (910, 2 * 78));
 }
