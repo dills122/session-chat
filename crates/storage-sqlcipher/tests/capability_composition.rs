@@ -748,6 +748,111 @@ fn approved_capability_restart_abandons_live_authority_and_reloads_exact_generat
         .expect("second attempt cleanup");
 }
 
+/// The verifier's future-issue allowance does not extend to durable storage.
+/// Records current behavior and does not set a skew policy.
+#[test]
+fn durable_reservation_waits_for_the_issue_time_the_verifier_allows_early() {
+    const ISSUED_AT: u64 = NOW + 3;
+    let database = TestDatabase::new("early-issue");
+    let storage = SqlCipherStorage::create(&database.0, vault_key()).expect("storage created");
+    let protector = AwsLcInvitationJoinProtector::new();
+    let generated = storage
+        .issue_capability_invitation(&protector, NOW, NOW + 300, NOW)
+        .expect("durably issued invitation");
+    let invitation = generated.invitation();
+    let invitation_id = *invitation.invitation_id();
+
+    let mut transport =
+        LocalMemoryWelcomeTransport::new(LocalMailboxPolicy::new(300, 1).expect("mailbox policy"))
+            .expect("memory adapter");
+    let (deposit_endpoint, _receive, _acknowledge) = transport
+        .create_welcome_mailbox(NOW + 120, NOW)
+        .expect("right-specific mailbox")
+        .into_parts();
+    // Valid at NOW, so only the request's issue time is early.
+    let key_package = create_client()
+        .expect("guest client")
+        .generate_key_package(NOW)
+        .expect("guest KeyPackage");
+    let validated = create_key_package_validator()
+        .validate_key_package(key_package.as_bytes(), NOW)
+        .expect("KeyPackage already valid");
+    let request = CapabilityJoinRequest::new(
+        InvitationJoinBinding::new(
+            invitation_id,
+            *invitation.join_challenge(),
+            *invitation.invitation_key_id(),
+            *invitation.inviter_verifying_key(),
+        )
+        .expect("invitation binding"),
+        JoinRequestBinding::new(REQUEST_ID, ISSUED_AT, NOW + 120, [0x61; 32])
+            .expect("request binding"),
+        MlsKeyPackageBinding::new(
+            *validated.key_package_reference(),
+            key_package.as_bytes().to_vec(),
+            *validated.credential_identity(),
+            *validated.leaf_signature_key(),
+        )
+        .expect("KeyPackage binding"),
+        deposit_endpoint,
+    )
+    .expect("capability request");
+    let protected = protector
+        .seal_capability_request(invitation, &request)
+        .expect("protected request");
+    let fingerprint: [u8; 32] = digest(
+        &SHA256,
+        &protected.encode_canonical().expect("canonical request"),
+    )
+    .as_ref()
+    .try_into()
+    .expect("SHA-256 output");
+    let opened = protector
+        .open_capability_request(generated.private_key(), invitation, &protected)
+        .expect("opened request");
+
+    let mut verifier = CapabilityAdmissionVerifier::new(
+        CapabilityAdmissionPolicy::new(3_600, 5, 8).expect("admission policy"),
+    );
+    assert!(
+        verifier.verify_and_reserve(opened, NOW).is_ok(),
+        "the in-memory verifier allows a request issued three seconds ahead"
+    );
+
+    let reserve = |now| {
+        let shadow = AuthorizationShadowInput::new(
+            invitation_id,
+            *invitation.signature(),
+            *request.join_challenge(),
+            REQUEST_ID,
+            *request.request_nonce(),
+            *request.intended_verifier(),
+            *validated.key_package_reference(),
+            *validated.credential_identity(),
+            *validated.leaf_signature_key(),
+            fingerprint,
+            request.issued_at_unix_seconds(),
+            request.expires_at_unix_seconds(),
+            invitation.expires_at_unix_seconds(),
+        )
+        .expect("bounded authorization shadow");
+        storage.reserve_authorization(&protector, shadow, now)
+    };
+    for early in [NOW, ISSUED_AT - 1] {
+        assert!(matches!(reserve(early), Err(StoreError::Rejected)));
+        assert_eq!(
+            storage.invitation_opening_state(&invitation_id).unwrap(),
+            Some(InvitationOpeningState::Available)
+        );
+    }
+    // The same request succeeds on time, so the refusals left no replay record.
+    assert!(reserve(ISSUED_AT).is_ok());
+    assert_eq!(
+        storage.invitation_opening_state(&invitation_id).unwrap(),
+        Some(InvitationOpeningState::Reserved)
+    );
+}
+
 fn encode_approval_record(context: session_admission::ApprovalContext) -> Vec<u8> {
     let mut record = Vec::with_capacity(73);
     record.push(match context.method() {
