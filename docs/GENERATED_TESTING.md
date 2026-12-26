@@ -145,6 +145,7 @@ so a named test covers it.
 ```sh
 cargo test --locked --offline -p sessionctl --lib approval_history
 cargo test --locked --offline -p admission-capability --test capability_admission timing::
+cargo test --locked --offline -p session-crypto-mls --test leaf_lifetime
 cargo test --locked --offline -p session-transport --test welcome_mailbox_model -- --nocapture
 cargo test --locked --offline -p session-transport --lib right_secrets
 cargo test --locked --offline -p session-protocol --test join_wire
@@ -154,6 +155,7 @@ WELCOME_MAILBOX_MODEL_SEED=20261226 cargo test --locked --offline -p session-tra
 | Suite | What it tries | What it leaves open |
 | --- | --- | --- |
 | [Admission time](../crates/admission-capability/tests/capability_admission/timing.rs) | 132 combinations of issue, expiry, endpoint and package time, plus 240 clock steps across the opening and closing edges. No seed. | Time is supplied by the test. It records how request skew and package lifetime combine and sets no skew policy. |
+| [Leaf lifetime](../crates/session-crypto-mls/tests/leaf_lifetime.rs) | Eight total lifetimes at five clocks on each side, 40 cases for the host and 40 for the guest. 9 are accepted and 31 refused on each. Named cases cover backdating, the guest's own leaf, a key update, stored effects and loading. No seed. | Both sides and the package maker use the same library. Time is supplied by the test. No clock skew rule and no limit on session length. |
 | [Approval prompt](../apps/sessionctl/tests/unit/approval_history.rs) | All 1,262 combinations of up to two retries, a last line and a possible queued approval. 253 approve and 1,009 refuse, including early input, input handled late and input left unread. Another test reviews at 20 seconds, stays silent and must end at the original 60. No seed. | The host prompt alone, on a paused clock. A 30-second real-time stop only prevents a hang if the prompt loses its timer. No system sleep, and no evidence of what a person understood. The fixed `approval_clock` case in [chat.rs](../apps/sessionctl/src/l1_process/chat.rs) checks membership. |
 | [Welcome mailbox](../crates/session-transport/tests/welcome_mailbox_model.rs) | All 4,369 histories of up to three selected actions, then 64 generated histories of up to 24 parts. Nine broken doubles must fail. | One caller at a time, in memory, with time moving forward. |
 | [Right secrets](../crates/session-transport/tests/unit/right_secrets.rs) | Receive and acknowledgement rights carrying another right's secret, another mailbox's secret or one changed bit | A unit test, because callers cannot build such rights |

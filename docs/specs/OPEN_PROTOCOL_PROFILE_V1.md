@@ -50,10 +50,11 @@ one or combine rows from different versions.
 | Invitation, protected request, decrypted request, KeyPackage | 512 B, 32 KiB, 24 KiB, 16 KiB |
 | Envelope, its ciphertext, one application message | 64 KiB, 60 KiB, 16 KiB |
 | Request lifetime and clock skew accepted by the current host | 3,600 s and 5 s |
+| Total KeyPackage leaf lifetime accepted by both current clients | 3,600 s |
 | Pending requests held by the current host | 8 |
 | Delivery attempts for one Welcome | 3 |
 
-The first two rows come from the wire specs. The rest are the current host's
+The first two rows come from the wire specs. The rest are the current clients'
 policy, not values a peer can learn from the wire.
 
 ## What can be replaced
@@ -165,7 +166,7 @@ The right column is what `mls-rs` 0.56.0 or our store happens to do. It is
 | Topic | Enforced now | Unresolved |
 | --- | --- | --- |
 | KeyPackage | Exactly MLS 1.0, ciphersuite 1 and Basic in its capabilities. No extensions or extra proposals. Adding even an unknown value is refused. | None |
-| KeyPackage lifetime | Must be valid at the host's time. Ours starts at its creation second and lasts an hour. A host clock one second behind refuses it, even though requests allow 5 s of skew. [Tested at admission](../../crates/admission-capability/tests/capability_admission/timing.rs) too. | No maximum. A package valid for a year passed a manual check. |
+| KeyPackage lifetime | At most 3,600 s in total, including any backdating. The host checks the guest's package and the guest checks every leaf in the joined tree that has a lifetime ([ADR 0041](../adr/0041-cap-total-leafnode-lifetime.md)). It must also be valid at the checking client's time. Ours starts at its creation second and lasts an hour. A clock one second behind refuses it, even though requests allow 5 s of skew. [Tested at admission](../../crates/admission-capability/tests/capability_admission/timing.rs) too. | Clock skew, part of [G1](#gaps) |
 | Identities | Fresh random 32-byte credential and group ID per session | None. Multiple devices are unsupported. |
 | Welcome | Ratchet tree is the only GroupInfo extension accepted | None |
 | Joins and proposals | One Add of the approved KeyPackage. Any result other than a message or commit is refused, including reinitialization. | Which proposals a commit may contain. External joins are only off by library default. |
@@ -353,7 +354,7 @@ interoperability. That needs two independent implementations of one profile
 | G3 | **Transport binding.** The wire says 1 (local) while each client separately binds Fast. No value for Fast exists. Nothing authenticates a shared choice. | Peers cannot detect that they disagree. No operator can be named. | New code point and downgrade tests |
 | G4 | **Message body.** One value covers two formats. | A peer cannot tell which it will receive | A body specification with its own value |
 | G5 | **Vectors.** The [`join-v1` hex files](../../crates/session-protocol/tests/fixtures/join-v1/README.md) check serialization only. Their package and ciphertext are placeholders. No real KeyPackage, sealed request, Welcome or message is published. | An author cannot check cryptography without running our code | Synthetic complete vectors and an independent reader |
-| G6 | **MLS choices** marked unresolved [above](#mls-settings) | Clients may join, then fail on long lifetimes or reordering, or expose more than expected | One reviewed value per row |
+| G6 | **MLS choices** marked unresolved [above](#mls-settings) | Clients may join, then fail on reordering, or expose more than expected | One reviewed value per row |
 | G7 | **Guest recovery.** A guest restart loses its identity. | No resume. Start again. | [Guest Welcome proposal](GUEST_WELCOME_RECOVERY_V1.md) |
 | G8 | **Restored older storage** is not detected | Old state may look current | Freshness source outside the store ([#515](https://github.com/dills122/session-chat/issues/515)) |
 
