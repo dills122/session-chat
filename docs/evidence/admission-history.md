@@ -119,7 +119,7 @@ result names. The saved unit was the same seven or nine bytes.
 
 | Step | Time |
 | --- | ---: |
-| Ordinary test suite, debug build | 2 s |
+| Ordinary test suite, local debug build | 2 s |
 | First local instrumented build | 34 s |
 | Stable replay of a retained corpus | 2 to 4 s |
 | Coverage comparison | 5 to 7 s |
@@ -127,9 +127,17 @@ result names. The saved unit was the same seven or nine bytes.
 
 A Linux arm64 container ran the first 29 histories and an empty start for 30
 seconds each with leak detection on. It found no leak, and the seeded corpus
-replayed to all 65 events. The hosted job limit is 20 minutes instead of 15
-for the extra AWS-LC build. Ordinary Rust jobs replay the named histories on
-Linux, Windows and macOS. The macOS PR job is advisory.
+replayed to all 65 events.
+
+**On hosted runners**, the first run on the pull request passed with all 70
+events from the seeds and 40 from an empty start. The whole job took 9 minutes:
+six targets in 364 seconds, including 49 seconds to build this one, and 88
+seconds to compile and run the ordinary replay first. The limit is 20 minutes
+instead of 15, because the weekly run compares all six targets with an empty
+start and should need about 13.
+
+Ordinary Rust jobs replay the named histories on Linux, Windows and macOS. The
+suite took 21 seconds on Linux and 39 on Windows. The macOS PR job is advisory.
 
 The `admission-history` feature adds 55 packages to the isolated fuzz
 lockfile, all at versions the main lockfile already uses. The default fuzz
