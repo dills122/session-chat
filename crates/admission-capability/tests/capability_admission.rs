@@ -1,15 +1,19 @@
+#[path = "capability_admission/timing.rs"]
+mod timing;
+
 use admission_capability::{
     CapabilityAdmissionError, CapabilityAdmissionPolicy, CapabilityAdmissionVerifier,
 };
 use ed25519_dalek::SigningKey;
 use session_crypto_hpke::{
-    AwsLcInvitationJoinProtector, InvitationJoinProtector, OpenedCapabilityJoinRequest,
+    AwsLcInvitationJoinProtector, InvitationHpkePrivateKey, InvitationJoinProtector,
+    OpenedCapabilityJoinRequest,
 };
 use session_crypto_mls::{KeyPackageReference, create_client, create_key_package_validator};
 use session_protocol::{
     CapabilityInvitationClaims, CapabilityInvitationV2Claims, CapabilityJoinRequest,
     DepositCapability, InvitationJoinBinding, JoinRequestBinding, LocalWelcomeDepositEndpoint,
-    MlsKeyPackageBinding, SecretCapability, SignedCapabilityInvitationV2,
+    MlsKeyPackageBinding, ProtectedJoinRequest, SecretCapability, SignedCapabilityInvitationV2,
 };
 
 const NOW: u64 = 1_700_000_000;
@@ -22,6 +26,7 @@ const NONCE: [u8; 32] = [0x55; 32];
 #[derive(Clone, Copy)]
 struct FixtureOptions {
     invitation_id: [u8; 16],
+    invitation_issued_at: u64,
     challenge: [u8; 32],
     key_id: [u8; 16],
     signing_seed: [u8; 32],
@@ -29,6 +34,9 @@ struct FixtureOptions {
     nonce: [u8; 32],
     request_issued_at: u64,
     request_expires_at: u64,
+    /// `None` uses the request expiry.
+    endpoint_expires_at: Option<u64>,
+    key_package_created_at: u64,
     reference_override: Option<[u8; 32]>,
     credential_override: Option<[u8; 32]>,
     leaf_override: Option<[u8; 32]>,
@@ -39,6 +47,7 @@ impl Default for FixtureOptions {
     fn default() -> Self {
         Self {
             invitation_id: INVITATION_ID,
+            invitation_issued_at: NOW,
             challenge: CHALLENGE,
             key_id: KEY_ID,
             signing_seed: [0xa5; 32],
@@ -46,6 +55,8 @@ impl Default for FixtureOptions {
             nonce: NONCE,
             request_issued_at: NOW + 1,
             request_expires_at: NOW + 3_600,
+            endpoint_expires_at: None,
+            key_package_created_at: NOW,
             reference_override: None,
             credential_override: None,
             leaf_override: None,
@@ -60,6 +71,34 @@ struct OpenedFixture {
 }
 
 fn opened_fixture(options: FixtureOptions) -> OpenedFixture {
+    let sealed = sealed_fixture(options);
+    OpenedFixture {
+        opened: sealed.open(),
+        key_package_reference: sealed.key_package_reference,
+    }
+}
+
+/// One protected request that the host can open again, as after a retry.
+struct SealedFixture {
+    invitation: SignedCapabilityInvitationV2,
+    invitation_private_key: InvitationHpkePrivateKey,
+    protected: ProtectedJoinRequest,
+    key_package_reference: KeyPackageReference,
+}
+
+impl SealedFixture {
+    fn open(&self) -> OpenedCapabilityJoinRequest {
+        AwsLcInvitationJoinProtector::new()
+            .open_capability_request(
+                &self.invitation_private_key,
+                &self.invitation,
+                &self.protected,
+            )
+            .expect("open request")
+    }
+}
+
+fn sealed_fixture(options: FixtureOptions) -> SealedFixture {
     let hpke = AwsLcInvitationJoinProtector::new();
     let generated_hpke = hpke
         .generate_invitation_key()
@@ -67,8 +106,8 @@ fn opened_fixture(options: FixtureOptions) -> OpenedFixture {
     let invitation_signing_key = SigningKey::from_bytes(&options.signing_seed);
     let claims = CapabilityInvitationClaims::new(
         options.invitation_id,
-        NOW,
-        NOW + 3_600,
+        options.invitation_issued_at,
+        options.invitation_issued_at + 3_600,
         options.challenge,
         SecretCapability::new([0x66; 32]).expect("nonzero capability"),
     )
@@ -82,17 +121,17 @@ fn opened_fixture(options: FixtureOptions) -> OpenedFixture {
 
     let joiner = create_client().expect("create joiner");
     let key_package = joiner
-        .generate_key_package(NOW)
+        .generate_key_package(options.key_package_created_at)
         .expect("generate KeyPackage");
     let validator = create_key_package_validator();
     let expected = validator
-        .validate_key_package(key_package.as_bytes(), NOW)
+        .validate_key_package(key_package.as_bytes(), options.key_package_created_at)
         .expect("validate fixture KeyPackage");
     let substituted_key_package = if options.substitute_key_package {
         let substitute = create_client().expect("create substitute joiner");
         Some(
             substitute
-                .generate_key_package(NOW)
+                .generate_key_package(options.key_package_created_at)
                 .expect("generate substitute KeyPackage"),
         )
     } else {
@@ -132,7 +171,9 @@ fn opened_fixture(options: FixtureOptions) -> OpenedFixture {
         [0x77; 16],
         [0x88; 16],
         DepositCapability::new([0x99; 32]).expect("nonzero deposit capability"),
-        options.request_expires_at,
+        options
+            .endpoint_expires_at
+            .unwrap_or(options.request_expires_at),
     )
     .expect("valid response endpoint");
     let request = CapabilityJoinRequest::new(
@@ -145,12 +186,11 @@ fn opened_fixture(options: FixtureOptions) -> OpenedFixture {
     let protected = hpke
         .seal_capability_request(&invitation, &request)
         .expect("seal request");
-    let opened = hpke
-        .open_capability_request(&invitation_private_key, &invitation, &protected)
-        .expect("open request");
 
-    OpenedFixture {
-        opened,
+    SealedFixture {
+        invitation,
+        invitation_private_key,
+        protected,
         key_package_reference: *expected.key_package_reference(),
     }
 }
