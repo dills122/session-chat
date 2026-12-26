@@ -5,8 +5,10 @@
 //! toward expiry even if the wall clock is set back. A reading earlier than
 //! staging, or an unrepresentable result, refuses the commit.
 //!
-//! Only whole measured seconds count. The monotonic clock may pause while the
-//! system is suspended, and this module cannot detect that.
+//! A partial second counts as a whole one (ADR 0023). A commit can therefore be
+//! refused less than one second early, but this check never passes late when
+//! staging immediately follows the caller's Unix reading. The monotonic clock
+//! may pause while the system is suspended, and this module cannot detect that.
 //!
 //! Only unit tests in this crate can control the clock. Other builds have no
 //! variant, feature or function that replaces it.
@@ -57,7 +59,8 @@ impl CommitClock {
         }
     }
 
-    /// Advances staging time by the whole seconds measured since staging.
+    /// Returns a whole second to compare with whole-second deadlines. If it is
+    /// before one, so was the time of this reading.
     pub(super) fn commit_unix_seconds(&self, staged: StagedTime) -> Result<u64, StoreError> {
         let now = self.read();
         // Compare first. On Windows, `checked_duration_since` reports a step
@@ -72,9 +75,12 @@ impl CommitClock {
     }
 }
 
+/// Rounds up because `unix_seconds` has already lost its own fraction.
 fn advance(unix_seconds: u64, elapsed: Duration) -> Result<u64, StoreError> {
-    unix_seconds
-        .checked_add(elapsed.as_secs())
+    elapsed
+        .as_secs()
+        .checked_add(u64::from(elapsed.subsec_nanos() > 0))
+        .and_then(|seconds| unix_seconds.checked_add(seconds))
         .ok_or(StoreError::Rejected)
 }
 
@@ -535,22 +541,63 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn partial_seconds_do_not_count_as_elapsed() {
-        // Pins existing behavior, not a guarantee of strict real-time expiry.
-        // Caller time is also truncated, so a commit can land less than one
-        // second after its deadline.
+    fn a_partial_second_that_may_reach_the_deadline_is_refused() {
         let life = Duration::from_secs(120);
         for case in CASES {
             for (elapsed, expected) in [
-                (life - SECOND + TICK, COMMITTED),
-                (life - TICK, COMMITTED),
-                (life, REFUSED),
+                (life - SECOND - TICK, COMMITTED),
+                (life - SECOND, COMMITTED),
+                (life - SECOND + TICK, REFUSED),
+                (life - TICK, REFUSED),
             ] {
                 assert_eq!(
                     run_after(case, life, elapsed),
                     expected,
                     "{case:?} {elapsed:?}"
                 );
+            }
+        }
+    }
+
+    /// Compares with exact time in nanoseconds, including the fraction that the
+    /// caller dropped from its Unix reading.
+    #[test]
+    fn a_commit_is_never_late_and_a_refusal_is_less_than_a_second_early() {
+        let second = SECOND.as_nanos();
+        let mut accepted = 0;
+        let mut refused = 0;
+        for life in 1..=3_u64 {
+            let deadline = u128::from(life) * second;
+            for whole in 0..=life {
+                for offset in [0, 1, second / 2, second - 1] {
+                    let elapsed = u128::from(whole) * second + offset;
+                    let measured = Duration::from_nanos(elapsed.try_into().expect("bounded"));
+                    let passes = advance(NOW, measured).expect("bounded") < NOW + life;
+                    for dropped in [0, 1, second / 2, second - 1] {
+                        let exact = elapsed + dropped;
+                        if passes {
+                            accepted += 1;
+                            assert!(exact < deadline, "late: {life} {elapsed} {dropped}");
+                        } else {
+                            refused += 1;
+                            assert!(exact + second > deadline, "early: {life} {elapsed}");
+                        }
+                    }
+                }
+            }
+        }
+        // 15 of the 36 elapsed values leave a whole second, times 4 fractions.
+        assert_eq!((accepted, refused), (60, 84));
+    }
+
+    /// Without a controlled clock, any measured time spends the last second.
+    #[test]
+    fn the_real_clock_cannot_commit_within_the_last_second() {
+        for case in CASES {
+            for (life, expected) in [(SECOND, REFUSED), (DAY, COMMITTED)] {
+                let mut fixture = Fixture::new();
+                fixture.storage.commit_clock = CommitClock::monotonic();
+                assert_eq!(fixture.run(case, life, |_| {}), expected, "{case:?}");
             }
         }
     }
@@ -619,7 +666,13 @@ pub(super) mod tests {
             advance(u64::MAX - 1, SECOND).expect("last second"),
             u64::MAX
         );
-        for (unix_seconds, elapsed) in [(u64::MAX, SECOND), (NOW, Duration::MAX)] {
+        assert_eq!(advance(u64::MAX - 1, TICK).expect("last second"), u64::MAX);
+        for (unix_seconds, elapsed) in [
+            (u64::MAX, SECOND),
+            (u64::MAX, TICK),
+            (0, Duration::MAX),
+            (NOW, Duration::MAX),
+        ] {
             assert!(
                 matches!(advance(unix_seconds, elapsed), Err(StoreError::Rejected)),
                 "{unix_seconds} {elapsed:?}"
@@ -687,7 +740,7 @@ pub(super) mod tests {
                         let guard = owner.lock().expect("store mutex");
                         holding.send(()).expect("staging side is waiting");
                         let read_before_wait = was_read.recv_timeout(FAILURE_BOUND).is_ok();
-                        clock.advance(life);
+                        clock.advance(life - SECOND + TICK);
                         drop(guard);
                         read_before_wait
                     }));
@@ -713,9 +766,9 @@ pub(super) mod tests {
                     .expect("contender holds the write lock");
                 let clock = fixture.clock.clone();
                 // Time moves before the lock is released, so the waiting commit
-                // can only ever read the expired time.
+                // can only ever read a time that may be expired.
                 contender = Some(std::thread::spawn(move || {
-                    clock.advance(life);
+                    clock.advance(life - SECOND + TICK);
                     connection
                         .execute_batch("ROLLBACK;")
                         .expect("contender releases the write lock");

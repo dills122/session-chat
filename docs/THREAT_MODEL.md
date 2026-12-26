@@ -1181,7 +1181,9 @@ accessor. SQLCipher can materialize the canonical Welcome envelope only while
 the originating provider write and its domain-separated SHA-256 state digest
 are active. It rechecks the resulting binding with the
 exact authorization and fresh monotonic elapsed time under the database write
-lock, and commits the terminal authorization and invitation states atomically
+lock. It rounds that time up to a whole second, so a lost fraction
+cannot admit a stale authorization. The check excludes delay before staging, the disk commit
+that follows it and system sleep. It commits the terminal authorization and invitation states atomically
 with MLS and outbox state; exact
 non-commit recovery that wins the lock first fences any staged writer. Store
 open also rejects contradictory terminal cross-row state. The headless

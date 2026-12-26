@@ -197,8 +197,8 @@ The store decides at the last moment before writing. The
    A value sampled by the caller before a lock wait is too early.
 2. Use that one value for the request, invitation, reservation and outbox
    checks. Each requires `now < expires_at`.
-3. Count all time since the caller read the Unix clock. How to round it is
-   [undecided](#rounding-elapsed-time).
+3. Count all time since the caller read the Unix clock. Count a partial second
+   [as a whole one](#rounding-elapsed-time).
 4. Refuse before writing if either reading is unknown, earlier than staging
    or cannot be added safely.
 5. A refusal for time writes no MLS, outbox, consumption or committed record.
@@ -215,20 +215,20 @@ Closing them needs a second Unix reading under the lock, which is an
 
 #### Rounding elapsed time
 
-The code adds whole elapsed seconds, rounded down, to a Unix time
-that is already in whole seconds. For an expiry two seconds after staging,
-elapsed times of 1.0 and 1.999 seconds commit and 2.0 seconds refuses. The
-computed time can lag by almost two seconds. Because expiry is a whole second,
-a commit can land less than one second after it.
+The store adds elapsed time, [rounded up](../adr/0023-use-restartable-durable-capability-authorization-shadows.md#amendment-round-elapsed-time-up)
+to a whole second, to a Unix time that is already in whole seconds. For an
+expiry two seconds after staging, elapsed times of 0 and 1.0 seconds commit.
+1.000000001 and 2.0 seconds refuse.
 
-Rounding elapsed time up removes that late window and refuses less than one
-second early. Keeping subseconds in the elapsed time alone does not remove it,
-because the staging time has already lost its fraction. This table recommends
-rounding up. The implementation of [#398](https://github.com/dills122/session-chat/issues/398) still rounds
-down, and that choice is undecided.
+The Unix time at staging has already lost up to a second. Rounding down as well
+could accept a commit less than one second after its deadline. Keeping
+subseconds in the elapsed time alone does not remove that window. Rounding up
+does, and refuses less than one second early instead. A caller with one second
+or less remaining cannot commit once any time is measured.
 
 These bounds assume the caller requests staging immediately after reading Unix
-time. Any longer gap adds to the delay, and neither rounding choice corrects it.
+time. Any longer gap can still make a commit late. So can the disk commit, which
+finishes after the check.
 
 ## Bounded retry and restart authority
 
@@ -324,7 +324,7 @@ exists on this path. A component check does not establish the whole flow.
 | S2-G, S4-G contact | Partial | The guest [verifies the file and host binding](../../apps/sessionctl/src/l1_process/chat_invitation.rs) before binding. [Cancelling review makes no connection](../../apps/sessionctl/tests/terminal_chat.rs). Since #481, the guest role needs its own permit after that check and before an endpoint, [even with a valid invitation](../../apps/sessionctl/src/l1_process/chat/route.rs). | Invitation validity uses a fixed laboratory time. Policy is not read again between endpoint startup and connection. No independent recipient expectation, [#485](https://github.com/dills122/session-chat/issues/485). |
 | S3 | Partial | Live admission supports [secret capability only](../../crates/session-admission/src/lib.rs), so there is no provider to call. The [GitHub example](../adr/0039-preview-github-targeting-offline.md) is offline and separate. Since #483, a [test-only laboratory](../../apps/sessionctl/tests/signed_admission_lab.rs) counts zero issuer contacts when the guest declines, and stops at review. Since #484, [alternating runs](../../apps/sessionctl/tests/mixed_admission.rs) complete capability sessions through a simulated provider outage with zero account calls. | Shared approval support for a second method. No shipped path selects between methods, so S3 is untested in a client. |
 | S4-H reserve, approve | Enforced | [Admission](../../crates/admission-capability/tests/capability_approval.rs) rechecks request, endpoint and invitation expiry at decision, prepare and apply. The [prompt test](../../apps/sessionctl/src/l1_process/chat.rs) covers just before, equality and after. | Prompt behavior across system sleep is untested. Human comparison cannot be observed. |
-| S4-H commit | Partial | Since #398, [the commit clock](../../crates/storage-sqlcipher/src/commit_clock.rs) counts store, lock and application waits from the staging request, reads again under the write lock and refuses regression. Since #509, [54 histories](../../crates/storage-sqlcipher/tests/unit/commit_history.rs) cross request, invitation and outbox deadlines, lose replies, stop, reopen and recover. A refusal leaves no member, Welcome or consumed invitation. | [Rounding down](#rounding-elapsed-time) can accept a commit less than one second late. Time before the staging request and system sleep are not measured. Reopening happens in one process. |
+| S4-H commit | Partial | Since #398, [the commit clock](../../crates/storage-sqlcipher/src/commit_clock.rs) counts store, lock and application waits from the staging request, reads again under the write lock and refuses regression. It [rounds elapsed time up](#rounding-elapsed-time), so it can refuse less than one second early. Since #509, [72 histories](../../crates/storage-sqlcipher/tests/unit/commit_history.rs) cross request, invitation and outbox deadlines, lose replies, stop, reopen and recover. A refusal leaves no member, Welcome or consumed invitation. | Time before the staging request, the disk commit after the check and system sleep are not measured. Reopening happens in one process. |
 | S5-H deliver | Partial | The [coordinator](../../crates/session-transport/src/coordinator.rs) makes one attempt per lease within a time budget. [Three attempts at most](../../crates/storage-sqlcipher/tests/durable_outbox.rs) are stored per Welcome. Since #482, `run_once_on_route` also checks the route before leasing. It leases [one named transaction](../../crates/session-transport/src/outbox_port.rs) and leaves others unchanged. | Current clients still call the ungated `run_once`, with in-process or local file adapters. The terminal sends its Welcome on the open link without rechecking policy. An item with less life left than one full lease is not leased, although it has not expired. |
 | S5-G import | Partial | The laboratory guest imports into memory, then acknowledges its own local mailbox. The [durable joiner commit](../../crates/storage-sqlcipher/tests/joiner_transaction.rs) is atomic but receives no time. | Expiry at guest commit and acknowledgement after restart. [Proposed contract](../specs/GUEST_WELCOME_RECOVERY_V1.md) for [#486](https://github.com/dills122/session-chat/issues/486). |
 | S5-G ready, S5-H ready | Partial | The guest sends an encrypted ready message after MLS validation. The host waits for it. | The guest does not compare the creator with an expectation. The [comparison of options](../research/RECIPIENT_AUTHENTICATION.md#two-ways-to-authorize-the-creator) for [#485](https://github.com/dills122/session-chat/issues/485) recommends keeping this unavailable. |

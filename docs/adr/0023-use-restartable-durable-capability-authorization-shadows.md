@@ -85,7 +85,7 @@ same-thread wrapper substitution.
 After obtaining database write lock, recheck exact KeyPackage reference,
 credential identity, leaf key, group, epoch, Welcome, attempt, transaction,
 generation, request binding, reserved opening context and fresh monotonic
-elapsed time. Commit MLS, retained Welcome, `Committed` and consumption
+elapsed time, [rounded up](#amendment-round-elapsed-time-up). Commit MLS, retained Welcome, `Committed` and consumption
 atomically. Earlier recovery under lock proving noncommit records `Abandoned`,
 blocking staged writers. Read known and ambiguous post-commit results
 idempotently within the same open scope. Conflicting, malformed or unavailable
@@ -109,6 +109,27 @@ per-generation replay and total ceilings. Exclusive v5 migration preserves
 numeric policy. At capacity, reject issuance or reservation before mutation.
 Never evict a live generation.
 
+### Amendment: round elapsed time up
+
+Date: 2026-12-25
+
+Stored deadlines and the Unix time supplied at staging are whole seconds. The
+owner measures the time since staging precisely, then adds it to the staging
+time. Count any partial second as a whole one. Require the result to be
+strictly before every request, invitation, reservation and outbox deadline.
+
+Rounding down could accept a commit after its deadline, by less than one
+second, because the staging time has already lost its own fraction. Rounding up
+removes that window. The cost is a refusal less than one second before the
+deadline. A caller with one second or less remaining cannot commit once any
+time is measured. Such a refusal writes nothing, so exact recovery abandons the
+attempt and a fresh request may use an invitation that is still live.
+
+The bound covers the owner's check, which runs under the write lock before the
+first write. It assumes the caller requests staging as soon as it reads Unix
+time. It excludes time before that request, the disk commit after the check, an
+incorrect Unix clock and system sleep that the monotonic clock omits.
+
 ## Consequences
 
 - A restart cannot turn display metadata or identifiers into membership
@@ -129,6 +150,16 @@ Never evict a live generation.
 
 Rejected. KeyPackage references and approval metadata cannot recreate the exact
 provider-parsed KeyPackage or its proof provenance without violating ADR 0009.
+
+### Keep rounding elapsed time down
+
+Rejected. It never refuses early, but it can admit a member after the request
+or invitation has expired.
+
+### Keep the fraction of elapsed time without rounding
+
+Rejected. The staging time has already lost its fraction, so the comparison can
+still be late by less than one second.
 
 ### Release the reservation without retaining invitation opening material
 
