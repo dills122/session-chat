@@ -2,8 +2,17 @@
 //!
 //! The model tracks labels only: who waits, who is a member and whether an
 //! offered record was built to be exact. It never reads bytes or calls store
-//! decisions. After every step the driver compares the result and all durable
-//! rows with it, and each refusal must leave every table unchanged.
+//! decisions.
+//!
+//! The driver compares each answer with the model. Then, depending on the step:
+//!
+//! - After a successful step it compares the selected facts in `View`. A lease
+//!   with nothing ready is also checked this way.
+//! - A refused request, replay, commit or open must leave every table unchanged,
+//!   and so must recovery that has nothing to resolve or is refused.
+//! - Recovery of a contradictory result is the exception. Only its answer is
+//!   checked here. The fixed cases in `approval_record.rs` compare every table
+//!   around it.
 
 use std::{cell::RefCell, collections::BTreeMap, path::Path};
 
