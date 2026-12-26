@@ -9,7 +9,7 @@ use super::*;
 use crate::{NOW, REQUEST_EXPIRES_AT, TempDatabase, encode_approval_record};
 use admission_capability::CapabilityAdmissionPolicy;
 use aws_lc_rs::digest::{SHA256, digest};
-use session_admission::{AdmissionMethod, ApprovalContext};
+use session_admission::{AdmissionMethod, ApprovalContext, ReviewBinding};
 use session_core::{
     InvitationLifecycle, InvitationPolicy, IssuedCapabilityInvitationV2,
     ValidatedCapabilityInvitationV2,
@@ -478,6 +478,53 @@ fn a_lost_review_is_cancelled_at_both_owners_and_a_fresh_request_can_join() {
     let welcome = desk.commit(0, &request, approved, row);
     let welcome = WelcomeMessage::from_bytes(&welcome).unwrap();
     assert!(next.client.join_group(welcome, NOW).is_ok());
+}
+
+/// The host role uses this path. A decline and a stray answer, even a stray
+/// approval, both end its one request in memory and on disk.
+#[test]
+fn the_only_request_ends_at_both_owners_unless_its_own_review_approves() {
+    fn stray(review: ApprovalReview) -> ApprovalReview {
+        ReviewBinding::open(*review.context())
+            .take_review()
+            .unwrap()
+    }
+    type Reviewer = fn(ApprovalReview) -> ReviewedDecision;
+    let cases: [(Reviewer, Option<&str>); 4] = [
+        (|review| review.approve(), None),
+        (|review| review.reject(), Some("join declined")),
+        (
+            |review| stray(review).approve(),
+            Some("approval answer mismatch"),
+        ),
+        (
+            |review| stray(review).reject(),
+            Some("approval answer mismatch"),
+        ),
+    ];
+    for (reviewer, refusal) in cases {
+        let mut desk = Desk::new();
+        let request = desk.request(0, 1, &guest());
+        let mut held = desk.hold(0, &request).unwrap();
+        let attempt = *held.attempt_id();
+        let answer = reviewer(held.take_review().unwrap());
+        let result = held.decide_only(
+            &mut desk.verifier,
+            &mut desk.registry,
+            &desk.storage,
+            &desk.protector,
+            answer,
+            NOW,
+        );
+        let (row, invitation, pending) = match refusal {
+            None => (AuthorizationState::ApprovedPendingMembership, RESERVED, 1),
+            Some(_) => (AuthorizationState::Abandoned, AVAILABLE, 0),
+        };
+        assert_eq!(result.as_ref().err(), refusal.map(stage).as_ref());
+        assert_eq!(desk.row(&attempt), row, "{refusal:?}");
+        assert_eq!(desk.invitation(0), invitation, "{refusal:?}");
+        assert_eq!(desk.verifier.pending_count(), pending, "{refusal:?}");
+    }
 }
 
 #[test]

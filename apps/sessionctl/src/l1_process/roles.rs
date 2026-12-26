@@ -9,7 +9,7 @@ use super::ipc::{FrameKind, IpcFrame, atomic_write, read_bounded_wait, write_fra
 use super::model::PrivateState;
 use super::resources::{database_path, direct_invitation_path, relay_in, relay_out};
 use super::{EXPECTED_FRAMES, FRAME_WAIT, MAX_IPC_FRAME_BYTES};
-use crate::held_request::{HeldOutcome, HeldRequest};
+use crate::held_request::HeldRequest;
 use admission_capability::{CapabilityAdmissionPolicy, CapabilityAdmissionVerifier};
 use aws_lc_rs::digest::{SHA256, digest};
 use session_admission::{AdmissionMethod, ApprovalReview, PendingAdmission, ReviewedDecision};
@@ -224,29 +224,14 @@ pub(super) fn init_host<T>(
         .take_review()
         .ok_or_else(|| stage("process approval review"))?;
     let answer = decide(context, review);
-    let (approved, durable_approved) = match held.decide(
+    let (approved, durable_approved) = held.decide_only(
         &mut admission,
         &mut registry,
         &storage,
         &protector,
         answer,
         NOW,
-    )? {
-        HeldOutcome::Approved { approved, row } => (approved, row),
-        HeldOutcome::Declined { row } => {
-            storage
-                .abandon_pending_authorization(row, &protector, NOW)
-                .at_stage("process rejection cleanup")?;
-            return Err(stage("join declined"));
-        }
-        // This run holds one request, so a stray answer has nowhere to go and no
-        // valid one can follow. Withdraw without granting.
-        HeldOutcome::Unchanged { held, answer } => {
-            drop(answer);
-            held.cancel(&mut admission, &mut registry, &storage, &protector, NOW)?;
-            return Err(stage("approval answer mismatch"));
-        }
-    };
+    )?;
     let approval_record = encode_approval_record(approved.approval_context());
 
     let group_id = SessionGroupId::new(random_nonzero()?).at_stage("process group ID")?;

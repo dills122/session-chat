@@ -129,6 +129,43 @@ impl HeldRequest {
         }
     }
 
+    /// Settles the only request a host holds. Anything except approval ends the
+    /// request at both owners and returns an error.
+    ///
+    /// With one request, a stray answer has nowhere else to go and no valid one
+    /// can follow, so it withdraws the request without granting.
+    pub(crate) fn decide_only(
+        self,
+        admission: &mut CapabilityAdmissionVerifier,
+        registry: &mut InvitationRegistry,
+        storage: &SqlCipherStorage,
+        protector: &dyn InvitationJoinProtector,
+        answer: ReviewedDecision,
+        now_unix_seconds: u64,
+    ) -> Result<(Box<ApprovedCapabilityAdmission>, ApprovedAuthorization), SessionCtlError> {
+        match self.decide(
+            admission,
+            registry,
+            storage,
+            protector,
+            answer,
+            now_unix_seconds,
+        )? {
+            HeldOutcome::Approved { approved, row } => Ok((approved, row)),
+            HeldOutcome::Declined { row } => {
+                storage
+                    .abandon_pending_authorization(row, protector, now_unix_seconds)
+                    .at_stage("process rejection cleanup")?;
+                Err(stage("join declined"))
+            }
+            HeldOutcome::Unchanged { held, answer } => {
+                drop(answer);
+                held.cancel(admission, registry, storage, protector, now_unix_seconds)?;
+                Err(stage("approval answer mismatch"))
+            }
+        }
+    }
+
     /// Withdraws the request from both owners without an answer. Never grants.
     pub(crate) fn cancel(
         self,
