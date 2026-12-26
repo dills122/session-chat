@@ -367,7 +367,8 @@ limit here.
 its `U` when it signs. "Prompt" and "own close" mean `U` read just before that
 step. The [ready end](#ready-end) is defined above. All arithmetic must be
 checked. An overflow or underflow refuses the step and ends the run. The skew
-allowance is the existing 5 seconds.
+allowance is 5 seconds, as in today's in-memory request check. A
+[durable host](#in-memory-test-and-durable-client) does not allow it yet.
 
 | Rule | Checked by | Last pass | First refusal |
 | --- | --- | --- | --- |
@@ -469,6 +470,7 @@ values, secrets or library errors:
 | Commit | Applied in one process, so it is never unknown while running | [One transaction](INVITER_JOIN_TRANSACTION_V1.md) for membership, approval, invitation use, replay record and Welcome |
 | After a crash | Everything is lost. Nobody can say whether a member was added. **Claim nothing.** | Recover the exact transaction and report it. The Welcome is never sent later, because its stream is gone. |
 | Replay memory | One request, then the run ends | Keep until the invitation ends |
+| Request from a guest with a fast clock | Accepted up to 5 s ahead | The current store [refuses any issue time](OPEN_PROTOCOL_PROFILE_V1.md#request-issue-time) it has not reached, so it does not yet meet this page |
 | Commit time | Recheck `now` just before the Add | Check under the write lock. The store [rounds elapsed time down](../plans/POLICY_BEFORE_CONTACT.md#rounding-elapsed-time) and can commit less than one second late, so it does not yet meet this page. |
 
 A durable guest is outside this profile. See the [guest proposal](GUEST_WELCOME_RECOVERY_V1.md).
@@ -544,7 +546,7 @@ second implementation, and what counts as independent, stays open in
 
 | Gap | Answer | Still open |
 | --- | --- | --- |
-| G1 Clock | [Time](#time) | Durable commit rounding. Mailbox time, because there is no mailbox. |
+| G1 Clock | [Time](#time) | Durable commit rounding and request skew. Mailbox time, because there is no mailbox. |
 | G2 Link | [The stream](#the-stream) | Every network link |
 | G3 Transport binding | [The pair](#the-pair) | A value for Fast and a way to name an operator |
 | G4 Message body | [Messages](#messages) | Any other content |
