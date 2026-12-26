@@ -18,6 +18,7 @@ use commit_clock::{CommitClock, StagedTime};
 #[cfg(test)]
 #[path = "../tests/unit/commit_history.rs"]
 mod commit_history;
+mod first_use;
 mod mls_storage;
 mod outbox;
 mod schema;
@@ -1043,6 +1044,27 @@ impl SqlCipherStorage {
         mode: OpenMode,
         authorization_policy: AuthorizationPolicy,
     ) -> Result<Self, StoreError> {
+        Self::open_after(
+            first_use::admit,
+            path,
+            key,
+            create,
+            mode,
+            authorization_policy,
+        )
+    }
+
+    fn open_after(
+        first_use: impl FnOnce() -> Result<(), StoreError>,
+        path: &Path,
+        key: VaultKey,
+        create: bool,
+        mode: OpenMode,
+        authorization_policy: AuthorizationPolicy,
+    ) -> Result<Self, StoreError> {
+        // First, so a refusal here leaves no file and waiting never separates
+        // the private-path checks from the open they protect.
+        first_use()?;
         let database_path = validate_database_parent(path)?;
         let database_file = open_private_database_file(&database_path, create)?;
         let sidecar_files = open_existing_private_sidecars(&database_path)?;
