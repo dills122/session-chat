@@ -124,7 +124,7 @@ mod tests {
 
     use super::super::{ChatRole, InputLine, Terminal, session_on};
     use super::*;
-    use crate::{SessionCtlError, l1_process::chat_invitation};
+    use crate::{SessionCtlError, handoff::publish_invitation, l1_process::chat_invitation};
     use session_transport::{
         AdapterExecutionV1, AdapterId, AdapterLimitsV1, AdapterOperationsV1, AdapterVersionV1,
         BackgroundWorkV1, EgressDeclarationV1, InternalRetryV1,
@@ -257,9 +257,11 @@ mod tests {
         (outcome, shown)
     }
 
+    /// Saved as an import saves it. A Windows join refuses a file that is not
+    /// owner-only, so a plain write would never reach the route decision.
     fn invitation(dir: &test_private_dir::PrivateDir) -> std::path::PathBuf {
         let path = dir.path().join("invitation.v2");
-        std::fs::write(&path, chat_invitation::tests::fixture(crate::NOW)).unwrap();
+        publish_invitation(&path, &chat_invitation::tests::fixture(crate::NOW)).unwrap();
         path
     }
 
@@ -382,7 +384,7 @@ mod tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let listener = runtime.block_on(IrohFastEndpoint::bind_loopback()).unwrap();
         let file = chat_invitation::tests::fixture_for(listener.id(), crate::NOW);
-        std::fs::write(&path, file).unwrap();
+        publish_invitation(&path, &file).unwrap();
         for (row, policy) in refusing_policies() {
             let network = Offline::new(Fail::Never);
             let (address, mut published) = tokio::sync::oneshot::channel();
@@ -512,7 +514,7 @@ mod tests {
         let dir = test_private_dir::PrivateDir::new().unwrap();
         let valid = invitation(&dir);
         let expired = dir.path().join("expired.v2");
-        std::fs::write(&expired, chat_invitation::tests::fixture(crate::NOW - 300)).unwrap();
+        publish_invitation(&expired, &chat_invitation::tests::fixture(crate::NOW - 300)).unwrap();
         let mut histories = vec![vec![]];
         for _ in 0..3 {
             histories = histories
