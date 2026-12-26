@@ -8,7 +8,9 @@ use std::{
 };
 
 use session_protocol::{LocalWelcomeDepositEndpoint, OpaqueEnvelope};
-use session_transport::{LeasedWelcome, OutboxPortError, WelcomeOutboxPort};
+use session_transport::{
+    ExactWelcomeOutboxPort, LeasedWelcome, OutboxPortError, WelcomeOutboxPort,
+};
 use thiserror::Error;
 use zeroize::Zeroize;
 
@@ -870,21 +872,25 @@ impl InMemoryInviterJoinStore {
     }
 }
 
-impl WelcomeOutboxPort for InMemoryInviterJoinStore {
-    type Lease = DeliveryLease;
-
-    fn lease_next(
+impl InMemoryInviterJoinStore {
+    /// Leases the first eligible Welcome, or only the named one.
+    fn lease_welcome(
         &mut self,
+        only: Option<&[u8; IDENTIFIER_BYTES]>,
         now_unix_seconds: u64,
         lease_seconds: u64,
-    ) -> Result<Option<LeasedWelcome<Self::Lease>>, OutboxPortError> {
+    ) -> Result<Option<LeasedWelcome<DeliveryLease>>, OutboxPortError> {
         if lease_seconds == 0
             || lease_seconds > self.policy.maximum_lease_seconds
             || now_unix_seconds.checked_add(lease_seconds).is_none()
         {
             return Err(map_outbox_port_error(TransactionError::InvalidInput));
         }
-        for record in self.commits.values_mut() {
+        if only.is_some_and(|only| !self.commits.contains_key(only)) {
+            return Err(OutboxPortError::Conflict);
+        }
+        let selected = |id: &[u8; IDENTIFIER_BYTES]| only.is_none_or(|only| only == id);
+        for (_, record) in self.commits.iter_mut().filter(|(id, _)| selected(id)) {
             let attempts_exhausted = record.outbox_expires_at_unix_seconds > now_unix_seconds
                 && record.delivery_attempts >= self.policy.maximum_delivery_attempts
                 && match record.outbox {
@@ -904,7 +910,7 @@ impl WelcomeOutboxPort for InMemoryInviterJoinStore {
         let Some(transaction_id) = self
             .pending_transaction_ids(now_unix_seconds)
             .into_iter()
-            .next()
+            .find(selected)
         else {
             return Ok(None);
         };
@@ -925,6 +931,18 @@ impl WelcomeOutboxPort for InMemoryInviterJoinStore {
             payload.outbox_expires_at_unix_seconds,
         )))
     }
+}
+
+impl WelcomeOutboxPort for InMemoryInviterJoinStore {
+    type Lease = DeliveryLease;
+
+    fn lease_next(
+        &mut self,
+        now_unix_seconds: u64,
+        lease_seconds: u64,
+    ) -> Result<Option<LeasedWelcome<Self::Lease>>, OutboxPortError> {
+        self.lease_welcome(None, now_unix_seconds, lease_seconds)
+    }
 
     fn report_accepted(
         &mut self,
@@ -937,6 +955,17 @@ impl WelcomeOutboxPort for InMemoryInviterJoinStore {
 
     fn report_failed(&mut self, lease: Self::Lease) -> Result<(), OutboxPortError> {
         self.fail_delivery(&lease).map_err(map_outbox_port_error)
+    }
+}
+
+impl ExactWelcomeOutboxPort for InMemoryInviterJoinStore {
+    fn lease_exact(
+        &mut self,
+        transaction_id: &[u8; IDENTIFIER_BYTES],
+        now_unix_seconds: u64,
+        lease_seconds: u64,
+    ) -> Result<Option<LeasedWelcome<Self::Lease>>, OutboxPortError> {
+        self.lease_welcome(Some(transaction_id), now_unix_seconds, lease_seconds)
     }
 }
 

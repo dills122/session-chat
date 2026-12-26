@@ -40,7 +40,8 @@ The Fast terminal [checks local policy](../crates/session-transport/src/route_po
 on each client before endpoint startup. Its only permitted choice is explicit
 Fast. Other Fast evidence tools do not use this check. The coordinator's
 [gated retry](../crates/session-transport/src/coordinator.rs) checks current
-policy against the original route before leasing work. [Tests](../apps/sessionctl/tests/route_retry.rs)
+policy, the adapter and the resolver against the original route, then leases
+only the transaction that was permitted. [Tests](../apps/sessionctl/tests/route_retry.rs)
 use it. No client does yet.
 For a fresh session on another operator, require fresh scoped rights and
 test a successful same-scope resume before interpreting negative results.

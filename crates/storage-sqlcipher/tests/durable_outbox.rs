@@ -14,9 +14,9 @@ use session_crypto_mls::{
 };
 use session_protocol::{DepositCapability, LocalWelcomeDepositEndpoint, OpaqueEnvelope};
 use session_transport::{
-    CoordinatorOutcome, CoordinatorPolicy, DispatchControl, EnvelopeTransport, LocalMailboxPolicy,
-    LocalMemoryWelcomeTransport, LocalV1DepositEndpointResolver, OutboxPortError,
-    WelcomeDeliveryCoordinator, WelcomeOutboxPort,
+    CoordinatorOutcome, CoordinatorPolicy, DispatchControl, EnvelopeTransport,
+    ExactWelcomeOutboxPort, LocalMailboxPolicy, LocalMemoryWelcomeTransport,
+    LocalV1DepositEndpointResolver, OutboxPortError, WelcomeDeliveryCoordinator, WelcomeOutboxPort,
 };
 use storage_sqlcipher::{
     InvitationState, InviterJoinTransaction, MAXIMUM_WELCOME_DELIVERY_ATTEMPTS, PersistenceFault,
@@ -981,4 +981,143 @@ fn open_fixture_connection(path: &Path) -> Connection {
         )
         .expect("fixture key");
     connection
+}
+
+/// Sorts before `TRANSACTION_ID`, so an unnamed lease would take it first.
+const NEIGHBOUR_ID: [u8; 16] = [2; 16];
+
+/// Copies the committed row under other IDs. One store holds one client
+/// identity, so a second real commit is not possible here.
+fn two_pending(name: &str) -> (TestDatabase, SqlCipherStorage) {
+    let (database, storage) = committed_store(name);
+    drop(storage);
+    let connection = open_fixture_connection(&database.0);
+    connection
+        .execute(
+            "INSERT INTO reservations
+             SELECT ?1, generation, ?1, expires_at, state FROM reservations",
+            params![NEIGHBOUR_ID],
+        )
+        .expect("second reservation");
+    connection
+        .execute(
+            "INSERT INTO inviter_joins
+             SELECT ?1, ?1, generation, ?1, request_fingerprint, group_id, epoch_before,
+                    epoch_after, approval_record, welcome, endpoint, outbox_expires_at,
+                    outbox_state, delivery_attempts, maximum_delivery_attempts,
+                    lease_generation, lease_id, lease_expires_at
+             FROM inviter_joins",
+            params![NEIGHBOUR_ID],
+        )
+        .expect("second pending Welcome");
+    drop(connection);
+    let storage = SqlCipherStorage::open(&database.0, vault_key()).expect("store reopens");
+    (database, storage)
+}
+
+fn outbox(storage: &SqlCipherStorage, transaction_id: &[u8; 16]) -> (WelcomeOutboxState, u32) {
+    let view = storage
+        .recover_inviter(transaction_id)
+        .expect("recovery")
+        .expect("committed transaction");
+    (view.outbox_state, view.delivery_attempts)
+}
+
+#[test]
+fn an_exact_lease_spends_only_the_named_budget_across_reopen() {
+    let (database, mut storage) = two_pending("exact-lease");
+    let untouched = (WelcomeOutboxState::Pending, 0);
+    assert!(matches!(
+        storage.lease_exact(&[0x99; 16], NOW, 1),
+        Err(OutboxPortError::Conflict)
+    ));
+    assert!(matches!(
+        storage.lease_exact(&TRANSACTION_ID, NOW, 0),
+        Err(OutboxPortError::Conflict)
+    ));
+    assert_eq!(outbox(&storage, &TRANSACTION_ID), untouched);
+
+    for attempt in 0..MAXIMUM_WELCOME_DELIVERY_ATTEMPTS {
+        let now = NOW + u64::from(attempt);
+        let lease = storage
+            .lease_exact(&TRANSACTION_ID, now, 1)
+            .expect("lease transition")
+            .expect("named Welcome");
+        // Held or spent, the named item never yields the other one instead.
+        let held = storage.lease_exact(&TRANSACTION_ID, now, 1);
+        assert!(held.expect("still leased").is_none());
+        storage
+            .report_failed(lease.discard_payload())
+            .expect("failure retained");
+        drop(storage);
+        storage = SqlCipherStorage::open(&database.0, vault_key()).expect("store reopens");
+        assert_eq!(outbox(&storage, &NEIGHBOUR_ID), untouched);
+    }
+    let later = NOW + 10;
+    let spent = storage.lease_exact(&TRANSACTION_ID, later, 1);
+    assert!(spent.expect("terminal state").is_none());
+    assert_eq!(
+        outbox(&storage, &TRANSACTION_ID),
+        (
+            WelcomeOutboxState::AttemptsExhausted,
+            MAXIMUM_WELCOME_DELIVERY_ATTEMPTS
+        )
+    );
+    assert_eq!(outbox(&storage, &NEIGHBOUR_ID), untouched);
+
+    // The unnamed lease still takes the first eligible Welcome.
+    let first = storage.lease_next(later, 1).expect("lease").expect("work");
+    storage
+        .report_accepted(first.discard_payload(), later)
+        .expect("acceptance retained");
+    assert_eq!(
+        outbox(&storage, &NEIGHBOUR_ID),
+        (WelcomeOutboxState::Delivered, 1)
+    );
+}
+
+#[test]
+fn an_exact_lease_settles_expiry_for_the_named_transaction_only() {
+    let (_database, mut storage) = two_pending("exact-expiry");
+    let expired = NOW + 120;
+    let lease = storage.lease_exact(&TRANSACTION_ID, expired, 1);
+    assert!(lease.expect("terminal state").is_none());
+    assert_eq!(
+        outbox(&storage, &TRANSACTION_ID),
+        (WelcomeOutboxState::Expired, 0)
+    );
+    assert_eq!(
+        outbox(&storage, &NEIGHBOUR_ID),
+        (WelcomeOutboxState::Pending, 0)
+    );
+    assert!(storage.lease_next(expired, 1).expect("sweep").is_none());
+    assert_eq!(
+        outbox(&storage, &NEIGHBOUR_ID),
+        (WelcomeOutboxState::Expired, 0)
+    );
+}
+
+#[test]
+fn an_exact_lease_does_not_settle_another_transactions_lost_attempt() {
+    let (_database, mut storage) = two_pending("exact-lost-attempt");
+    for attempt in 0..MAXIMUM_WELCOME_DELIVERY_ATTEMPTS {
+        let now = NOW + u64::from(attempt);
+        let _lost_result = storage
+            .lease_exact(&NEIGHBOUR_ID, now, 1)
+            .expect("lease transition")
+            .expect("neighbour Welcome");
+    }
+    let spent = MAXIMUM_WELCOME_DELIVERY_ATTEMPTS;
+    let later = NOW + 10;
+    let lease = storage.lease_exact(&TRANSACTION_ID, later, 1);
+    assert!(lease.expect("lease transition").is_some());
+    assert_eq!(
+        outbox(&storage, &NEIGHBOUR_ID),
+        (WelcomeOutboxState::Leased, spent)
+    );
+    assert!(storage.lease_next(later, 1).expect("sweep").is_none());
+    assert_eq!(
+        outbox(&storage, &NEIGHBOUR_ID),
+        (WelcomeOutboxState::AttemptsExhausted, spent)
+    );
 }
