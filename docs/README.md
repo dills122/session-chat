@@ -56,6 +56,7 @@ are background. [Contributor guidance](../AGENTS.md) defines security rules.
 ### Protocol contracts and proposals
 
 - [Open protocol profile, proposed](specs/OPEN_PROTOCOL_PROFILE_V1.md) · start here to build against the protocol
+- [Local stream profile, proposed](specs/LOCAL_STREAM_PROFILE_V1.md) · the first complete set of rules for testing two separate clients on one computer
 - [Transport abstraction specification](specs/TRANSPORT_ABSTRACTION_V1.md)
 - [Signed invitation specification](specs/SIGNED_INVITATION_V1.md)
 - [Protected capability join specification](specs/PROTECTED_CAPABILITY_JOIN_V1.md)

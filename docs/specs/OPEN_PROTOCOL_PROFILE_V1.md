@@ -358,7 +358,10 @@ interoperability. That needs two independent implementations of one profile
 | G8 | **Restored older storage** is not detected | Old state may look current | Freshness source outside the store ([#515](https://github.com/dills122/session-chat/issues/515)) |
 
 [Proposed ADR 0040](../adr/0040-require-a-complete-profile-for-interoperability.md)
-asks for G1–G6 to be settled together under new values.
+asks for G1–G6 to be settled together under new values. The proposed
+[local stream profile](LOCAL_STREAM_PROFILE_V1.md) does that for one laboratory
+case, two headless clients on one computer. The gaps above stay open for the
+profile on this page and for every network.
 
 ## Proposed rules, not in force
 

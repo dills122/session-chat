@@ -403,6 +403,32 @@ sessions, a profile value revealing the client's choice to whoever reads the
 invitation, and pressure to accept the old value for compatibility. It would
 not hide metadata, prove an operator's behavior or identify the host.
 
+#### Local stream profile, proposed and not in force
+
+The [local stream profile](specs/LOCAL_STREAM_PROFILE_V1.md) would let two
+headless clients on one computer test the full exchange with synthetic data.
+No client implements it. It would add these assumptions and limits:
+
+- **The stream authenticates nobody.** Whoever holds the other end can send
+  bytes or cut it. The parent process, the operating system and equally
+  privileged programs can read it. MLS and HPKE protect content, not metadata.
+- **Visible on the stream:** invitation and envelope IDs, the recipient
+  KeyPackage reference, group ID, epoch, issue and end times, sizes and
+  timing. The invitation, its secret and the response secret must never be
+  there. The [full list](specs/LOCAL_STREAM_PROFILE_V1.md#what-someone-reading-the-stream-can-see)
+  is part of the contract.
+- **Comparison can be faked by the setup.** A test harness that copies the
+  value from the host's own output approves anyone. The host cannot detect it.
+- **Nobody's identity is verified.** The comparison ties approval to one
+  KeyPackage only. A complete replacement invitation is still valid and signed.
+- **Copied session state exposes the rest of that session.** One epoch means no
+  key update. Short limits reduce the exposure and do not repair it.
+- **A wrong clock at startup is not detected.** A clock moved back during a run
+  ends the run. A clock moved forward can also end it.
+- **One bad request ends the run.** That denies service cheaply, and is
+  acceptable only because the parent process chooses both ends.
+- **The host can commit while the guest fails to join.** The guest cannot tell.
+
 ### Trust boundary: local persistent storage and operating system
 
 Device roots, MLS state, local history, caches, notifications, logs, crash
