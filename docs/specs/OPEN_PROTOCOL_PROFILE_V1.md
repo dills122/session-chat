@@ -49,12 +49,23 @@ one or combine rows from different versions.
 | --- | --- |
 | Invitation, protected request, decrypted request, KeyPackage | 512 B, 32 KiB, 24 KiB, 16 KiB |
 | Envelope, its ciphertext, one application message | 64 KiB, 60 KiB, 16 KiB |
-| Request lifetime and clock skew accepted by the current host | 3,600 s and 5 s |
+| Request lifetime accepted by the current host | 3,600 s |
+| Request issue time ahead of the host's clock | **0 s.** The in-memory verifier alone allows 5 s, but [durable reservation](#request-issue-time) refuses it before review. |
 | Pending requests held by the current host | 8 |
 | Delivery attempts for one Welcome | 3 |
 
 The first two rows come from the wire specs. The rest are the current host's
 policy, not values a peer can learn from the wire.
+
+### Request issue time
+
+The host checks a request twice before anyone reviews it. The in-memory
+verifier accepts an issue time up to 5 seconds ahead. The durable store then
+refuses any issue time its clock has not reached, even with a valid KeyPackage.
+It stores nothing, and the invitation stays available there. The in-memory
+reservations are already made and end with the terminal's run. So a client must
+not rely on the 5 seconds. A [test](../../crates/storage-sqlcipher/tests/capability_composition.rs)
+records both decisions for one request. Whether to allow any skew is open, in [G1](#gaps).
 
 ## What can be replaced
 
@@ -95,7 +106,7 @@ No Private provider exists, so requiring it refuses today.
 | 2. Issue | Host | Signed invitation v2 | Opening keys saved durably | Nothing to share |
 | 3. Hand off | Two people | Same bytes, confidential channel | Guest trusts the sender | Outside the protocol |
 | 4. Request | Guest | Protected join request | Valid unexpired invitation, own route allowed, fresh KeyPackage and mailbox | Nothing sent. [Contact may already have happened](#contact-before-the-request). |
-| 5. Verify | Host | None | Size, version, time, HPKE opening, exact KeyPackage tuple and replay, before any reservation | No new reservation. One coarse error. |
+| 5. Verify | Host | None | Size, version, time, HPKE opening, exact KeyPackage tuple and replay, before any reservation. Then durable reservation, which also requires the [issue time](#request-issue-time) to have arrived. | No durable reservation or review. One coarse error. |
 | 6. Approve | Host's person | None | Verified request reserved. Expiry checked again. | No Add. See [what a refusal leaves](#refuse-do-not-repair). |
 | 7. Commit | Host's store | None | Exact approved KeyPackage | [Unknown result](INVITER_JOIN_TRANSACTION_V1.md#recovery-api) stays reserved. Ask the store. Never repeat Add. |
 | 8. Deliver | Host, deposit right only | Envelope holding the MLS Welcome | Commit known to have succeeded | Membership stays. Retry the same bytes on the same route. |
@@ -177,7 +188,7 @@ The right column is what `mls-rs` 0.56.0 or our store happens to do. It is
 | Topic | Enforced now | Unresolved |
 | --- | --- | --- |
 | KeyPackage | Exactly MLS 1.0, ciphersuite 1 and Basic in its capabilities. No extensions or extra proposals. Adding even an unknown value is refused. | None |
-| KeyPackage lifetime | Must be valid at the host's time. Ours starts at its creation second and lasts an hour. A host clock one second behind refuses it, even though requests allow 5 s of skew. [Tested at admission](../../crates/admission-capability/tests/capability_admission/timing.rs) too. | No maximum. A package valid for a year passed a manual check. |
+| KeyPackage lifetime | Must be valid at the host's time. Ours starts at its creation second and lasts an hour. A host clock one second behind refuses it, whatever [issue time](#request-issue-time) the request has. [Tested at admission](../../crates/admission-capability/tests/capability_admission/timing.rs) too. | No maximum. A package valid for a year passed a manual check. |
 | Identities | Fresh random 32-byte credential and group ID per session | None. Multiple devices are unsupported. |
 | Welcome | Ratchet tree is the only GroupInfo extension accepted | None |
 | Joins and proposals | One Add of the approved KeyPackage. Any result other than a message or commit is refused, including reinitialization. | Which proposals a commit may contain. External joins are only off by library default. |
@@ -315,7 +326,7 @@ first, because a generated refusal needs a passing control too.
 | --- | --- | --- |
 | H1, H2, H12 | [Admission sequences](../../apps/sessionctl/tests/admission_sequence_model.rs). `cargo test --locked --offline -p sessionctl --test admission_sequence_model` | Readiness, chat text and close. Account sessions are simulated. |
 | H3 | [Approval prompt](../../apps/sessionctl/tests/unit/approval_history.rs). `cargo test --locked --offline -p sessionctl --lib approval_history` | Membership. The fixed `approval_clock` case checks that no Add follows. Also system sleep, real time and what a person understood. |
-| H4 | [Admission time](../../crates/admission-capability/tests/capability_admission/timing.rs). `cargo test --locked --offline -p admission-capability --test capability_admission timing::` | A real clock. The 5 s request skew does not help a KeyPackage made in the same second. |
+| H4 | [Admission time](../../crates/admission-capability/tests/capability_admission/timing.rs). `cargo test --locked --offline -p admission-capability --test capability_admission timing::` | A real clock and durable storage. The in-memory verifier's 5 s allowance does not help a KeyPackage made in the same second. [Durable reservation](#request-issue-time) allows none. |
 | H4, H6 | [Join values](../../crates/session-protocol/tests/join_wire.rs), with a fuzz target. `cargo test --locked --offline -p session-protocol --test join_wire` | Encryption, policy and unknown versions, which have fixed tests |
 | H5 | [Two holders](../../crates/admission-capability/tests/capability_approval/holders.rs) checks 12 competing orders against a model. Command above. | Longer histories and more holders |
 | H7, H9 | [Route histories](../../apps/sessionctl/tests/route_history_model.rs). `cargo test --locked --offline -p sessionctl --test route_history_model` | Real networks. Only H9's named test starts a fresh session. |
