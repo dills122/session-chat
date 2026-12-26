@@ -104,12 +104,15 @@ identity, leaf key, group, epoch transition, Welcome, and one-shot authorization
 under the same database lock used for MLS, outbox, authorization, and invitation
 updates. The owner first reads its monotonic clock when staging is requested,
 before it waits for its own store lock. After acquiring the database write lock
-it reads the clock once more and advances staging time by the whole elapsed
-seconds. Measured store wait, database lock wait and application delay therefore
+it reads the clock once more and advances staging time by the elapsed seconds,
+counting any partial second as a whole one. The result must be strictly before
+every deadline. Measured store wait, database lock wait and application delay therefore
 count toward expiry. A reading earlier than staging, or an unrepresentable
-result, rejects before any write. Partial seconds do not count. Neither does time
-between the caller reading Unix time and requesting staging, which the owner
-cannot measure. This check can therefore trail real time. System suspension is not a measured duration: the
+result, rejects before any write. Rounding up can reject less than one second
+before a deadline, and a caller with one second or less remaining cannot commit
+once any time is measured. Time between the caller reading Unix time and
+requesting staging does not count, because the owner cannot measure it. The disk
+commit also finishes after this check. Either delay can still make a commit late. System suspension is not a measured duration: the
 monotonic clock may pause during it, and the owner neither detects nor rejects
 that case. A recovery that first proves the exact
 transaction absent records `Abandoned` and fences any staged writer. An

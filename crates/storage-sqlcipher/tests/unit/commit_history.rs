@@ -5,8 +5,8 @@
 //! reloading the MLS group, then compared with a small model after every step.
 //! See SEC-002, SEC-006 and SEC-009.
 //!
-//! One tick is one second, the resolution of a stored deadline. Behavior inside
-//! a second is pinned separately in `commit_clock`.
+//! One tick is one second, the resolution of a stored deadline. The caller's Unix
+//! time drops its fraction, so a partial second counts as a whole one.
 
 use std::{path::Path, time::Duration};
 
@@ -26,6 +26,7 @@ use crate::{
 
 const LIFE: Duration = Duration::from_secs(120);
 const TICK: Duration = Duration::from_secs(1);
+const NANO: Duration = Duration::from_nanos(1);
 const YEAR: Duration = Duration::from_secs(365 * 86_400);
 const GROUP_ID: [u8; 32] = [0x51; 32];
 const FIRST: u8 = 0x60;
@@ -119,10 +120,11 @@ impl Durable {
 }
 
 impl History {
-    /// Derived from the contract, without calling store decision logic.
+    /// Derived from the contract, without calling store decision logic. Up to a
+    /// tick may be missing from the staging time, so a whole tick must remain.
     fn commits(self) -> bool {
         self.ending != Ending::StoppedBeforeCallback
-            && matches!(self.delay, Delay::Elapsed(elapsed) if elapsed < LIFE)
+            && matches!(self.delay, Delay::Elapsed(elapsed) if elapsed + TICK <= LIFE)
     }
 
     /// Unix time a caller would supply after the delay.
@@ -579,6 +581,46 @@ fn commit_exactly_at_the_request_deadline_admits_nobody() {
     }
 }
 
+/// The early refusal costs one attempt. The invitation is still live, and a
+/// fresh request in its last second succeeds.
+#[test]
+fn a_refusal_in_the_last_second_leaves_the_invitation_usable() {
+    for elapsed in [LIFE - TICK + NANO, LIFE - NANO] {
+        let trace = check(
+            History {
+                deadline: Deadline::Invitation,
+                delay: Delay::Elapsed(elapsed),
+                ending: Ending::Replied,
+            },
+            Fault::None,
+        );
+        for (step, attempts, invitation, members, welcomes) in [
+            (
+                Step::BeforeRetry,
+                vec!["outcome unknown"],
+                "reserved",
+                None,
+                0,
+            ),
+            (Step::Reopened, vec!["outcome unknown"], "reserved", None, 0),
+            (Step::ResolvedAgain, vec!["abandoned"], "available", None, 0),
+            (
+                Step::Retried,
+                vec!["abandoned", "committed"],
+                "consumed",
+                Some(2),
+                1,
+            ),
+        ] {
+            let durable = durable_at(&trace, step);
+            assert_eq!(durable.attempts, attempts, "{step:?} {elapsed:?}");
+            assert_eq!(durable.invitation, invitation, "{step:?} {elapsed:?}");
+            assert_eq!(durable.members, members, "{step:?} {elapsed:?}");
+            assert_eq!(durable.welcomes.len(), welcomes, "{step:?} {elapsed:?}");
+        }
+    }
+}
+
 #[test]
 fn identical_histories_repeat_every_durable_effect() {
     let mut committed = 0;
@@ -587,6 +629,8 @@ fn identical_histories_repeat_every_durable_effect() {
         for delay in [
             Delay::Elapsed(Duration::ZERO),
             Delay::Elapsed(LIFE - TICK),
+            Delay::Elapsed(LIFE - TICK + NANO),
+            Delay::Elapsed(LIFE - NANO),
             Delay::Elapsed(LIFE),
             Delay::Elapsed(LIFE + TICK),
             Delay::Elapsed(YEAR),
@@ -612,7 +656,7 @@ fn identical_histories_repeat_every_durable_effect() {
             }
         }
     }
-    assert_eq!((committed, refused), (12, 42));
+    assert_eq!((committed, refused), (12, 60));
 }
 
 #[test]

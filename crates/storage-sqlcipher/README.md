@@ -152,7 +152,7 @@ cargo clippy -p storage-sqlcipher --all-targets --all-features --locked --offlin
 stops before the provider callback, then drops every handle and reopens the
 SQLCipher file. It checks authorization, invitation, MLS membership and Welcome
 rows before retry, after reopening, after recovery and after a fresh request.
-Replay it from the repository root. The second command must report 16 tests.
+Replay it from the repository root. The second command must report 19 tests.
 
 ```sh
 cargo test -p storage-sqlcipher --all-features --locked --offline --lib commit_history -- --nocapture
@@ -163,7 +163,8 @@ The clock can be controlled only in this crate's unit tests. Reopening drops the
 handles within one test process. It does not simulate a killed process, power
 loss or a restored older snapshot. The monotonic source has no "unavailable"
 result, so only regression and overflow are exercised. System suspension and
-time before staging is requested remain unmeasured. These are synthetic local
+time before staging is requested remain unmeasured. The store counts a partial
+second as a whole one, so it can refuse less than one second before a deadline. These are synthetic local
 histories, not evidence about a deployed client.
 
 Test databases and SQLite sidecars use the shared private-directory fixture

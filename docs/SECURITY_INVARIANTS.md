@@ -116,7 +116,7 @@ operation separately. Terminal cleanup must release owned handoff artifacts.
 [Terminal tests](../apps/sessionctl/tests/terminal_chat.rs).
 Closing a local client cannot ensure remote erasure or revoke copies.
 These checks use supplied or laboratory time. The durable commit refuses a
-regressing elapsed clock. Expiry across system sleep or a regressing Unix clock
+regressing elapsed clock and [counts a partial second as a whole one](adr/0023-use-restartable-durable-capability-authorization-shadows.md#amendment-round-elapsed-time-up). Expiry across system sleep or a regressing Unix clock
 [remains open](plans/POLICY_BEFORE_CONTACT.md#current-clocks).
 
 ## SEC-010 · Claims stay within the evidence
