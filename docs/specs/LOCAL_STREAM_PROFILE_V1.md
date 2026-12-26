@@ -366,9 +366,13 @@ limit here.
 `I` and `E` are the invitation's issue and expiry times. The host sets `I` to
 its `U` when it signs. "Prompt" and "own close" mean `U` read just before that
 step. The [ready end](#ready-end) is defined above. All arithmetic must be
-checked. An overflow or underflow refuses the step and ends the run. The skew
-allowance is 5 seconds, as in today's in-memory request check. A
-[durable host](#in-memory-test-and-durable-client) does not allow it yet.
+checked. An overflow or underflow refuses the step and ends the run.
+
+This page proposes a skew allowance of 5 seconds for the issue times of the
+invitation and the request. For requests, today's in-memory check allows the
+same. A [durable host](#in-memory-test-and-durable-client) allows none, and would
+need a change to durable reservation. The KeyPackage is checked separately,
+against its own leaf lifetime.
 
 | Rule | Checked by | Last pass | First refusal |
 | --- | --- | --- | --- |
@@ -470,8 +474,8 @@ values, secrets or library errors:
 | Commit | Applied in one process, so it is never unknown while running | [One transaction](INVITER_JOIN_TRANSACTION_V1.md) for membership, approval, invitation use, replay record and Welcome |
 | After a crash | Everything is lost. Nobody can say whether a member was added. **Claim nothing.** | Recover the exact transaction and report it. The Welcome is never sent later, because its stream is gone. |
 | Replay memory | One request, then the run ends | Keep until the invitation ends |
-| Request from a guest with a fast clock | Accepted up to 5 s ahead | The current store [refuses any issue time](OPEN_PROTOCOL_PROFILE_V1.md#request-issue-time) it has not reached, so it does not yet meet this page |
-| Commit time | Recheck `now` just before the Add | Check under the write lock. The store [rounds elapsed time down](../plans/POLICY_BEFORE_CONTACT.md#rounding-elapsed-time) and can commit less than one second late, so it does not yet meet this page. |
+| Request from a guest with a fast clock | Accept it up to 5 s ahead | The same. Durable reservation now [refuses any issue time it has not reached](OPEN_PROTOCOL_PROFILE_V1.md#request-issue-time), an allowance of 0 s. Meeting this page needs a change there too. |
+| Commit time | Recheck `now` just before the Add | Apply the [clock rule](#one-clock-rule) under the write lock: round elapsed time up and read the Unix clock again. The store at `94b882e` does neither. Its rounding is [decided separately](../plans/POLICY_BEFORE_CONTACT.md#rounding-elapsed-time). Rounding up alone is not enough. The [second Unix reading](../plans/POLICY_BEFORE_CONTACT.md#time-at-durable-commit) is needed as well. |
 
 A durable guest is outside this profile. See the [guest proposal](GUEST_WELCOME_RECOVERY_V1.md).
 Neither column claims power-loss safety, rollback detection or secure erasure.
@@ -546,7 +550,7 @@ second implementation, and what counts as independent, stays open in
 
 | Gap | Answer | Still open |
 | --- | --- | --- |
-| G1 Clock | [Time](#time) | Durable commit rounding and request skew. Mailbox time, because there is no mailbox. |
+| G1 Clock | [Time](#time) | [Commit time and request skew](#in-memory-test-and-durable-client) on a durable host. Mailbox time, because there is no mailbox. |
 | G2 Link | [The stream](#the-stream) | Every network link |
 | G3 Transport binding | [The pair](#the-pair) | A value for Fast and a way to name an operator |
 | G4 Message body | [Messages](#messages) | Any other content |
