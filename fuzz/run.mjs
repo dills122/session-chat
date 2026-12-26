@@ -93,8 +93,8 @@ function replay(corpus, empty, reference) {
   const counts = result.stdout?.match(invitation
     ? /^units=(\d+) accepted=(\d+) distinct_refusals=(\d+)$/m
     : /^units=(\d+) outcomes=(\d+)$/m);
-  if (result.status !== 0 || !counts || (!empty && !coversBaseline(name, Number(counts[2])))) {
-    throw new Error('stable replay failed or missing seeded outcomes, reproduce locally');
+  if (result.status !== 0 || !counts || !coversBaseline(name, Number(counts[2]), empty)) {
+    throw new Error('stable replay failed or missing outcomes, reproduce locally');
   }
   metrics.units = Number(counts[1]);
   if (invitation) {
@@ -131,6 +131,7 @@ function trial(empty, reference) {
     initialCoverage: metric(/INITED\s+cov: (\d+)/), finalCoverage: metric(/DONE\s+cov: (\d+)/),
     peakMiB: metric(/stat::peak_rss_mb:\s+(\d+)/),
   };
+  if (!metrics.executions || !metrics.finalCoverage) throw new Error('discovery observed nothing');
   if (values.replay || values.compare) Object.assign(metrics, replay(corpus, empty, reference));
   console.log(JSON.stringify(metrics));
   return { corpus, units: metrics.units };

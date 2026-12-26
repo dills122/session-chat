@@ -27,6 +27,7 @@ it. Check the selected peer, the losing holder and the final member count.
 [ADR 0009](adr/0009-bind-admission-to-the-mls-key-package.md) ·
 [Holder tests](../crates/admission-capability/tests/capability_approval/holders.rs) ·
 [Two open reviews](../crates/admission-capability/tests/capability_approval/reviews.rs) ·
+[Admission histories](../crates/admission-capability/tests/admission_history.rs) ·
 [Alternating admission methods](../apps/sessionctl/tests/admission_sequence_model.rs).
 In that model only capability runs can add a member. Account review is simulated.
 A mistaken human choice can still admit the wrong person.
@@ -45,6 +46,7 @@ works only in the verifier that made it, even if another holds the same request.
 [Right secrets](../crates/session-transport/tests/unit/right_secrets.rs) ·
 [Paired durable rows](../apps/sessionctl/tests/unit/held_request.rs) ·
 [Two verifiers, one request](../crates/admission-capability/tests/capability_approval/replay_owner.rs) ·
+[Two verifiers, generated](../crates/admission-capability/tests/admission_history.rs) ·
 [Vault tests](../crates/session-storage/tests/vault_lifecycle.rs).
 Local adapters cannot establish the behavior of a hosted provider.
 
