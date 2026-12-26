@@ -1,8 +1,8 @@
 # storage-sqlcipher
 
 `storage-sqlcipher` is the first file-backed encrypted persistence adapter for
-the Session Chat protocol laboratory. It uses exact `rusqlite` 0.40.1 with
-bundled SQLCipher 4.14.0, vendored OpenSSL, and an externally supplied nonzero
+the Session Chat protocol laboratory. It uses exact `rusqlite` 0.42.0 with
+bundled SQLCipher 4.20.0, vendored OpenSSL, and an externally supplied nonzero
 32-byte raw key. The vendored provider removes the Windows dependency on an
 ambient `OPENSSL_DIR`; it does not make the resulting binaries reproducible.
 The adapter retains SQLCipher's default memory policy: cryptographic allocations
@@ -40,6 +40,51 @@ Retained tests cover a permissive umask, a live rollback journal, existing-file
 hardening, and main/sidecar symlink collisions. Windows continues to rely on inherited DACLs
 from a protected parent; arbitrary caller-supplied ACL validation remains a
 production blocker.
+
+### First open in a process
+
+SQLCipher sets itself up when a process first opens a database. `create` and
+`open` make the first caller open and key one empty in-memory database before any
+caller checks a path, reserves a file or uses the vault key. That database uses a
+fixed public key and holds nothing. Other callers wait only for this step. Once
+it has worked, later opens take no shared lock. If it fails, that call returns
+`Rejected` without touching the path, and a later call checks again. Nothing is
+retried.
+
+Opening alone is not enough. The pinned library reports itself ready before
+SQLCipher's own setup runs. If that setup fails, later opens still work and only
+keying fails. The library does not repeat the setup, so **every call is then
+refused until the process restarts**. No call reserves a file in that state.
+
+This is a mitigation for a [rare refusal](../../docs/evidence/generated-scenarios.md#intermittent-store-creation-refusal)
+whose cause is not confirmed. It has limits:
+
+- It orders only this crate. Code that uses `rusqlite` or SQLite directly in the
+  same process can still start the library first. In this repository that is the
+  fault VFS and the L2 verifier, both in checked builds only, and test fixtures.
+- It runs before the private-path checks, so waiting never comes between those
+  checks and the file they protect. It uses the default VFS, in memory, and
+  does not register, select or observe a named one.
+- It does not wait for a direct user that is still setting the library up. By our
+  reading of the source, keying fails at that point, so the call is refused before
+  it touches a path. This case is not tested.
+
+**A refused create can leave a file.** The main file is reserved before SQLCipher
+opens it. In the tested case, a blocked journal path refuses the call before
+anything is written. The empty file stays, and both `create` and `open` refuse
+that path until its owner removes it. Other paths work. The same block refuses
+an `open` without changing the existing database's bytes.
+
+**Later failures have no such guarantee.** A create may already have written
+data. An open can commit a schema migration and then report that the stored
+bounds do not match. Do not assume that a failed open left the old schema in
+place. This crate deletes nothing, because it cannot know that a file is safe to
+remove.
+
+```sh
+cargo test -p storage-sqlcipher --locked --offline --lib first_use
+cargo test -p storage-sqlcipher --locked --offline --test refused_open_residue
+```
 
 Schema version 3 retains the version-2 sole Welcome-outbox owner and adds one
 opaque versioned MLS client-identity record. Version 4 binds that record to one
@@ -152,7 +197,7 @@ cargo clippy -p storage-sqlcipher --all-targets --all-features --locked --offlin
 stops before the provider callback, then drops every handle and reopens the
 SQLCipher file. It checks authorization, invitation, MLS membership and Welcome
 rows before retry, after reopening, after recovery and after a fresh request.
-Replay it from the repository root. The second command must report 16 tests.
+Replay it from the repository root. Both commands must run tests and pass.
 
 ```sh
 cargo test -p storage-sqlcipher --all-features --locked --offline --lib commit_history -- --nocapture

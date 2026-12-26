@@ -2,6 +2,7 @@ use std::{
     future::Future,
     path::Path,
     pin::pin,
+    sync::atomic::{AtomicUsize, Ordering::SeqCst},
     task::{Context, Poll, Waker},
     time::{Duration, Instant},
 };
@@ -14,9 +15,10 @@ use session_crypto_mls::{
 };
 use session_protocol::{DepositCapability, LocalWelcomeDepositEndpoint, OpaqueEnvelope};
 use session_transport::{
-    CoordinatorOutcome, CoordinatorPolicy, DispatchControl, EnvelopeTransport,
+    CoordinatorError, CoordinatorOutcome, CoordinatorPolicy, DispatchControl, EnvelopeTransport,
     ExactWelcomeOutboxPort, LocalMailboxPolicy, LocalMemoryWelcomeTransport,
-    LocalV1DepositEndpointResolver, OutboxPortError, WelcomeDeliveryCoordinator, WelcomeOutboxPort,
+    LocalV1DepositEndpointResolver, OutboxPortError, RetryAdvice, TransportFailure,
+    TransportFailureCode, WelcomeDeliveryCoordinator, WelcomeOutboxPort,
 };
 use storage_sqlcipher::{
     InvitationState, InviterJoinTransaction, MAXIMUM_WELCOME_DELIVERY_ATTEMPTS, PersistenceFault,
@@ -710,6 +712,93 @@ fn ambiguous_prior_acceptance_retries_byte_identically_after_restart() {
             .expect("invitation state"),
         Some(InvitationState::Consumed)
     );
+}
+
+/// Reaches its deadline while the lease commits. The first two readings set the
+/// deadline and check it before the lease.
+struct SlowLease {
+    start: Instant,
+    limit: Duration,
+    readings: AtomicUsize,
+}
+
+impl DispatchControl for SlowLease {
+    fn monotonic_now(&self) -> Instant {
+        match self.readings.fetch_add(1, SeqCst) {
+            0 | 1 => self.start,
+            _ => self.start + self.limit,
+        }
+    }
+
+    fn wall_now_unix_seconds(&self) -> Option<u64> {
+        Some(NOW)
+    }
+
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn a_lease_that_outlasts_its_deadline_deposits_nothing_and_stays_deliverable() {
+    let database = TestDatabase::new("slow-lease");
+    let mut storage = SqlCipherStorage::create(&database.0, vault_key()).expect("storage created");
+    let mut adapter =
+        LocalMemoryWelcomeTransport::new(LocalMailboxPolicy::new(600, 1).expect("mailbox policy"))
+            .expect("local adapter");
+    let (endpoint, receive, _acknowledgement) = adapter
+        .create_welcome_mailbox(NOW + 300, NOW)
+        .expect("Welcome mailbox")
+        .into_parts();
+    let (_welcome, result) = commit_real_mls_inviter(
+        &storage,
+        SessionGroupId::new([5; 32]).expect("group id"),
+        endpoint.encode_canonical().expect("canonical endpoint"),
+        [31; 16],
+        PersistenceFault::None,
+    );
+    result.expect("inviter commit");
+
+    let limit = Duration::from_secs(1);
+    let coordinator = WelcomeDeliveryCoordinator::new(
+        CoordinatorPolicy::new(limit, 30, 65_536).expect("coordinator policy"),
+    );
+    let mut resolver = LocalV1DepositEndpointResolver;
+    let late = SlowLease {
+        start: Instant::now(),
+        limit,
+        readings: AtomicUsize::new(0),
+    };
+    assert_eq!(
+        ready(coordinator.run_once(&mut storage, &mut resolver, &mut adapter, &late)),
+        Err(CoordinatorError::Transport(TransportFailure::new(
+            TransportFailureCode::DeadlineExceeded,
+            RetryAdvice::Never,
+        )))
+    );
+    assert!(adapter.receive(&receive, NOW).expect("receive").is_none());
+    let outbox = |storage: &SqlCipherStorage| {
+        let recovery = storage
+            .recover_inviter(&TRANSACTION_ID)
+            .expect("recovery")
+            .expect("transaction");
+        (recovery.outbox_state, recovery.delivery_attempts)
+    };
+    // The attempt was spent, so the lease did commit before the deadline check.
+    assert_eq!(outbox(&storage), (WelcomeOutboxState::Pending, 1));
+
+    drop(storage);
+    let mut reopened = SqlCipherStorage::open(&database.0, vault_key()).expect("store reopens");
+    let on_time = TestControl {
+        monotonic_now: Instant::now(),
+        wall_now_unix_seconds: NOW,
+    };
+    assert_eq!(
+        ready(coordinator.run_once(&mut reopened, &mut resolver, &mut adapter, &on_time)),
+        Ok(CoordinatorOutcome::Accepted)
+    );
+    assert_eq!(outbox(&reopened), (WelcomeOutboxState::Delivered, 2));
+    assert!(adapter.receive(&receive, NOW).expect("receive").is_some());
 }
 
 #[test]
