@@ -173,6 +173,14 @@ and code. In the pinned source, the library reports itself ready shortly before
 SQLCipher's own setup ends. A caller in between could connect and then fail to
 set its key. That comes from reading the source, not from an observed run.
 
+**A matching failure in hosted CI.** The Linux coverage job for `70d6ebc` failed
+once in the [terminal chat tests](../../apps/sessionctl/tests/terminal_chat.rs).
+The host's store creation was refused while 21 tests shared one process. The same
+test passed in that commit's ordinary Linux job. The log shows no SQLite code or
+stage inside the store, so this fits the same refusal but does not prove it. It is
+the first one seen on Linux and through the chat path. The overlap came from
+parallel tests. A chat process opens one store at a time.
+
 `storage-sqlcipher` now finishes one in-memory open before any `create` or `open`
 touches a path. The [injected schedules](../../crates/storage-sqlcipher/tests/unit/first_use.rs)
 hold the first caller inside setup and check that a second one waits. A double
