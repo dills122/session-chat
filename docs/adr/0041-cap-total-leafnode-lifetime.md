@@ -95,5 +95,8 @@ These stay as they were:
 
 [Host and guest tests](../../crates/session-crypto-mls/tests/leaf_lifetime.rs)
 use a separate `mls-rs` client to make real leaves of each length, with
-effects checked after refusal. Every client here uses the same library, with
-time supplied by the test.
+effects checked after refusal. An
+[admission test](../../crates/admission-capability/tests/capability_admission/leaf_lifetime.rs)
+uses two [frozen public packages](../../crates/admission-capability/tests/fixtures/leaf-lifetime/README.md)
+to show that a refusal reserves nothing. Every client here uses the same
+library, with time supplied by the test.
