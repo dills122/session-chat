@@ -914,6 +914,14 @@ impl InMemoryInviterJoinStore {
         else {
             return Ok(None);
         };
+        // A named Welcome that cannot hold a whole lease is not eligible.
+        if only.is_some()
+            && self.commits.get(&transaction_id).is_some_and(|record| {
+                record.outbox_expires_at_unix_seconds < now_unix_seconds + lease_seconds
+            })
+        {
+            return Ok(None);
+        }
         let lease = self
             .lease_delivery(transaction_id, now_unix_seconds, lease_seconds)
             .map_err(map_outbox_port_error)?;
