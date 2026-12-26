@@ -50,5 +50,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "join_wire"
+path = "fuzz_targets/join_wire.rs"
+test = false
+doc = false
+bench = false
+
 [profile.release]
 overflow-checks = true

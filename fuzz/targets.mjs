@@ -20,10 +20,14 @@ export const targets = {
     feature: 'join-history',
     paths: ['crates/session-inviter-transaction/src/lib.rs', 'crates/session-inviter-transaction/Cargo.toml'],
   },
+  join_wire: {
+    crate: 'session-protocol', test: 'join_wire', limit: 64, baseline: 53,
+    paths: ['crates/session-protocol/src/protected_join.rs'],
+  },
 };
 
 // Stable replay counts accepted vectors for invitations and distinct
-// width pairs or model observations for generated scenarios.
+// width pairs, model observations or checked rules for generated scenarios.
 export function coversBaseline(name, count) {
   return count >= targets[name].baseline;
 }

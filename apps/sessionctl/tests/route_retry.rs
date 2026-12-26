@@ -24,8 +24,8 @@ use session_transport::{
     BindingFingerprint, ConfiguredRouteV1, CoordinatorError, CoordinatorOutcome, CoordinatorPolicy,
     DepositEndpointResolver, DepositReceipt, DepositRequest, DepositRight, DispatchControl,
     EndpointResolutionError, EnvelopeDelivery, EnvelopeDeposit, InvitationRouteV1,
-    LocalRoutePolicyV1, ProviderRouteV1, RealmRouteV1, RetryAdvice, RouteInputsV1, RouteRefusalV1,
-    RoutedWelcomeV1, TransportFailure, TransportFailureCode, TransportProfileId,
+    LocalRoutePolicyV1, ProviderRouteV1, RealmRouteV1, RetryAdvice, RouteInputsV1, RoutePermitV1,
+    RouteRefusalV1, RoutedWelcomeV1, TransportFailure, TransportFailureCode, TransportProfileId,
     WelcomeDeliveryCoordinator, decide_route_v1,
 };
 use storage_sqlcipher::{
@@ -282,13 +282,17 @@ fn key() -> VaultKey {
 /// Commits one real MLS Add with its Welcome in the durable outbox, then copies
 /// that row under other IDs. One store holds one client identity, so a second
 /// real commit is not possible here.
-fn committed_store(now: u64) -> (TestDatabase, SqlCipherStorage) {
+fn committed_store(
+    now: u64,
+    invitation_id: [u8; 16],
+    group_id: [u8; 32],
+) -> (TestDatabase, SqlCipherStorage) {
     let database = TestDatabase::new("route-retry");
     let storage = SqlCipherStorage::create(&database.0, key()).unwrap();
     storage
-        .seed_reservation([1; 16], [2; 64], [3; 16], now + 300, now)
+        .seed_reservation(invitation_id, [2; 64], [3; 16], now + 300, now)
         .unwrap();
-    let group_id = SessionGroupId::new([5; 32]).unwrap();
+    let group_id = SessionGroupId::new(group_id).unwrap();
     let alice = create_durable_client_with_storage(
         group_id,
         storage.clone(),
@@ -314,7 +318,7 @@ fn committed_store(now: u64) -> (TestDatabase, SqlCipherStorage) {
     let committed = addition.stage_and_write_to_storage(&mut group, |binding| {
         let transaction = InviterJoinTransaction::new_bound(
             TRANSACTION_ID,
-            [1; 16],
+            invitation_id,
             [2; 64],
             [3; 16],
             [6; 32],
@@ -353,6 +357,12 @@ fn committed_store(now: u64) -> (TestDatabase, SqlCipherStorage) {
     (database, storage)
 }
 
+fn coordinator() -> WelcomeDeliveryCoordinator {
+    WelcomeDeliveryCoordinator::new(
+        CoordinatorPolicy::new(WAIT, LEASE_SECONDS, MAX_WIRE_OBJECT_BYTES as u64).unwrap(),
+    )
+}
+
 fn trace(outages: usize, steps: &[Step]) -> Vec<Observed> {
     // The Fast service checks expiry against the system clock.
     let start = SystemTime::now()
@@ -362,12 +372,10 @@ fn trace(outages: usize, steps: &[Step]) -> Vec<Observed> {
     let runtime = Runtime::new().unwrap();
     let original = Operator::start(&runtime, outages, start);
     let other = Operator::start(&runtime, 0, start);
-    let (database, storage) = committed_store(start);
+    let (database, storage) = committed_store(start, [1; 16], [5; 32]);
     let mut storage = Some(storage);
     let permit = decide_route_v1(inputs(Route::Original, original.address.id(), start)).unwrap();
-    let coordinator = WelcomeDeliveryCoordinator::new(
-        CoordinatorPolicy::new(WAIT, LEASE_SECONDS, MAX_WIRE_OBJECT_BYTES as u64).unwrap(),
-    );
+    let coordinator = coordinator();
     let mut connects = 0;
     let mut observed = Vec::new();
     for step in steps {
@@ -501,6 +509,73 @@ fn a_route_removed_after_a_request_blocks_retry_but_keeps_exposure_visible() {
             row(refused(RouteRefusalV1::RouteChanged), 1, Pending),
             row(refused(RouteRefusalV1::ProviderIncompatible), 1, Pending),
             row(ACCEPTED, 2, Delivered),
+        ]
+    );
+}
+
+/// The allowed half of an operator change. The first session stays with its
+/// original operator. A second one, with its own invitation, group, KeyPackage,
+/// mailbox rights and route binding, may use the other operator.
+#[test]
+fn a_fresh_session_may_use_the_operator_an_open_session_refused() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let runtime = Runtime::new().unwrap();
+    let original = Operator::start(&runtime, 1, now);
+    let other = Operator::start(&runtime, 0, now);
+    let coordinator = coordinator();
+    let first_route = decide_route_v1(inputs(Original, original.address.id(), now)).unwrap();
+    let fresh_route = decide_route_v1(inputs(OtherOperator, other.address.id(), now)).unwrap();
+    let (_first_database, mut first) = committed_store(now, [1; 16], [5; 32]);
+    let (_fresh_database, mut fresh) = committed_store(now, [12; 16], [13; 32]);
+
+    let attempt = |permit: &RoutePermitV1, route, store: &mut SqlCipherStorage, tick| {
+        let operator = if route == OtherOperator {
+            &other
+        } else {
+            &original
+        };
+        let mut adapter = Reconnecting {
+            operator: operator.address.clone(),
+            connects: 0,
+        };
+        let decision = runtime.block_on(coordinator.run_once_on_route(
+            RoutedWelcomeV1 {
+                transaction_id: &TRANSACTION_ID,
+                bound: Some(permit.binding()),
+            },
+            inputs(route, operator.address.id(), now + tick),
+            store,
+            &mut Resolver::to(operator),
+            &mut adapter,
+            &Control(now + tick),
+        ));
+        let record = store.recover_inviter(&TRANSACTION_ID).unwrap().unwrap();
+        (
+            decision,
+            adapter.connects,
+            [original.arrivals(), other.arrivals()],
+            record.outbox_state,
+        )
+    };
+
+    assert_eq!(
+        [
+            attempt(&first_route, Original, &mut first, 0),
+            attempt(&first_route, OtherOperator, &mut first, 1),
+            attempt(&fresh_route, OtherOperator, &mut fresh, 2),
+            attempt(&fresh_route, Original, &mut fresh, 3),
+            attempt(&first_route, Original, &mut first, 4),
+        ],
+        [
+            (outage(), 1, [1, 0], Pending),
+            (refused(RouteRefusalV1::RouteChanged), 0, [1, 0], Pending),
+            (ACCEPTED, 1, [1, 1], Delivered),
+            // The rule follows the session, not a preferred operator.
+            (refused(RouteRefusalV1::RouteChanged), 0, [1, 1], Delivered),
+            (ACCEPTED, 1, [2, 1], Delivered),
         ]
     );
 }

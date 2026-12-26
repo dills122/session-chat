@@ -269,6 +269,24 @@ fn malformed_expired_and_oversized_key_packages_fail_before_membership()
     Ok(())
 }
 
+/// The package starts at its creation second. A host whose clock is behind
+/// refuses it, whatever skew the request policy allows.
+#[test]
+fn key_package_validity_has_no_allowance_for_a_slower_clock() -> Result<(), MlsAdapterError> {
+    let key_package = create_client()?.generate_key_package(NOW)?;
+    let accepted_at = |now| {
+        create_key_package_validator()
+            .validate_key_package(key_package.as_bytes(), now)
+            .is_ok()
+    };
+    assert_eq!(
+        [NOW - 1, NOW, NOW + 3_600, NOW + 3_601].map(accepted_at),
+        [false, true, true, false]
+    );
+
+    Ok(())
+}
+
 #[test]
 fn abandoned_add_is_releasable_and_expired_add_fails_closed() -> Result<(), MlsAdapterError> {
     let alice = create_client()?;
@@ -404,6 +422,80 @@ fn update_and_reordered_or_temporarily_lost_messages_recover_safely() -> Result<
     assert_eq!(
         bob_group.process_message(alice_group.encrypt_application_message(b"recovered")?)?,
         IncomingMessage::Application(b"recovered".to_vec())
+    );
+
+    Ok(())
+}
+
+/// Reads the header RFC 9420 leaves outside encryption on both message formats.
+fn visible_group_and_epoch(message: &[u8]) -> ([u8; 32], u64) {
+    assert_eq!(message[4], 32, "one-byte length of a 32-byte group ID");
+    (
+        message[5..37].try_into().expect("group ID"),
+        u64::from_be_bytes(message[37..45].try_into().expect("epoch")),
+    )
+}
+
+/// Records what the current build exposes to whoever holds an envelope.
+/// It describes library defaults and does not choose them for a profile.
+#[test]
+fn current_framing_shows_group_and_epoch_and_leaves_commits_unencrypted()
+-> Result<(), MlsAdapterError> {
+    const KEY_PACKAGE: [u8; 4] = [0, 1, 0, 5];
+    const WELCOME: [u8; 4] = [0, 1, 0, 3];
+    const PRIVATE_MESSAGE: [u8; 4] = [0, 1, 0, 2];
+    const PUBLIC_MESSAGE: [u8; 4] = [0, 1, 0, 1];
+    // Member sender, leaf 0, empty authenticated data, Commit content.
+    const COMMIT_FROM_LEAF_ZERO: [u8; 7] = [1, 0, 0, 0, 0, 0, 3];
+    // Application content, empty authenticated data.
+    const APPLICATION: [u8; 2] = [1, 0];
+
+    let group_id = *group_id().as_bytes();
+    let alice = create_client()?;
+    let bob = create_client()?;
+    let key_package = bob.generate_key_package(NOW)?;
+    assert_eq!(key_package.as_bytes()[..4], KEY_PACKAGE);
+    let admission =
+        create_key_package_validator().validate_key_package(key_package.as_bytes(), NOW)?;
+    let mut alice_group = alice.create_group(SessionGroupId::new(group_id)?, NOW)?;
+    let welcome = alice_group
+        .prepare_add(admission, NOW)?
+        .apply()?
+        .into_welcome();
+    assert_eq!(welcome.as_bytes()[..4], WELCOME);
+    assert!(!welcome.as_bytes().windows(32).any(|part| part == group_id));
+    let mut bob_group = bob.join_group(welcome, NOW)?;
+
+    let text = b"synthetic text";
+    let message = alice_group.encrypt_application_message(text)?;
+    let bytes = message.as_bytes();
+    assert_eq!(bytes[..4], PRIVATE_MESSAGE);
+    assert_eq!(visible_group_and_epoch(bytes), (group_id, 1));
+    assert_eq!(bytes[45..47], APPLICATION);
+    assert!(!bytes.windows(text.len()).any(|part| part == text));
+    assert_eq!(
+        bob_group.process_message(message)?,
+        IncomingMessage::Application(text.to_vec())
+    );
+
+    let update = alice_group.prepare_epoch_update(NOW)?.apply()?;
+    let bytes = update.commit().as_bytes();
+    assert_eq!(bytes[..4], PUBLIC_MESSAGE);
+    assert_eq!(visible_group_and_epoch(bytes), (group_id, 1));
+    assert_eq!(bytes[45..52], COMMIT_FROM_LEAF_ZERO);
+    assert_eq!(
+        bob_group.process_message(update.into_commit())?,
+        IncomingMessage::EpochAdvanced
+    );
+
+    let removal = alice_group.prepare_remove_peer(NOW)?.apply()?;
+    let bytes = removal.commit().as_bytes();
+    assert_eq!(bytes[..4], PUBLIC_MESSAGE);
+    assert_eq!(visible_group_and_epoch(bytes), (group_id, 2));
+    assert_eq!(bytes[45..52], COMMIT_FROM_LEAF_ZERO);
+    assert_eq!(
+        bob_group.process_message(removal.into_commit())?,
+        IncomingMessage::Removed
     );
 
     Ok(())

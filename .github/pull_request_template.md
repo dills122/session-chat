@@ -24,6 +24,11 @@ For lifecycle or parser changes, name the invariant, the [model or corpus](https
 you exercised, and any uncovered cases. Include a sanitized replay command
 for new regressions and measured runtime when changing exploration budgets.
 
+For a [protocol foundation](https://github.com/dills122/session-chat/blob/master/docs/GENERATED_TESTING.md#when-a-change-touches-a-protocol-foundation),
+give the rule and its owner, one success and each refusal, the effects that must
+not happen, the control that passes, the broken double that fails, and what
+stays untested. Label behavior the contract does not settle as observed.
+
 List exact local commands and results, including anything that could not run:
 
 ```text

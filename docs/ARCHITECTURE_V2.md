@@ -61,6 +61,10 @@ client interoperability.
 | Has membership committed? | Each client's durable transaction owner for its own state | Exact recovery after an interrupted write without repeating Add |
 | Who can deliver or collect an item? | Service-specific, scoped deposit, receive and acknowledgement rights | Foreign rights fail even if an opaque identifier is known |
 
+The [open protocol profile](specs/OPEN_PROTOCOL_PROFILE_V1.md) (proposed)
+turns this table into roles, exact versions and histories an author can run.
+It also lists what still blocks a second client.
+
 These are conformance targets. Local policy across profiles, verified
 recipients and durable remote mailboxes remain open. A second client may
 reuse the Rust core or implement the same versioned protocol. Test agreement

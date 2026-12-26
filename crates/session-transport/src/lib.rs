@@ -10,6 +10,10 @@ mod lifecycle;
 mod outbox_port;
 mod profile;
 mod receive_state;
+// Test-only, so it stays outside `src` and out of production coverage.
+#[cfg(test)]
+#[path = "../tests/unit/right_secrets.rs"]
+mod right_secrets;
 mod route_policy;
 mod supervisor;
 

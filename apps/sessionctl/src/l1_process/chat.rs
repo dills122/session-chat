@@ -1,5 +1,9 @@
 //! Single-use two-party terminal session over the explicit Fast link.
 
+// Test-only, so it stays outside `src` and out of production coverage.
+#[cfg(test)]
+#[path = "../../tests/unit/approval_history.rs"]
+mod approval_history;
 mod reveal;
 mod route;
 

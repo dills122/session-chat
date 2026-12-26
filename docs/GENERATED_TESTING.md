@@ -28,6 +28,28 @@ envelope fields, sealed inbox histories and [interleaved join recovery](evidence
 Track domain outcomes alongside coverage points. Equal counter sets can hide
 different combinations of fields and different sequences of events.
 
+## When a change touches a protocol foundation
+
+Wire values, admission, membership, mailbox rights, routes, time and recovery
+are foundations. Before changing one, write down:
+
+1. **Rule and owner.** The contract line, its [SEC ID](SECURITY_INVARIANTS.md)
+   and the component that decides. If the contract is silent, say so. Do not
+   let a test choose the answer.
+2. **One success and each refusal**, with the exact boundary.
+3. **Properties computed separately** from production code.
+4. **Histories.** After every step check the result, the effects that must not
+   happen and the rights that remain.
+5. **Bytes, where a parser or encoder is involved.** Bounded seeds, a stable
+   replay test and a fuzz target registered in the selector.
+6. **Controls.** A valid case that must pass, and a broken double that must
+   fail at the intended observation.
+7. **Regressions and limits.** Keep the shortest failing case by name. List
+   what stays untested.
+
+Skip an item that does not apply and say why. The [profile histories](specs/OPEN_PROTOCOL_PROFILE_V1.md#generated-checks)
+show which cases already have generated checks.
+
 ## When to run discovery
 
 - **Every PR** runs deterministic examples and regressions in ordinary tests.
@@ -41,8 +63,8 @@ different combinations of fields and different sequences of events.
   repeatable control-only behavior and retain useful small synthetic examples.
 
 The [Linux workflow](../fuzz/README.md#hosted-comparison) implements this
-policy for signed v2 invitations, envelope encoding, sealed inbox histories
-and inviter join recovery.
+policy for signed v2 invitations, envelope encoding, protected join values,
+sealed inbox histories and inviter join recovery.
 Register new targets in [the selector](../fuzz/targets.mjs) and workflow paths.
 The shared Linux job installs tooling once and runs selected targets in sequence.
 When a target adds a native build, isolate it behind an optional fuzz feature
@@ -118,6 +140,39 @@ The extended run uses 512 histories of up to 48 parts. It is manual and has
 no scheduled job. An approval lost in a restart is rare in generated runs,
 so a named test covers it.
 
+### Replay admission time, Welcome mailbox and join values
+
+```sh
+cargo test --locked --offline -p sessionctl --lib approval_history
+cargo test --locked --offline -p admission-capability --test capability_admission timing::
+cargo test --locked --offline -p session-transport --test welcome_mailbox_model -- --nocapture
+cargo test --locked --offline -p session-transport --lib right_secrets
+cargo test --locked --offline -p session-protocol --test join_wire
+WELCOME_MAILBOX_MODEL_SEED=20261226 cargo test --locked --offline -p session-transport --test welcome_mailbox_model -- --ignored --exact extended_histories --nocapture
+```
+
+| Suite | What it tries | What it leaves open |
+| --- | --- | --- |
+| [Admission time](../crates/admission-capability/tests/capability_admission/timing.rs) | 132 combinations of issue, expiry, endpoint and package time, plus 240 clock steps across the opening and closing edges. No seed. | Time is supplied by the test. It records how the in-memory verifier's request skew and package lifetime combine and sets no skew policy. [Durable reservation](specs/OPEN_PROTOCOL_PROFILE_V1.md#request-issue-time) allows no skew. |
+| [Approval prompt](../apps/sessionctl/tests/unit/approval_history.rs) | All 1,262 combinations of up to two retries, a last line and a possible queued approval. 253 approve and 1,009 refuse, including early input, input handled late and input left unread. Another test reviews at 20 seconds, stays silent and must end at the original 60. No seed. | The host prompt alone, on a paused clock. A 30-second real-time stop only prevents a hang if the prompt loses its timer. No system sleep, and no evidence of what a person understood. The fixed `approval_clock` case in [chat.rs](../apps/sessionctl/src/l1_process/chat.rs) checks membership. |
+| [Welcome mailbox](../crates/session-transport/tests/welcome_mailbox_model.rs) | All 4,369 histories of up to three selected actions, then 64 generated histories of up to 24 parts. Nine broken doubles must fail. | One caller at a time, in memory, with time moving forward. |
+| [Right secrets](../crates/session-transport/tests/unit/right_secrets.rs) | Receive and acknowledgement rights carrying another right's secret, another mailbox's secret or one changed bit | A unit test, because callers cannot build such rights |
+| [Join values](../crates/session-protocol/tests/join_wire.rs) | 53 outcomes over time, package and ciphertext widths, compared with separately written bytes. Eight broken codecs must fail, including a matching encoder and decoder mistake that a round trip misses. | Serialization only. No encryption, expiry policy or package validity. |
+
+The extended mailbox run uses 512 histories of up to 48 parts. It is manual
+and has no scheduled job. For discovery on join values use the
+[fuzz driver](../fuzz/README.md#protected-join-values). A change to
+`protected_join.rs` selects that target. A change to the shared definitions
+in `session-protocol/src/lib.rs` runs only its stable tests.
+
+**Observed, not promised.** The mailbox contract does not settle these:
+
+- Unix time moving backward can make a right that was refused at its deadline
+  work again. The caller supplies the time and the mailbox keeps no high mark.
+- Acknowledging a letter that expired inside a live mailbox. The model accepts
+  either answer but no new effect.
+- Which refusal comes first when a request is both invalid and over capacity.
+
 ## Turn a failure into a regression
 
 - Record the revision, platform, toolchain, seed, limits, command and first
@@ -133,3 +188,5 @@ so a named test covers it.
 - In review, report the invariant, coverage gaps, the fault the test caught,
   exact commands and any unrun checks. Do not change a seed to clear a failure.
   See the [invitation pilot](evidence/invitation-model-pilot.md) for an example.
+- If a failure cannot be explained yet, record it as open with its counts and
+  unknowns, as for the [store creation refusal](evidence/generated-scenarios.md#intermittent-store-creation-refusal).

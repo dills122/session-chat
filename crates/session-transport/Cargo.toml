@@ -12,5 +12,8 @@ session-protocol = { version = "=0.1.0", path = "../session-protocol" }
 thiserror.workspace = true
 zeroize.workspace = true
 
+[dev-dependencies]
+proptest.workspace = true
+
 [lints]
 workspace = true

@@ -391,6 +391,17 @@ Assumptions:
   background work, in-process execution, and ambient network egress. The
   resulting enforcement record explicitly says the network is ambient; it
   does not turn a manifest into OS-enforced isolation or a Private profile.
+- The terminal's wire carries the local transport value while each client
+  binds Fast on its own. Peers cannot detect that they disagree. The value
+  grants no network permission.
+
+**Proposed, not in force:** [ADR 0040](adr/0040-require-a-complete-profile-for-interoperability.md)
+would give each network profile its own authenticated value and refuse any
+mismatch before membership. That would let a client detect a relabeled or
+downgraded route. New risks would be a wrong shared clock refusing valid
+sessions, a profile value revealing the client's choice to whoever reads the
+invitation, and pressure to accept the old value for compatibility. It would
+not hide metadata, prove an operator's behavior or identify the host.
 
 ### Trust boundary: local persistent storage and operating system
 
@@ -752,6 +763,18 @@ and interoperability tests, fuzzing, and safe failure on unrecoverable state.
 Backend selection must come from a compiled, reviewed allowlist for new
 sessions. Network-supplied code, arbitrary dynamic crypto plugins, and silent
 mid-session implementation or storage-format switching are prohibited.
+
+Whoever holds an envelope with an application message or commit can read its MLS
+group ID and epoch. Update and removal commits are signed but not encrypted
+under current library defaults. A mailbox operator could link the mailboxes that
+carry them. A Welcome shows neither value, so this header does not link a
+mailbox that holds only a Welcome. Timing, size or network address might. A
+relay on the Fast link sees encrypted traffic and connection metadata, not this
+header. The terminal has no mailbox and sends no commits. A [test](../crates/session-crypto-mls/tests/lifecycle.rs) records this
+framing. Padding, skipped-message and epoch-retention limits are also library
+defaults, [not reviewed choices](specs/OPEN_PROTOCOL_PROFILE_V1.md#mls-settings).
+Received commits are not checked for authenticated data. Only application
+messages with any are refused.
 
 Current isolated evidence covers bounded exact KeyPackage/Welcome/message
 parsing, retained KeyPackage ownership through Add and Welcome targeting,

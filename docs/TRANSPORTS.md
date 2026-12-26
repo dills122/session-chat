@@ -27,6 +27,10 @@ Content security and network-metadata privacy are separate properties:
 
 ## Selection and failure cases
 
+The [open protocol profile](specs/OPEN_PROTOCOL_PROFILE_V1.md#example-change-the-mailbox-operator)
+shows when an operator may change and what the current link lacks as a
+public format.
+
 Use [P01–P03 and D08](plans/FIRST_CONTACT_GAP_REVIEW.md) to test the
 [profile contract](specs/TRANSPORT_ABSTRACTION_V1.md). A host may start an
 endpoint before a guest appears. Check allowed effects separately on both

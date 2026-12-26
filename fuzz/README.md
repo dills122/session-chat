@@ -1,8 +1,8 @@
 # Coverage-guided tests
 
 This isolated, publish-disabled Cargo workspace uses libFuzzer to exercise
-the v2 invitation decoder, envelope encoding, sealed inbox histories and
-inviter join recovery.
+the v2 invitation decoder, envelope encoding, protected join values, sealed
+inbox histories and inviter join recovery.
 The invitation target shares the [contract checks](../crates/session-protocol/tests/support/invitation_decoder.rs)
 with ordinary tests. Production code and signature verification stay unchanged.
 Use disposable generated data only. Never supply live invitations or credentials.
@@ -26,13 +26,14 @@ check that a decoder returning only errors cannot pass.
 
 ## Generated scenarios
 
-The three scenario targets interpret small synthetic inputs as typed values
-or actions. Only locally encoded envelopes reach the decoder. All share
+The four scenario targets interpret small synthetic inputs as typed values
+or actions. No input bytes reach a decoder directly. All share
 their Rust checks and [hex seed files](seeds/) with ordinary tests.
 
 | Target | What the input selects | Stable replay requirement for a seeded run |
 | --- | --- | --- |
 | [envelope_encoding](../crates/session-protocol/tests/support/envelope_encoding.rs) | Up to 64 bytes. Big-endian two-byte payload length capped at 60 KiB, eight-byte expiry, 16-byte ID, then a repeating payload pattern. Missing fields default to zero and an absent pattern uses 0x5a. | All 15 combinations of five timestamp and three length widths. Check the expected header, byte order, payload and round trip. |
+| [join_wire](../crates/session-protocol/tests/support/join_wire.rs) | Up to 64 bytes. One order selector, two-byte package and ciphertext lengths including zero and one past each limit, eight-byte request expiry, issue time and endpoint expiry, then a pattern for identifiers and contents. | All 53 outcomes. See [protected join values](#protected-join-values). |
 | [inbox_history](../crates/session-storage/tests/support/inbox_history.rs) | Up to 32 actions. Each byte modulo eight chooses a short append (0–2), large append (3–5) for one of the same IDs, or a clock advance of one or three seconds (6–7). | All eight observations including retry, conflict, count and byte limits, expiry and ID reuse. Compare the append result, count, retained bytes and sealed state after every step. |
 | [join_history](../crates/session-inviter-transaction/tests/support/join_history.rs) | Up to 32 actions interleaving two inviter transactions, injected commit faults, delivery workers and virtual time. | All 18 outcomes. Check both recovery views, membership epochs, invitation consumption, the pending set and live delivery material after each step. |
 
@@ -42,12 +43,13 @@ It exercises the in-memory conformance model only. It cannot establish
 durability, live delivery or concurrent behavior.
 
 ```sh
-cargo test --locked --offline -p session-protocol -p session-storage --test envelope_encoding --test inbox_history
+cargo test --locked --offline -p session-protocol -p session-storage --test envelope_encoding --test join_wire --test inbox_history
 cargo test --locked --offline -p session-inviter-transaction --test join_history
 node --test fuzz/*.test.mjs
 node fuzz/run.mjs --target envelope_encoding --seconds 30 --seed 20261225 --compare
 node fuzz/run.mjs --target inbox_history --seconds 30 --seed 20261225 --compare
 node fuzz/run.mjs --target join_history --seconds 30 --seed 20261225 --compare
+node fuzz/run.mjs --target join_wire --seconds 30 --seed 20261225 --compare
 ```
 
 For a local replay use the corresponding test name and package, for example
@@ -58,6 +60,29 @@ SCENARIO_CORPUS=/path/to/run/corpus cargo test -p session-storage --locked --off
 
 See the [paired results](../docs/evidence/generated-scenarios.md) for the
 first control-only width combination and how it became a fixed example.
+
+### Protected join values
+
+The [join tests](../crates/session-protocol/tests/join_wire.rs) write the
+expected request, endpoint, protected object and associated data from the
+[v1 tables](../docs/specs/PROTECTED_CAPABILITY_JOIN_V1.md) and first match
+them to the [published vectors](../crates/session-protocol/tests/fixtures/join-v1/README.md).
+Both sender and receiver must derive the same associated data.
+
+| Outcomes | Count |
+| --- | ---: |
+| Issue time and request expiry widths | 15 |
+| Endpoint expiry before the request, or equal to it, by width | 20 |
+| Package and ciphertext length widths | 6 |
+| One refusal reason, from the constructor and the decoder | 7 |
+| A longer header than needed, refused in each variable field | 5 |
+
+An invalid value with several faults may be refused for any one of them.
+For this target `pairs` means neighbouring outcomes of one input, not
+events in time. The ciphertext is filler. Nothing is encrypted or opened,
+and package contents, reserved zero values and expiry policy are not covered.
+Changes to the shared error and code-point definitions run the stable tests
+only.
 
 ### Join recovery and delivery
 
@@ -136,11 +161,12 @@ The portable tests run in ordinary Rust jobs on all three platforms. The
 [Linux workflow](../.github/workflows/invitation-fuzz.yml) is independent of
 Gate. [Target selection](targets.mjs) uses the PR merge diff against its base.
 Storage changes run the inbox target. Envelope changes run encoding and
-inbox histories. Inviter transaction changes run join histories. The
+inbox histories. Protected join changes run join values. Inviter
+transaction changes run join histories. The
 `--prepare` step compiles only selected replay suites in the discovery job.
 Shared driver changes run all targets. A target absent from the base gets
 a paired baseline. Established targets run seeded discovery on matching PRs.
-Manual dispatch and the Monday 04:23 UTC benchmark compare all four targets.
+Manual dispatch and the Monday 04:23 UTC benchmark compare all five targets.
 Omitting `--target` selects `signed_invitation_v2`.
 
 ```sh
