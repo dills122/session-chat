@@ -3,6 +3,9 @@
 //! The Welcome comes from a real SQLCipher commit and travels through the Fast
 //! adapter over loopback. Operators count arrivals independently of the client.
 //! Loopback has no DNS, relay or lookup, so this says nothing about those.
+//!
+//! A second Welcome that sorts first stays pending throughout. No step may
+//! change it, because permission always names the other one.
 
 use std::{
     sync::{
@@ -12,17 +15,18 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use rusqlite::{Connection, params};
 use session_crypto_mls::{
     SessionGroupId, create_client, create_durable_client_with_storage, create_key_package_validator,
 };
 use session_protocol::{DepositCapability, LocalWelcomeDepositEndpoint, MAX_WIRE_OBJECT_BYTES};
 use session_transport::{
-    BindingFingerprint, CoordinatorError, CoordinatorOutcome, CoordinatorPolicy,
+    BindingFingerprint, ConfiguredRouteV1, CoordinatorError, CoordinatorOutcome, CoordinatorPolicy,
     DepositEndpointResolver, DepositReceipt, DepositRequest, DepositRight, DispatchControl,
     EndpointResolutionError, EnvelopeDelivery, EnvelopeDeposit, InvitationRouteV1,
     LocalRoutePolicyV1, ProviderRouteV1, RealmRouteV1, RetryAdvice, RouteInputsV1, RouteRefusalV1,
-    TransportFailure, TransportFailureCode, TransportProfileId, WelcomeDeliveryCoordinator,
-    decide_route_v1,
+    RoutedWelcomeV1, TransportFailure, TransportFailureCode, TransportProfileId,
+    WelcomeDeliveryCoordinator, decide_route_v1,
 };
 use storage_sqlcipher::{
     InviterJoinTransaction, MAXIMUM_WELCOME_DELIVERY_ATTEMPTS, PersistenceFault, SqlCipherStorage,
@@ -31,7 +35,7 @@ use storage_sqlcipher::{
 use test_private_dir::TestDatabase;
 use tokio::runtime::Runtime;
 use transport_iroh::{
-    FastDepositEndpoint, FastEndpointAddress, FastMailboxPolicy, IrohFastDelivery,
+    FastDepositEndpoint, FastEndpointAddress, FastEndpointId, FastMailboxPolicy, IrohFastDelivery,
     IrohFastEndpoint, IrohFastError, IrohFastMailboxService, MAX_FAST_FRAME_BYTES,
 };
 
@@ -39,6 +43,7 @@ const WAIT: Duration = Duration::from_secs(5);
 const LEASE_SECONDS: u64 = 5;
 const OUTBOX_LIFE: u64 = 120;
 const TRANSACTION_ID: [u8; 16] = [4; 16];
+const NEIGHBOUR_ID: [u8; 16] = [2; 16];
 
 /// Which route the client's current policy and provider describe.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,10 +53,21 @@ enum Route {
     OtherOperator,
 }
 
+/// Which component is set up for the other operator while the caller still
+/// describes the original one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Misplaced {
+    Nothing,
+    Adapter,
+    Resolver,
+    Both,
+}
+
 #[derive(Clone, Copy)]
 struct Step {
     tick: u64,
     route: Route,
+    misplaced: Misplaced,
     /// Close and reopen the durable store first.
     restart: bool,
     /// Whether this process still holds the original route binding.
@@ -62,8 +78,16 @@ const fn step(tick: u64, route: Route) -> Step {
     Step {
         tick,
         route,
+        misplaced: Misplaced::Nothing,
         restart: false,
         bound: true,
+    }
+}
+
+const fn misplaced(tick: u64, misplaced: Misplaced) -> Step {
+    Step {
+        misplaced,
+        ..step(tick, Route::Original)
     }
 }
 
@@ -71,6 +95,7 @@ const fn restarted(tick: u64, bound: bool) -> Step {
     Step {
         tick,
         route: Route::Original,
+        misplaced: Misplaced::Nothing,
         restart: true,
         bound,
     }
@@ -141,6 +166,21 @@ struct Reconnecting {
     connects: usize,
 }
 
+/// The route to one operator, identified by the endpoint key it answers with.
+fn route_to(operator: FastEndpointId) -> ProviderRouteV1 {
+    ProviderRouteV1::new(
+        IrohFastDelivery::manifest().unwrap(),
+        BindingFingerprint::from_bytes(*operator.as_bytes()).unwrap(),
+    )
+}
+
+impl ConfiguredRouteV1 for Reconnecting {
+    /// Read from the address that `deposit` dials.
+    fn configured_route(&self) -> Option<ProviderRouteV1> {
+        Some(route_to(self.operator.id()))
+    }
+}
+
 impl EnvelopeDeposit for Reconnecting {
     type DepositEndpoint = FastDepositEndpoint;
 
@@ -169,7 +209,26 @@ impl EnvelopeDeposit for Reconnecting {
 
 /// The store keeps only LocalV1 endpoints, so this maps one to the Fast right
 /// after the usual decoding and expiry checks.
-struct Resolver(FastDepositEndpoint);
+struct Resolver {
+    operator: FastEndpointId,
+    right: FastDepositEndpoint,
+}
+
+impl Resolver {
+    /// Takes both values from one operator, so they cannot disagree.
+    fn to(operator: &Operator) -> Self {
+        Self {
+            operator: operator.address.id(),
+            right: operator.right.clone(),
+        }
+    }
+}
+
+impl ConfiguredRouteV1 for Resolver {
+    fn configured_route(&self) -> Option<ProviderRouteV1> {
+        Some(route_to(self.operator))
+    }
+}
 
 impl DepositEndpointResolver<Reconnecting> for Resolver {
     fn resolve(
@@ -180,7 +239,7 @@ impl DepositEndpointResolver<Reconnecting> for Resolver {
         LocalWelcomeDepositEndpoint::decode_canonical(encoded)
             .ok()
             .filter(|endpoint| endpoint.expires_at_unix_seconds() > now)
-            .map(|_| DepositRight::from_provider(self.0.clone()))
+            .map(|_| DepositRight::from_provider(self.right.clone()))
             .ok_or(EndpointResolutionError::Rejected)
     }
 }
@@ -201,23 +260,17 @@ impl DispatchControl for Control {
     }
 }
 
-fn inputs(route: Route, now: u64) -> RouteInputsV1 {
+/// What the caller describes, which need not be what its adapter will do.
+fn inputs(route: Route, operator: FastEndpointId, now: u64) -> RouteInputsV1 {
     let profile = match route {
         Route::PrivateRequired => TransportProfileId::PrivateInteractiveV1,
         Route::Original | Route::OtherOperator => TransportProfileId::FastV1,
-    };
-    let configuration = match route {
-        Route::OtherOperator => [0xb2; 32],
-        Route::Original | Route::PrivateRequired => [0xa1; 32],
     };
     RouteInputsV1 {
         local: Some(LocalRoutePolicyV1::require(profile)),
         realm: RealmRouteV1::NotRequired,
         invitation: InvitationRouteV1::Silent,
-        provider: Some(ProviderRouteV1::new(
-            IrohFastDelivery::manifest().unwrap(),
-            BindingFingerprint::from_bytes(configuration).unwrap(),
-        )),
+        provider: Some(route_to(operator)),
         now_unix_seconds: Some(now),
     }
 }
@@ -226,7 +279,9 @@ fn key() -> VaultKey {
     VaultKey::new([7; 32]).unwrap()
 }
 
-/// Commits one real MLS Add with its Welcome in the durable outbox.
+/// Commits one real MLS Add with its Welcome in the durable outbox, then copies
+/// that row under other IDs. One store holds one client identity, so a second
+/// real commit is not possible here.
 fn committed_store(now: u64) -> (TestDatabase, SqlCipherStorage) {
     let database = TestDatabase::new("route-retry");
     let storage = SqlCipherStorage::create(&database.0, key()).unwrap();
@@ -276,6 +331,25 @@ fn committed_store(now: u64) -> (TestDatabase, SqlCipherStorage) {
         storage.stage_bound_inviter(binding, transaction, now, PersistenceFault::None)
     });
     assert!(committed.is_ok());
+    drop((group, alice, storage));
+    let connection = Connection::open(&database.0).unwrap();
+    connection
+        .execute_batch(&format!("PRAGMA key = \"x'{}'\";", "07".repeat(32)))
+        .unwrap();
+    for copy in [
+        "INSERT INTO reservations
+         SELECT ?1, generation, ?1, expires_at, state FROM reservations",
+        "INSERT INTO inviter_joins
+         SELECT ?1, ?1, generation, ?1, request_fingerprint, group_id, epoch_before,
+                epoch_after, approval_record, welcome, endpoint, outbox_expires_at,
+                outbox_state, delivery_attempts, maximum_delivery_attempts,
+                lease_generation, lease_id, lease_expires_at
+         FROM inviter_joins",
+    ] {
+        assert_eq!(connection.execute(copy, params![NEIGHBOUR_ID]), Ok(1));
+    }
+    drop(connection);
+    let storage = SqlCipherStorage::open(&database.0, key()).unwrap();
     (database, storage)
 }
 
@@ -290,7 +364,7 @@ fn trace(outages: usize, steps: &[Step]) -> Vec<Observed> {
     let other = Operator::start(&runtime, 0, start);
     let (database, storage) = committed_store(start);
     let mut storage = Some(storage);
-    let permit = decide_route_v1(inputs(Route::Original, start)).unwrap();
+    let permit = decide_route_v1(inputs(Route::Original, original.address.id(), start)).unwrap();
     let coordinator = WelcomeDeliveryCoordinator::new(
         CoordinatorPolicy::new(WAIT, LEASE_SECONDS, MAX_WIRE_OBJECT_BYTES as u64).unwrap(),
     );
@@ -306,16 +380,26 @@ fn trace(outages: usize, steps: &[Step]) -> Vec<Observed> {
             Route::OtherOperator => &other,
             Route::Original | Route::PrivateRequired => &original,
         };
+        let set_up = |wrong: Misplaced| {
+            if [wrong, Misplaced::Both].contains(&step.misplaced) {
+                &other
+            } else {
+                operator
+            }
+        };
         let mut adapter = Reconnecting {
-            operator: operator.address.clone(),
+            operator: set_up(Misplaced::Adapter).address.clone(),
             connects: 0,
         };
         let now = start + step.tick;
         let decision = runtime.block_on(coordinator.run_once_on_route(
-            step.bound.then(|| permit.binding()),
-            inputs(step.route, now),
+            RoutedWelcomeV1 {
+                transaction_id: &TRANSACTION_ID,
+                bound: step.bound.then(|| permit.binding()),
+            },
+            inputs(step.route, operator.address.id(), now),
             store,
-            &mut Resolver(operator.right.clone()),
+            &mut Resolver::to(set_up(Misplaced::Resolver)),
             &mut adapter,
             &Control(now),
         ));
@@ -323,6 +407,9 @@ fn trace(outages: usize, steps: &[Step]) -> Vec<Observed> {
         let recovery = store.recover_inviter(&TRANSACTION_ID).unwrap().unwrap();
         // Refusal or failure never undoes or repeats the membership commit.
         assert_eq!(recovery.epoch_after, 1);
+        let neighbour = store.recover_inviter(&NEIGHBOUR_ID).unwrap().unwrap();
+        let untouched = (neighbour.outbox_state, neighbour.delivery_attempts);
+        assert_eq!(untouched, (Pending, 0));
         observed.push(Observed {
             decision,
             connects,
@@ -413,6 +500,29 @@ fn a_route_removed_after_a_request_blocks_retry_but_keeps_exposure_visible() {
             row(refused(RouteRefusalV1::ProviderIncompatible), 1, Pending),
             row(refused(RouteRefusalV1::RouteChanged), 1, Pending),
             row(refused(RouteRefusalV1::ProviderIncompatible), 1, Pending),
+            row(ACCEPTED, 2, Delivered),
+        ]
+    );
+}
+
+/// The caller describes the original operator correctly each time. What the
+/// adapter would dial and what the resolver would hand over must agree too.
+#[test]
+fn a_component_set_up_for_another_operator_spends_and_contacts_nothing() {
+    let steps = [
+        step(0, Original),
+        misplaced(1, Misplaced::Adapter),
+        misplaced(2, Misplaced::Resolver),
+        misplaced(3, Misplaced::Both),
+        step(4, Original),
+    ];
+    assert_eq!(
+        replayed(1, &steps),
+        [
+            row(outage(), 1, Pending),
+            row(refused(RouteRefusalV1::RouteChanged), 1, Pending),
+            row(refused(RouteRefusalV1::RouteChanged), 1, Pending),
+            row(refused(RouteRefusalV1::RouteChanged), 1, Pending),
             row(ACCEPTED, 2, Delivered),
         ]
     );

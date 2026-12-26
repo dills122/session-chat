@@ -11,9 +11,15 @@ use session_inviter_transaction::{
 };
 use session_protocol::{LocalWelcomeDepositEndpoint, OpaqueEnvelope};
 use session_transport::{
-    CoordinatorError, CoordinatorOutcome, CoordinatorPolicy, EnvelopeTransport, LocalMailboxPolicy,
-    LocalMemoryWelcomeTransport, LocalV1DepositEndpointResolver, OutboxPortError,
-    TransportFailureCode, WelcomeDeliveryCoordinator, WelcomeOutboxPort,
+    AdapterExecutionV1, AdapterId, AdapterLimitsV1, AdapterManifestV1, AdapterOperationsV1,
+    AdapterVersionV1, BackgroundWorkV1, BindingFingerprint, ConfiguredRouteV1, CoordinatorError,
+    CoordinatorOutcome, CoordinatorPolicy, DepositEndpointResolver, DepositReceipt, DepositRequest,
+    DepositRight, DispatchControl, EgressDeclarationV1, EndpointResolutionError, EnvelopeDeposit,
+    EnvelopeTransport, ExactWelcomeOutboxPort, InternalRetryV1, InvitationRouteV1,
+    LocalMailboxPolicy, LocalMemoryWelcomeTransport, LocalRoutePolicyV1,
+    LocalV1DepositEndpointResolver, OutboxPortError, ProviderRouteV1, RealmRouteV1, RouteInputsV1,
+    RouteRefusalV1, RoutedWelcomeV1, TransportFailure, TransportFailureCode, TransportProfileId,
+    WelcomeDeliveryCoordinator, WelcomeOutboxPort, decide_route_v1,
 };
 
 const NOW: u64 = 1_700_000_000;
@@ -62,21 +68,31 @@ fn seeded_commit(
     store: &mut InMemoryInviterJoinStore,
     endpoint: &LocalWelcomeDepositEndpoint,
 ) -> Vec<u8> {
+    commit_as(store, endpoint, 0)
+}
+
+/// Commits transaction `[10 + n; 16]` for its own invitation and request.
+fn commit_as(
+    store: &mut InMemoryInviterJoinStore,
+    endpoint: &LocalWelcomeDepositEndpoint,
+    n: u8,
+) -> Vec<u8> {
+    let (invitation, request) = ([1 + 4 * n; 16], [3 + 4 * n; 16]);
     store
         .seed_reservation(
-            ReservedInvitation::new([1; 16], [2; 64], [3; 16], NOW + 300).expect("reservation"),
+            ReservedInvitation::new(invitation, [2; 64], request, NOW + 300).expect("reservation"),
             NOW,
         )
         .expect("reservation seeded");
-    let welcome = OpaqueEnvelope::new([8; 16], NOW + 180, vec![9; 32])
+    let welcome = OpaqueEnvelope::new([8 + n; 16], NOW + 180, vec![9 + n; 32])
         .expect("Welcome envelope")
         .encode_canonical()
         .expect("canonical Welcome");
     let commit = InviterJoinCommit::new(
-        [10; 16],
-        [1; 16],
+        [10 + n; 16],
+        invitation,
         [2; 64],
-        [3; 16],
+        request,
         [4; 32],
         vec![5; 16],
         7,
@@ -283,4 +299,177 @@ fn adapter_failure_returns_only_the_outbox_to_pending() {
         Some(InvitationState::Consumed)
     );
     assert_eq!(store.committed_count(), 1);
+}
+
+/// Both Welcomes are pending and the unnamed one sorts first.
+#[test]
+fn an_exact_lease_never_touches_the_other_pending_transaction() {
+    const FIRST: [u8; 16] = [10; 16];
+    const NAMED: [u8; 16] = [11; 16];
+    let (_adapter, endpoint, _receive) = local_composition();
+    let mut store = InMemoryInviterJoinStore::new(policy());
+    commit_as(&mut store, &endpoint, 0);
+    commit_as(&mut store, &endpoint, 1);
+    let state = |store: &InMemoryInviterJoinStore, id| {
+        let view = store.recover(id).expect("transaction retained");
+        (view.outbox_state, view.delivery_attempts)
+    };
+
+    assert!(matches!(
+        store.lease_exact(&[99; 16], NOW, 1),
+        Err(OutboxPortError::Conflict)
+    ));
+    assert!(matches!(
+        store.lease_exact(&NAMED, NOW, 0),
+        Err(OutboxPortError::Internal)
+    ));
+    assert_eq!(state(&store, &NAMED), (OutboxState::Pending, 0));
+
+    // The named budget runs out alone, and nothing falls through to the other.
+    for attempt in 0..3 {
+        let now = NOW + attempt;
+        let lease = store.lease_exact(&NAMED, now, 1).expect("lease").unwrap();
+        assert!(store.lease_exact(&NAMED, now, 1).expect("held").is_none());
+        store
+            .report_failed(lease.discard_payload())
+            .expect("failed");
+    }
+    assert_eq!(state(&store, &NAMED), (OutboxState::AttemptsExhausted, 3));
+    assert!(store.lease_exact(&NAMED, NOW + 3, 1).unwrap().is_none());
+    assert_eq!(state(&store, &FIRST), (OutboxState::Pending, 0));
+
+    // The unnamed lease still takes the first eligible Welcome.
+    let first = store.lease_next(NOW + 3, 1).expect("lease").unwrap();
+    store
+        .report_accepted(first.discard_payload(), NOW + 3)
+        .unwrap();
+    assert_eq!(state(&store, &FIRST), (OutboxState::Delivered, 1));
+}
+
+#[test]
+fn an_exact_lease_does_not_settle_another_transactions_lost_attempt() {
+    let (_adapter, endpoint, _receive) = local_composition();
+    let one_attempt = TransactionPolicy::new(4, 255, 4_096, 2_097_152, 65_536, 4_096, 1, 60)
+        .expect("one-attempt transaction policy");
+    let mut store = InMemoryInviterJoinStore::new(one_attempt);
+    commit_as(&mut store, &endpoint, 0);
+    commit_as(&mut store, &endpoint, 1);
+    let _lost_result = store
+        .lease_delivery([10; 16], NOW, 1)
+        .expect("last attempt");
+    let state = |store: &InMemoryInviterJoinStore| store.recover(&[10; 16]).unwrap().outbox_state;
+
+    assert!(store.lease_exact(&[11; 16], NOW + 1, 1).unwrap().is_some());
+    assert_eq!(state(&store), OutboxState::Leased);
+    assert!(store.lease_next(NOW + 1, 1).unwrap().is_none());
+    assert_eq!(state(&store), OutboxState::AttemptsExhausted);
+}
+
+fn local_route(configuration: u8) -> ProviderRouteV1 {
+    let manifest = AdapterManifestV1::new(
+        1,
+        AdapterId::new("session-chat.adapter.synthetic.v1").unwrap(),
+        AdapterVersionV1::new("0.1.0").unwrap(),
+        TransportProfileId::LocalV1,
+        AdapterLimitsV1::new(65_536, 4 * 1024 * 1024, 64, 0).unwrap(),
+        AdapterOperationsV1::DepositPollAcknowledge,
+        InternalRetryV1::CoordinatorOnly,
+        EgressDeclarationV1::None,
+        BackgroundWorkV1::None,
+        AdapterExecutionV1::InProcess,
+        1,
+    )
+    .unwrap();
+    ProviderRouteV1::new(
+        manifest,
+        BindingFingerprint::from_bytes([configuration; 32]).unwrap(),
+    )
+}
+
+/// The real LocalV1 mailbox or resolver, with its own configured route.
+struct Configured<T>(T, u8);
+
+impl<T> ConfiguredRouteV1 for Configured<T> {
+    fn configured_route(&self) -> Option<ProviderRouteV1> {
+        Some(local_route(self.1))
+    }
+}
+
+type Mailbox = Configured<LocalMemoryWelcomeTransport>;
+
+impl EnvelopeDeposit for Mailbox {
+    type DepositEndpoint = LocalWelcomeDepositEndpoint;
+
+    async fn deposit(
+        &mut self,
+        endpoint: &DepositRight<LocalWelcomeDepositEndpoint>,
+        request: DepositRequest,
+        control: &dyn DispatchControl,
+    ) -> Result<DepositReceipt, TransportFailure> {
+        EnvelopeDeposit::deposit(&mut self.0, endpoint, request, control).await
+    }
+}
+
+impl DepositEndpointResolver<Mailbox> for Configured<LocalV1DepositEndpointResolver> {
+    fn resolve(
+        &mut self,
+        encoded: &[u8],
+        now: u64,
+    ) -> Result<DepositRight<LocalWelcomeDepositEndpoint>, EndpointResolutionError> {
+        DepositEndpointResolver::<Mailbox>::resolve(&mut self.0, encoded, now)
+    }
+}
+
+/// Two Welcomes are pending and the other one sorts first. Permission for the
+/// second must deliver its bytes, spend its attempt and leave the first alone.
+#[test]
+fn a_gated_retry_delivers_only_the_transaction_it_was_permitted_for() {
+    let (adapter, endpoint, receive) = local_composition();
+    let mut store = InMemoryInviterJoinStore::new(policy());
+    commit_as(&mut store, &endpoint, 0);
+    let named = commit_as(&mut store, &endpoint, 1);
+    let mut adapter = Configured(adapter, 0xa1);
+    let mut resolver = Configured(LocalV1DepositEndpointResolver, 0xa1);
+    let current = RouteInputsV1 {
+        local: Some(LocalRoutePolicyV1::require(TransportProfileId::LocalV1)),
+        realm: RealmRouteV1::NotRequired,
+        invitation: InvitationRouteV1::Silent,
+        provider: Some(local_route(0xa1)),
+        now_unix_seconds: Some(NOW),
+    };
+    let permit = decide_route_v1(current.clone()).expect("original route");
+    let control = TestControl {
+        monotonic_now: Instant::now(),
+        wall_now_unix_seconds: NOW,
+    };
+    let refused = Err(CoordinatorError::Route(RouteRefusalV1::RouteChanged));
+    let accepted = Ok(CoordinatorOutcome::Accepted);
+    let idle = Ok(CoordinatorOutcome::Idle);
+    for (configured, expected, attempts) in
+        [(0xb2, refused, 0), (0xa1, accepted, 1), (0xa1, idle, 1)]
+    {
+        adapter.1 = configured;
+        let outcome = ready(coordinator().run_once_on_route(
+            RoutedWelcomeV1 {
+                transaction_id: &[11; 16],
+                bound: Some(permit.binding()),
+            },
+            current.clone(),
+            &mut store,
+            &mut resolver,
+            &mut adapter,
+            &control,
+        ));
+        assert_eq!(outcome, expected);
+        assert_eq!(
+            store.recover(&[11; 16]).unwrap().delivery_attempts,
+            attempts
+        );
+        let other = store.recover(&[10; 16]).unwrap();
+        assert_eq!(other.outbox_state, OutboxState::Pending);
+        assert_eq!(other.delivery_attempts, 0);
+    }
+    let received = adapter.0.receive(&receive, NOW).unwrap().expect("Welcome");
+    let expected = OpaqueEnvelope::decode_canonical(&named).unwrap();
+    assert_eq!(received.envelope(), &expected);
 }

@@ -85,3 +85,23 @@ pub trait WelcomeOutboxPort {
     /// Releases one failed exact lease according to owner-store retry policy.
     fn report_failed(&mut self, lease: Self::Lease) -> Result<(), OutboxPortError>;
 }
+
+/// An owner that can also lease one named Welcome and nothing else.
+///
+/// Permission to use a route covers one committed transaction. Route-checked
+/// delivery needs this port so that it cannot spend another transaction's
+/// attempt or send its Welcome on a route nobody checked for it.
+pub trait ExactWelcomeOutboxPort: WelcomeOutboxPort {
+    /// Leases only `transaction_id`, under the rules of
+    /// [`WelcomeOutboxPort::lease_next`].
+    ///
+    /// Every other transaction keeps its state, attempts and deadline. Returns
+    /// `None` when this one is not eligible, even if another is. A transaction
+    /// this owner never committed is a [`OutboxPortError::Conflict`].
+    fn lease_exact(
+        &mut self,
+        transaction_id: &[u8; 16],
+        now_unix_seconds: u64,
+        lease_seconds: u64,
+    ) -> Result<Option<LeasedWelcome<Self::Lease>>, OutboxPortError>;
+}
