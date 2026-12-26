@@ -1121,3 +1121,20 @@ fn an_exact_lease_does_not_settle_another_transactions_lost_attempt() {
         (WelcomeOutboxState::AttemptsExhausted, spent)
     );
 }
+
+/// The outbox expires at `NOW + 120`. A ten-second lease last fits at equality.
+#[test]
+fn an_exact_lease_that_cannot_fit_before_expiry_keeps_its_attempts() {
+    let (_database, mut storage) = two_pending("exact-lease-fit");
+    let untouched = (WelcomeOutboxState::Pending, 0);
+    let late = storage.lease_exact(&TRANSACTION_ID, NOW + 111, 10);
+    assert!(late.expect("lease transition").is_none());
+    assert_eq!(outbox(&storage, &TRANSACTION_ID), untouched);
+    let fits = storage.lease_exact(&TRANSACTION_ID, NOW + 110, 10);
+    assert!(fits.expect("lease transition").is_some());
+    assert_eq!(
+        outbox(&storage, &TRANSACTION_ID),
+        (WelcomeOutboxState::Leased, 1)
+    );
+    assert_eq!(outbox(&storage, &NEIGHBOUR_ID), untouched);
+}

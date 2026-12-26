@@ -473,3 +473,54 @@ fn a_gated_retry_delivers_only_the_transaction_it_was_permitted_for() {
     let expected = OpaqueEnvelope::decode_canonical(&named).unwrap();
     assert_eq!(received.envelope(), &expected);
 }
+
+/// The outbox expires at `NOW + 120` and the coordinator leases for ten
+/// seconds, so `NOW + 110` is the last time a whole lease fits.
+#[test]
+fn a_named_welcome_too_close_to_expiry_is_idle_and_keeps_its_attempts() {
+    let named = [11; 16];
+    let (adapter, endpoint, _receive) = local_composition();
+    let mut store = InMemoryInviterJoinStore::new(policy());
+    commit_as(&mut store, &endpoint, 0);
+    commit_as(&mut store, &endpoint, 1);
+    let untouched = [store.recover(&[10; 16]), store.recover(&named)];
+    assert!(store.lease_exact(&named, NOW + 111, 10).unwrap().is_none());
+    // The unnamed lease keeps its earlier answer for the same situation.
+    assert!(matches!(
+        store.lease_next(NOW + 111, 10),
+        Err(OutboxPortError::Conflict)
+    ));
+
+    let mut adapter = Configured(adapter, 0xa1);
+    let mut resolver = Configured(LocalV1DepositEndpointResolver, 0xa1);
+    let current = RouteInputsV1 {
+        local: Some(LocalRoutePolicyV1::require(TransportProfileId::LocalV1)),
+        realm: RealmRouteV1::NotRequired,
+        invitation: InvitationRouteV1::Silent,
+        provider: Some(local_route(0xa1)),
+        now_unix_seconds: Some(NOW),
+    };
+    let permit = decide_route_v1(current.clone()).expect("original route");
+    let control = TestControl {
+        monotonic_now: Instant::now(),
+        wall_now_unix_seconds: NOW + 111,
+    };
+    let outcome = ready(coordinator().run_once_on_route(
+        RoutedWelcomeV1 {
+            transaction_id: &named,
+            bound: Some(permit.binding()),
+        },
+        current,
+        &mut store,
+        &mut resolver,
+        &mut adapter,
+        &control,
+    ));
+    assert_eq!(outcome, Ok(CoordinatorOutcome::Idle));
+    assert_eq!([store.recover(&[10; 16]), store.recover(&named)], untouched);
+
+    // Equality still fits.
+    assert!(store.lease_exact(&named, NOW + 110, 10).unwrap().is_some());
+    assert_eq!(store.recover(&named).unwrap().delivery_attempts, 1);
+    assert_eq!(store.recover(&[10; 16]), untouched[0]);
+}
