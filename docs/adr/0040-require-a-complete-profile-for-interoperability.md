@@ -54,9 +54,9 @@ rejection tests before anyone adopts it. The main choices are:
 
 A network profile must choose its own values. It cannot reuse this pair.
 
-The pair grants no storage right to the guest and identifies nobody. A shared
-[lifetime ceiling](../specs/LOCAL_STREAM_PROFILE_V1.md#related-proposal-decided-separately)
-for all profiles is a separate proposal with its own decision record.
+The pair grants no storage right to the guest and identifies nobody. The shared
+lifetime ceiling for all profiles is decided separately in
+[ADR 0041](0041-cap-total-leafnode-lifetime.md).
 
 ## Consequences
 

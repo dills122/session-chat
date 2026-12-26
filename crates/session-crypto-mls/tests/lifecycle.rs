@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use session_crypto::{
     ApplicationMessage, MAX_APPLICATION_MESSAGE_BYTES, MessageEvent, MessageSession,
     MessageSessionError,
@@ -8,6 +10,9 @@ use session_crypto_mls::{
 };
 
 const NOW: u64 = 1_800_000_000;
+/// Lifetime our clients use. The library default of a year would be refused
+/// for its length alone and hide the rule a raw client is meant to exercise.
+const KEY_PACKAGE_LIFETIME: Duration = Duration::from_secs(3_600);
 
 fn group_id() -> SessionGroupId {
     SessionGroupId::new([0x77; 32]).expect("nonzero test group id")
@@ -540,36 +545,49 @@ fn otherwise_valid_key_package_with_leaf_extension_is_rejected() -> Result<(), M
     use mls_rs_crypto_awslc::AwsLcCryptoProvider;
 
     let suite = CipherSuite::CURVE25519_AES128;
-    let crypto = AwsLcCryptoProvider::with_enabled_cipher_suites(vec![suite]);
-    let provider = crypto
-        .cipher_suite_provider(suite)
-        .expect("selected ciphersuite");
-    let (secret, public) = provider.signature_key_generate().expect("signature key");
-    let identity = SigningIdentity::new(
-        BasicCredential::new(vec![0x22; 32]).into_credential(),
-        public,
-    );
     let extension_type = ExtensionType::from(0xF001);
-    let client = Client::builder()
-        .identity_provider(BasicIdentityProvider)
-        .crypto_provider(crypto)
-        .protocol_version(ProtocolVersion::MLS_10)
-        .extension_type(extension_type)
-        .signing_identity(identity, secret, suite)
-        .build();
-    let message = client
-        .generate_key_package_message(
-            ExtensionList::new(),
+    // The same client without the extension is the control.
+    for (leaf_extensions, accepted) in [
+        (ExtensionList::new(), true),
+        (
             ExtensionList::from(vec![Extension::new(extension_type, vec![1])]),
-            Some(NOW.into()),
-        )
-        .expect("otherwise valid extended KeyPackage");
-    let bytes = message.to_bytes().expect("serialize KeyPackage");
+            false,
+        ),
+    ] {
+        let crypto = AwsLcCryptoProvider::with_enabled_cipher_suites(vec![suite]);
+        let provider = crypto
+            .cipher_suite_provider(suite)
+            .expect("selected ciphersuite");
+        let (secret, public) = provider.signature_key_generate().expect("signature key");
+        let identity = SigningIdentity::new(
+            BasicCredential::new(vec![0x22; 32]).into_credential(),
+            public,
+        );
+        let mut builder = Client::builder()
+            .identity_provider(BasicIdentityProvider)
+            .crypto_provider(crypto)
+            .protocol_version(ProtocolVersion::MLS_10)
+            .key_package_lifetime(KEY_PACKAGE_LIFETIME);
+        if !accepted {
+            builder = builder.extension_type(extension_type);
+        }
+        let message = builder
+            .signing_identity(identity, secret, suite)
+            .build()
+            .generate_key_package_message(ExtensionList::new(), leaf_extensions, Some(NOW.into()))
+            .expect("otherwise valid KeyPackage");
+        let bytes = message.to_bytes().expect("serialize KeyPackage");
 
-    assert!(matches!(
-        create_key_package_validator().validate_key_package(&bytes, NOW),
-        Err(MlsAdapterError::RejectedKeyPackage)
-    ));
+        let result = create_key_package_validator().validate_key_package(&bytes, NOW);
+        assert_eq!(
+            result.map(|_| ()),
+            if accepted {
+                Ok(())
+            } else {
+                Err(MlsAdapterError::RejectedKeyPackage)
+            }
+        );
+    }
 
     Ok(())
 }
@@ -587,9 +605,17 @@ fn otherwise_valid_key_packages_with_open_ciphersuite_capabilities_are_rejected(
     use mls_rs_crypto_awslc::AwsLcCryptoProvider;
 
     let selected = CipherSuite::CURVE25519_AES128;
-    for advertised in [
-        vec![selected, CipherSuite::CURVE25519_CHACHA],
-        vec![selected, selected],
+    // The same client with only the selected suite is the control.
+    for (advertised, expected) in [
+        (vec![selected], Ok(())),
+        (
+            vec![selected, CipherSuite::CURVE25519_CHACHA],
+            Err(MlsAdapterError::RejectedKeyPackage),
+        ),
+        (
+            vec![selected, selected],
+            Err(MlsAdapterError::RejectedKeyPackage),
+        ),
     ] {
         let crypto = AwsLcCryptoProvider::with_enabled_cipher_suites(advertised);
         let provider = crypto
@@ -604,6 +630,7 @@ fn otherwise_valid_key_packages_with_open_ciphersuite_capabilities_are_rejected(
             .identity_provider(BasicIdentityProvider)
             .crypto_provider(crypto)
             .protocol_version(ProtocolVersion::MLS_10)
+            .key_package_lifetime(KEY_PACKAGE_LIFETIME)
             .signing_identity(identity, secret, selected)
             .build();
         let message = client
@@ -615,10 +642,8 @@ fn otherwise_valid_key_packages_with_open_ciphersuite_capabilities_are_rejected(
             .expect("otherwise valid KeyPackage");
         let bytes = message.to_bytes().expect("serialize KeyPackage");
 
-        assert!(matches!(
-            create_key_package_validator().validate_key_package(&bytes, NOW),
-            Err(MlsAdapterError::RejectedKeyPackage)
-        ));
+        let result = create_key_package_validator().validate_key_package(&bytes, NOW);
+        assert_eq!(result.map(|_| ()), expected);
     }
 
     Ok(())

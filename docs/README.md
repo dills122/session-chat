@@ -133,7 +133,8 @@ Later changes need their own evidence.
   [0012 Current MLS implementation](adr/0012-select-mls-rs-for-the-phase-1-laboratory.md),
   [0013 Provider-neutral message interface](adr/0013-use-a-provider-neutral-message-session-interface.md),
   [0031 Durable MLS Add binding](adr/0031-separate-transient-and-durable-mls-add-results.md),
-  [0033 One-shot transient MLS identities](adr/0033-make-transient-mls-identities-one-shot.md).
+  [0033 One-shot transient MLS identities](adr/0033-make-transient-mls-identities-one-shot.md),
+  [0041 Maximum leaf lifetime](adr/0041-cap-total-leafnode-lifetime.md).
 - Transport — [0010 Mailbox authority](adr/0010-use-right-specific-mailbox-capabilities.md),
   [0015 Profile-bound transport](adr/0015-bind-transport-adapters-to-versioned-profiles.md),
   [0024 Iroh Fast online link](adr/0024-use-iroh-for-the-fast-online-link.md),

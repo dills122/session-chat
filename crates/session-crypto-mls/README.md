@@ -24,7 +24,11 @@ The adapter currently provides:
   32-byte group identifiers supplied by the caller;
 - atomic one-shot transient identity use: one inviter group, or one KeyPackage
   followed by one Welcome attempt consumed before provider processing;
-- a one-hour KeyPackage lifetime checked against caller-supplied time;
+- a one-hour KeyPackage lifetime checked against caller-supplied time, and a
+  refusal of any KeyPackage leaf that lasts more than 3,600 seconds in total, in
+  a package the host validates or in the tree a guest joins
+  ([ADR 0041](../../docs/adr/0041-cap-total-leafnode-lifetime.md)). Loading a
+  stored group does not repeat this check;
 - a bounded external KeyPackage validator that returns a private, non-`Clone`
   value owning the exact validated message, reference, credential identity,
   and leaf signature key;

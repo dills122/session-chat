@@ -402,7 +402,8 @@ it, it must outlast the session, and it may last no more than 3,600 s.
 Starting it at `I − 5` for both leaves meets all three. A lifetime starting
 at the current time would fail. The pinned library's source also checks the
 *host's* leaf when the guest imports, so a guest one second slow would refuse
-a group the host had already committed. No test covers this yet.
+a group the host had already committed. A [test](../../crates/session-crypto-mls/tests/leaf_lifetime.rs)
+shows this for the current clients.
 
 The pinned generator sets `not_before` to the time it is given and always
 adds 3,600 s. Pass it `I − 5` when creating the KeyPackage and the group. Pass
@@ -500,18 +501,16 @@ Session end I + 1800      1a 77 35 9b 08                     in every message en
 The largest text body is 1,036 bytes. Calculated from the pinned padding rule,
 its envelope is 1,402 bytes. The three short bodies above all give 217.
 
-## Related proposal, decided separately
+## Related decision: lifetime ceiling
 
 RFC 9420 [section 7.2](https://www.rfc-editor.org/rfc/rfc9420.html#section-7.2)
-requires a maximum total LeafNode lifetime. We check only that a leaf is valid
-now ([section 7.3](https://www.rfc-editor.org/rfc/rfc9420.html#section-7.3)).
-A shared 3,600-second ceiling for every profile, including (1,1), is proposed
-in its own decision record. It counts the whole lifetime including any
-backdating, and would apply when a host validates a KeyPackage and when a
-guest checks the joined tree before use. Loading committed groups would not
-change. It would refuse packages that (1,1) accepts today. **It is not in
-force. Current behavior stays until that separate work is adopted.** The exact
-lifetime above already fits within it.
+requires a maximum total LeafNode lifetime.
+[ADR 0041](../adr/0041-cap-total-leafnode-lifetime.md) sets it to 3,600 seconds
+for every profile, including (1,1). It counts the whole lifetime including any
+backdating, and applies when a host validates a KeyPackage and when a guest
+checks the joined tree before use. Loading committed groups does not change.
+The exact lifetime above fits within it. That decision is in force separately
+and adopts nothing else on this page.
 
 ## Evidence before any claim
 

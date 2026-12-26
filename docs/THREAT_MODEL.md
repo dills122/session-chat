@@ -812,6 +812,22 @@ defaults, [not reviewed choices](specs/OPEN_PROTOCOL_PROFILE_V1.md#mls-settings)
 Received commits are not checked for authenticated data. Only application
 messages with any are refused.
 
+A KeyPackage that stays valid for a long time gives a stolen or forgotten init
+key more time to be used. The host and the guest each refuse a KeyPackage leaf
+that lasts more than 3,600 seconds in total
+([ADR 0041](adr/0041-cap-total-leafnode-lifetime.md)). What remains:
+
+- **The owner of a leaf writes its times.** The signature shows who wrote them,
+  not that they are true. Each side trusts its own clock, and the current
+  paths supply a fixed time.
+- **A leaf replaced by a key update has no lifetime.** A host can update first
+  and show the guest none, so the rule cannot limit how long a session lasts.
+- **A guest can refuse after the host has committed.** A hostile host can also
+  cause this on purpose and use up a transient guest's one attempt. The guest
+  then needs a new identity. It could already do that with a malformed Welcome.
+- **Stored groups are not checked again**, so recovery cannot strand a
+  committed member. A long leaf from another client would stay.
+
 Current isolated evidence covers bounded exact KeyPackage/Welcome/message
 parsing, retained KeyPackage ownership through Add and Welcome targeting,
 two-member roster enforcement, explicit prepare/apply and abandoned-pending

@@ -240,8 +240,13 @@ from the signed invitation, outer object, or HPKE contexts compares exactly.
 
 After canonical parsing, the inviter validates the exact KeyPackage through the
 selected provider and compares positions 11 through 17 with values extracted
-from that same owned provider-validated object. Only then may admission produce
-the private non-`Clone` value consumed directly by MLS Add.
+from that same owned provider-validated object. The package must be valid at the
+inviter's current time and last at most 3,600 seconds in total, including any
+backdating. Only then may admission produce the private non-`Clone` value
+consumed directly by MLS Add. The joiner applies the same maximum to every leaf
+in the joined tree that carries a lifetime
+([ADR 0041](../adr/0041-cap-total-leafnode-lifetime.md)). The limit changes no
+encoding.
 
 Successful HPKE open is only the capability-possession proof for this context.
 It does not approve the request, mutate invitation state, or establish
