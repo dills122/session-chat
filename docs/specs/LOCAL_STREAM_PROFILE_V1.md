@@ -201,9 +201,10 @@ membership. Only `ready` shows that the guest joined.
 
 #### Ready end
 
-Read `now` just before the Add in memory, or just before the durable commit
-call. The ready end is that value plus 30 seconds. The host keeps it in memory
-and never moves it, however long the commit or the store's answer takes.
+The ready end is a [wait](#one-clock-rule) of 30 seconds. It starts just before
+the Add in memory, or just before the durable commit call. The host keeps the
+end in memory and never moves it, however long the commit or the store's answer
+takes.
 
 From the ready end on, the host neither sends a Welcome nor accepts `ready`,
 even if the request is still live. Otherwise a guest could join a group whose host
@@ -211,7 +212,7 @@ has stopped waiting. The [store's recovery call](../../crates/storage-sqlcipher/
 does not return a commit time. A host that has lost the ready end must not
 send the Welcome or make up a new end.
 
-Example: the request ends at 120 and the commit call starts with `now` = 10, so
+Example: the request ends at 120 and the commit call starts with `U` = 10, so
 the ready end is 40. A store answer handled at 39 allows the Welcome. At 40 or
 45 it does not, and the host reports "committed, guest not ready".
 
@@ -337,26 +338,36 @@ and three seconds always refused.
 is ahead of the old anchor. Keeping that anchor would hide the time that
 passes next, and a later set-back could then extend a limit.
 
-**No wait outlasts its length.** Every later `now` is at least the earlier `now`
-plus the whole seconds elapsed since. An approval of 60 seconds has therefore
-ended once 60 seconds have elapsed, even if the Unix clock is corrected in
-between. With a steady clock, `now` can run up to one second ahead, which ends
-things early. So compare `now` with ends, but use `U` for the two "not from the
-future" checks, for `I` and for the request's issue time. A clock that jumps
-ahead can end a run early, and undoing a jump of three seconds or more ends it.
+**A wait ends at its starting `U` plus its length.** Approval, the ready end and
+`close` are waits. Fix that end once, then compare `now` with it like any other
+end. Do not start from `now`. It can already be ahead of `U`, and a short sleep
+could hide in that lead and lengthen the wait.
+
+This one end sets both bounds. A wait has ended once the Unix clock or the
+elapsed clock has moved on by its full length, whichever comes first. That
+covers a clock correction without sleep, and a sleep without a set-back. The
+invitation, request and session ends still apply and can end a wait sooner. The
+cost is time: with a steady clock a wait can end up to two seconds early, and up
+to three after an accepted set-back.
+
+Use `U` for the two "not from the future" checks, for `I` and for the request's
+issue time. Compare `now` with every end. A clock that jumps ahead can end a run
+early, and undoing a jump of three seconds or more ends it.
 
 If the computer sleeps, the elapsed clock may pause but the Unix clock moves
-on. The next reading moves the anchor, so ends still apply. This rule cannot
-detect a wrong clock at startup, or a sleep after which the Unix clock is set
-back before the next reading.
+on. `now` is never below `U`, so ends still apply. This rule cannot detect a
+wrong clock at startup, or a sleep that a set-back cancels out. That can hide
+any length if no reading falls between the two, and up to two seconds if the
+set-back was accepted first. Someone who controls both clocks controls every
+limit here.
 
 ### Limits and boundaries
 
 `I` and `E` are the invitation's issue and expiry times. The host sets `I` to
-its `U` when it signs. "Prompt" and "own close" mean `now` read just before
-that step. The [ready end](#ready-end) is defined above. All arithmetic must be
-checked for overflow and underflow. The skew allowance is the existing 5
-seconds.
+its `U` when it signs. "Prompt" and "own close" mean `U` read just before that
+step. The [ready end](#ready-end) is defined above. All arithmetic must be
+checked. An overflow or underflow refuses the step and ends the run. The skew
+allowance is the existing 5 seconds.
 
 | Rule | Checked by | Last pass | First refusal |
 | --- | --- | --- | --- |
@@ -412,7 +423,7 @@ means behind the host.
 The last case cannot be repaired within the run. The host reports "committed,
 guest not ready". The next run starts fresh.
 
-Each clock history starts with both clocks at 0.
+Each clock history starts with both clocks at 0. Pairs are (elapsed, Unix).
 
 | Clock history | Elapsed | Unix | Result |
 | --- | ---: | ---: | --- |
@@ -422,7 +433,8 @@ Each clock history starts with both clocks at 0.
 | Slept for 300 s | 200 | 500 | `now` = 500 |
 | Same sleep, then set back 62 s a minute later | 260 | 498 | Unknown. `least` is 560. |
 | Jumped to 1200, then corrected | 201 | 201 | Unknown. Ends. |
-| 1 s ahead at a prompt (100, 101), then corrected | 160 | 160 | `now` = 161. That prompt has ended. |
+| 1 s ahead at a prompt (100, 101), then corrected | 160 | 160 | `now` = 161. That prompt ended at 161. |
+| Prompt at (100.4, 100), then 0.6 s of sleep | 159.9 | 160 | `now` = 160. That prompt ended at 160. |
 
 ## When something fails
 
@@ -515,7 +527,7 @@ Nothing here is evidence yet. Each item needs a passing control first.
    a skipped, repeated and reordered message, a missing `close`, a commit and
    proposal after joining, and each clock history. Also cover a message
    envelope with a zero ID and with an expiry one second either side, and a
-   clock correction while a prompt is open. A new message under a repeated
+   clock correction and a short sleep during each wait. A new message under a repeated
    envelope ID must still be accepted.
 5. **A broken client per rule** that the tests must catch.
 6. **Unknown commit** on a durable host: one Add, no early Welcome, no Welcome

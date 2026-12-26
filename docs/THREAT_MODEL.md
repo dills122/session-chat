@@ -427,10 +427,12 @@ No client implements it. It would add these assumptions and limits:
   KeyPackage only. A complete replacement invitation is still valid and signed.
 - **Copied session state exposes the rest of that session.** One epoch means no
   key update. Short limits reduce the exposure and do not repair it.
-- **A wrong clock at startup is not detected.** Nor is a computer that slept if
-  its clock is set back before the next reading. During a run, a set-back of one
-  second is accepted and three seconds ends the run. Neither extends a wait.
-  A clock moved forward can end a run early.
+- **A wrong clock at startup is not detected.** Nor is a sleep that a set-back
+  of the clock cancels out, so the two together can lengthen a wait. During a
+  run, a set-back of one second is accepted and three seconds ends the run. A
+  set-back alone or a sleep alone does not lengthen a wait. A clock moved
+  forward can end a run early. Someone who controls both the Unix and the
+  elapsed clock controls every limit.
 - **One bad request ends the run.** That denies service cheaply, and is
   acceptable only because the parent process chooses both ends.
 - **The host can commit while the guest fails to join.** The guest cannot tell.
