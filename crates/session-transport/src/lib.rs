@@ -31,7 +31,7 @@ pub use contract::{
 pub use coordinator::{
     CoordinatorError, CoordinatorOutcome, CoordinatorPolicy, DepositEndpointResolver,
     EndpointResolutionError, LocalV1DepositEndpointResolver, MAX_COORDINATOR_LEASE_SECONDS,
-    WelcomeDeliveryCoordinator,
+    RoutedWelcomeV1, WelcomeDeliveryCoordinator,
 };
 pub use dispatch::{
     AcknowledgementRight, DepositRight, DispatchControl, DispatchObservation, EnvelopeDelivery,
@@ -48,7 +48,7 @@ pub use lifecycle::{
     ReceiveScopeFingerprint, ReceiveStateOwnershipV1, RotationId, RotationModeV1,
     RotationRequestV1, RotationRight,
 };
-pub use outbox_port::{LeasedWelcome, OutboxPortError, WelcomeOutboxPort};
+pub use outbox_port::{ExactWelcomeOutboxPort, LeasedWelcome, OutboxPortError, WelcomeOutboxPort};
 pub use profile::{
     AdapterExecutionV1, AdapterLimitsV1, AdapterManifestV1, AdapterOperationsV1, AdapterVersionV1,
     BackgroundWorkV1, BindingErrorV1, ContentSecurityClaimV1, EgressDeclarationV1,
@@ -62,8 +62,8 @@ pub use receive_state::{
     ReceiveStateOwnerPort, ResynchronizationReasonV1, ResynchronizationRequestV1,
 };
 pub use route_policy::{
-    InvitationRouteV1, LocalRoutePolicyV1, ProviderRouteV1, RealmRouteV1, RouteInputsV1,
-    RoutePermitV1, RouteRefusalV1, decide_retry_v1, decide_route_v1,
+    ConfiguredRouteV1, InvitationRouteV1, LocalRoutePolicyV1, ProviderRouteV1, RealmRouteV1,
+    RouteInputsV1, RoutePermitV1, RouteRefusalV1, decide_retry_v1, decide_route_v1,
 };
 pub use supervisor::{
     BlockingFutureSupervisor, CancellationHandle, SupervisionError, ThreadDispatchControl,
