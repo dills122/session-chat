@@ -1,19 +1,30 @@
+use std::{
+    sync::atomic::{AtomicUsize, Ordering::SeqCst},
+    time::{Duration, Instant},
+};
+
 use sessionctl::{
-    PhaseOneFaultPlan, PhaseOneFaultPoint, PhaseOneObservation, SessionCtlError,
+    MonotonicClock, PhaseOneFaultPlan, PhaseOneFaultPoint, PhaseOneObservation, SessionCtlError,
     run_phase_one_demo_with_faults,
 };
+
+/// The Welcome delivery's own limit in the headless flow.
+const WELCOME_LIMIT: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 struct RecordingFaultPlan {
     fault: Option<PhaseOneFaultPoint>,
     observations: Vec<PhaseOneObservation>,
+    /// Time that seems to pass while the Welcome lease commits. Real time never
+    /// counts, so a slow disk cannot replace the failure under test.
+    lease_takes: Duration,
 }
 
 impl RecordingFaultPlan {
     fn at(fault: PhaseOneFaultPoint) -> Self {
         Self {
             fault: Some(fault),
-            observations: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -26,6 +37,16 @@ impl PhaseOneFaultPlan for RecordingFaultPlan {
     fn observe(&mut self, observation: PhaseOneObservation) {
         self.observations.push(observation);
     }
+
+    fn welcome_clock(&self) -> MonotonicClock {
+        let (start, lease_takes) = (Instant::now(), self.lease_takes);
+        let readings = AtomicUsize::new(0);
+        // The first two readings set the deadline and check it before the lease.
+        Box::new(move || match readings.fetch_add(1, SeqCst) {
+            0 | 1 => start,
+            _ => start + lease_takes,
+        })
+    }
 }
 
 fn assert_coarse_failure(
@@ -33,7 +54,18 @@ fn assert_coarse_failure(
     expected_stage: &'static str,
     expected_observation: PhaseOneObservation,
 ) {
-    let mut plan = RecordingFaultPlan::at(fault);
+    assert_plan_failure(
+        RecordingFaultPlan::at(fault),
+        expected_stage,
+        expected_observation,
+    );
+}
+
+fn assert_plan_failure(
+    mut plan: RecordingFaultPlan,
+    expected_stage: &'static str,
+    expected_observation: PhaseOneObservation,
+) {
     let error = run_phase_one_demo_with_faults(&mut plan).expect_err("injected fault must fail");
 
     assert_eq!(error, SessionCtlError::Stage(expected_stage));
@@ -114,6 +146,32 @@ fn dropped_application_delivery_fails_closed_and_quiesces() {
         PhaseOneFaultPoint::FirstApplicationDelivery,
         "message receive",
         PhaseOneObservation::DroppedDeliveryObserved,
+    );
+}
+
+/// A Windows runner once failed the test above at "Welcome coordinator". A lease
+/// that commits in more than a second reproduces that. Both sides of the limit
+/// are fixed here, so a late lease still fails and an earlier one never does.
+#[test]
+fn only_a_lease_that_reaches_its_limit_hides_the_dropped_delivery() {
+    let dropped = |lease_takes| RecordingFaultPlan {
+        lease_takes,
+        ..RecordingFaultPlan::at(PhaseOneFaultPoint::FirstApplicationDelivery)
+    };
+    assert_plan_failure(
+        dropped(WELCOME_LIMIT - Duration::from_nanos(1)),
+        "message receive",
+        PhaseOneObservation::DroppedDeliveryObserved,
+    );
+
+    let mut late = dropped(WELCOME_LIMIT);
+    assert_eq!(
+        run_phase_one_demo_with_faults(&mut late),
+        Err(SessionCtlError::Stage("Welcome coordinator"))
+    );
+    assert_eq!(
+        late.observations,
+        [PhaseOneObservation::OrchestrationQuiescent]
     );
 }
 

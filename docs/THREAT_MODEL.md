@@ -403,6 +403,42 @@ sessions, a profile value revealing the client's choice to whoever reads the
 invitation, and pressure to accept the old value for compatibility. It would
 not hide metadata, prove an operator's behavior or identify the host.
 
+#### Local stream profile, proposed and not in force
+
+The [local stream profile](specs/LOCAL_STREAM_PROFILE_V1.md) would let two
+headless clients on one computer test the full exchange with synthetic data.
+No client implements it. It would add these assumptions and limits:
+
+- **The stream authenticates nobody.** Whoever holds the other end can send
+  bytes or cut it. The parent process, the operating system and equally
+  privileged programs can read it. MLS and HPKE protect content, not metadata.
+  Envelope IDs and expiry times can be changed on the way and grant nothing. A
+  receiver accepts only the exact expiry that it computes itself.
+- **Visible on the stream:** invitation and envelope IDs, the recipient
+  KeyPackage reference, group ID, epoch, issue and end times, sizes, direction
+  and timing. Sender leaf, sequence number and message kind are encrypted, but
+  an observer can work most of them out from the fixed order. The invitation,
+  its secret and the response secret must never be there. The
+  [full list](specs/LOCAL_STREAM_PROFILE_V1.md#what-someone-reading-the-stream-can-see)
+  is part of the contract.
+- **Comparison can be faked by the setup.** A test harness that copies the
+  value from the host's own output approves anyone. The host cannot detect it.
+- **Nobody's identity is verified.** The comparison ties approval to one
+  KeyPackage only. A complete replacement invitation is still valid and signed.
+- **Copied session state exposes the rest of that session.** One epoch means no
+  key update. Short limits reduce the exposure and do not repair it.
+- **A wrong clock at startup is not detected.** Nor is a sleep that a set-back
+  of the clock cancels out, so the two together can lengthen a wait. During a
+  run, a set-back of one second is accepted and three seconds ends the run. A
+  set-back alone or a sleep alone does not lengthen a wait. A clock moved
+  forward can end a run early. Someone who controls both the Unix and the
+  elapsed clock controls every limit.
+- **One bad request ends the run.** That denies service cheaply, and is
+  acceptable only because the parent process chooses both ends.
+- **The host can commit while the guest fails to join.** The guest cannot tell.
+  A durable host that learns too late that its commit succeeded sends no
+  Welcome, so this can also follow a slow store.
+
 ### Trust boundary: local persistent storage and operating system
 
 Device roots, MLS state, local history, caches, notifications, logs, crash
@@ -775,6 +811,22 @@ framing. Padding, skipped-message and epoch-retention limits are also library
 defaults, [not reviewed choices](specs/OPEN_PROTOCOL_PROFILE_V1.md#mls-settings).
 Received commits are not checked for authenticated data. Only application
 messages with any are refused.
+
+A KeyPackage that stays valid for a long time gives a stolen or forgotten init
+key more time to be used. The host and the guest each refuse a KeyPackage leaf
+that lasts more than 3,600 seconds in total
+([ADR 0041](adr/0041-cap-total-leafnode-lifetime.md)). What remains:
+
+- **The owner of a leaf writes its times.** The signature shows who wrote them,
+  not that they are true. Each side trusts its own clock, and the current
+  paths supply a fixed time.
+- **A leaf replaced by a key update has no lifetime.** A host can update first
+  and show the guest none, so the rule cannot limit how long a session lasts.
+- **A guest can refuse after the host has committed.** A hostile host can also
+  cause this on purpose and use up a transient guest's one attempt. The guest
+  then needs a new identity. It could already do that with a malformed Welcome.
+- **Stored groups are not checked again**, so recovery cannot strand a
+  committed member. A long leaf from another client would stay.
 
 Current isolated evidence covers bounded exact KeyPackage/Welcome/message
 parsing, retained KeyPackage ownership through Add and Welcome targeting,

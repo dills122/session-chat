@@ -85,7 +85,8 @@ KeyPackage reference is the selected ciphersuite's RFC 9420 hash reference over
 the canonical TLS-serialized KeyPackage; Session Chat does not define a second
 hash representation.
 
-The inviter verifies the KeyPackage signature, lifetime, version, ciphersuite,
+The inviter verifies the KeyPackage signature, current validity,
+[total lifetime](adr/0041-cap-total-leafnode-lifetime.md), version, ciphersuite,
 credential, and extension policy, extracts the credential identity and leaf
 signature key, and compares them with the proof before approval. The exact
 verified KeyPackage/reference must be passed unchanged to MLS Add. See ADR 0009.
