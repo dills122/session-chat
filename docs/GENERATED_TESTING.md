@@ -24,7 +24,8 @@ They cannot establish concurrency safety, durable recovery, human intent or
 live provider behavior. The [decoder measurements](evidence/invitation-fuzz-pilot.md)
 cover local discovery. The envelope matrix checks fixed wire examples.
 The [generated scenarios](../fuzz/README.md#generated-scenarios) vary typed
-envelope fields, sealed inbox histories and [interleaved join recovery](evidence/join-history.md).
+envelope fields, sealed inbox histories, [interleaved join recovery](evidence/join-history.md)
+and [capability admission with approval](evidence/admission-history.md).
 Track domain outcomes alongside coverage points. Equal counter sets can hide
 different combinations of fields and different sequences of events.
 
@@ -64,7 +65,7 @@ show which cases already have generated checks.
 
 The [Linux workflow](../fuzz/README.md#hosted-comparison) implements this
 policy for signed v2 invitations, envelope encoding, protected join values,
-sealed inbox histories and inviter join recovery.
+sealed inbox histories, inviter join recovery and admission with approval.
 Register new targets in [the selector](../fuzz/targets.mjs) and workflow paths.
 The shared Linux job installs tooling once and runs selected targets in sequence.
 When a target adds a native build, isolate it behind an optional fuzz feature
@@ -145,6 +146,7 @@ so a named test covers it.
 ```sh
 cargo test --locked --offline -p sessionctl --lib approval_history
 cargo test --locked --offline -p admission-capability --test capability_approval review -- --nocapture
+cargo test --locked --offline -p admission-capability --test admission_history
 cargo test --locked --offline -p sessionctl --lib held_request
 cargo test --locked --offline -p admission-capability --test capability_admission timing::
 cargo test --locked --offline -p session-crypto-mls --test leaf_lifetime
@@ -161,15 +163,16 @@ WELCOME_MAILBOX_MODEL_SEED=20261226 cargo test --locked --offline -p session-tra
 | [Leaf lifetime](../crates/session-crypto-mls/tests/leaf_lifetime.rs) | Eight total lifetimes at five clocks on each side, 40 cases for the host and 40 for the guest. 9 are accepted and 31 refused on each. Named cases cover backdating, the guest's own leaf, a key update, stored effects and loading. [Two frozen packages](../crates/admission-capability/tests/fixtures/leaf-lifetime/README.md) check that a refusal reserves nothing. No seed. | Both sides and the package maker use the same library. Time is supplied by the test. No clock skew rule and no limit on session length. |
 | [Approval prompt](../apps/sessionctl/tests/unit/approval_history.rs) | All 1,262 combinations of up to two retries, a last line and a possible queued approval. 253 approve and 1,009 refuse, including early input, input handled late and input left unread. Another test reviews at 20 seconds, stays silent and must end at the original 60. No seed. | The host prompt alone, on a paused clock. A 30-second real-time stop only prevents a hang if the prompt loses its timer. No system sleep, and no evidence of what a person understood. The fixed `approval_clock` case in [chat.rs](../apps/sessionctl/src/l1_process/chat.rs) checks membership. |
 | [Approval reviews](../crates/admission-capability/tests/capability_approval/review_model.rs) | All 29,274 useful histories of up to five actions on a small fake host with two invitations and a rival. Eleven broken hosts must fail, each at its shortest history. The [real host](../crates/admission-capability/tests/capability_approval/reviews.rs) runs 256 generated histories of up to 24 actions with the provider, registry and MLS, then every guest tries a Welcome. [Fixed cases](../crates/admission-capability/tests/capability_approval/replay_owner.rs) give a second verifier the same request. | One caller at a time, in memory. Restart is simulated and time is supplied. No evidence of what a person saw. |
+| [Admission histories](../crates/admission-capability/tests/admission_history.rs) | 35 named histories reach all 70 events with real HPKE, two verifiers, the registry, reviews and MLS. They cover foreign verifiers, reused IDs and nonces, exact deadlines, capacity, lost reviews, restart, abandoned and late Adds and nine altered requests, each with one fault. Then 128 fixed-seed variations. Ten broken hosts must fail. The model agrees with the approval review model on all 29,274 of its histories. The same checks are a [fuzz target](../fuzz/README.md#admission-and-approval). | One caller at a time, in memory. Restart is simulated and time is supplied. No SQLCipher. |
 | [Held requests](../apps/sessionctl/tests/unit/held_request.rs) | Fixed cases with two requests in one encrypted store: swapped rows, swapped answers, equal requests, reopening and the deadline. The right pair then commits. | Fixed cases only. The store does not check the approval record. |
 | [Welcome mailbox](../crates/session-transport/tests/welcome_mailbox_model.rs) | All 4,369 histories of up to three selected actions, then 64 generated histories of up to 24 parts. Nine broken doubles must fail. | One caller at a time, in memory, with time moving forward. |
 | [Right secrets](../crates/session-transport/tests/unit/right_secrets.rs) | Receive and acknowledgement rights carrying another right's secret, another mailbox's secret or one changed bit | A unit test, because callers cannot build such rights |
 | [Join values](../crates/session-protocol/tests/join_wire.rs) | 53 outcomes over time, package and ciphertext widths, compared with separately written bytes. Eight broken codecs must fail, including a matching encoder and decoder mistake that a round trip misses. | Serialization only. No encryption, expiry policy or package validity. |
 
 The extended mailbox and approval review runs use 512 histories of up to 48
-parts. They are manual and have no scheduled job. The approval binding adds no
-parser or byte format, so it has no fuzz target. For discovery on join values use the
-[fuzz driver](../fuzz/README.md#protected-join-values). A change to
+parts. They are manual and have no scheduled job. For discovery on
+[admission histories](../fuzz/README.md#admission-and-approval) and
+[join values](../fuzz/README.md#protected-join-values) use the fuzz driver. A change to
 `protected_join.rs` selects that target. A change to the shared definitions
 in `session-protocol/src/lib.rs` runs only its stable tests.
 
@@ -180,6 +183,12 @@ in `session-protocol/src/lib.rs` runs only its stable tests.
 - Acknowledging a letter that expired inside a live mailbox. The model accepts
   either answer but no new effect.
 - Which refusal comes first when a request is both invalid and over capacity.
+
+Admission leaves two such points open. The admission model accepts either:
+
+- Which refusal comes first when a request is both a replay and over capacity.
+- Whether a request verified in time may still open a review after its deadline.
+  Today it does. That review can never be approved.
 
 ## Turn a failure into a regression
 

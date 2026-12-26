@@ -12,10 +12,26 @@ cargo-fuzz = true
 [workspace]
 resolver = "3"
 
+# The same reviewed copy as the root workspace. Patches are not inherited.
+[patch.crates-io]
+mls-rs-crypto-awslc = { path = "../vendor/mls-rs-crypto-awslc" }
+
 [features]
+admission-history = [
+  "dep:admission-capability",
+  "dep:session-admission",
+  "dep:session-core",
+  "dep:session-crypto-hpke",
+  "dep:session-crypto-mls",
+]
 join-history = ["dep:session-inviter-transaction"]
 
 [dependencies]
+admission-capability = { path = "../crates/admission-capability", version = "=0.1.0", optional = true }
+session-admission = { path = "../crates/session-admission", version = "=0.1.0", optional = true }
+session-core = { path = "../crates/session-core", version = "=0.1.0", optional = true }
+session-crypto-hpke = { path = "../crates/session-crypto-hpke", version = "=0.1.0", optional = true }
+session-crypto-mls = { path = "../crates/session-crypto-mls", version = "=0.1.0", optional = true }
 session-inviter-transaction = { path = "../crates/session-inviter-transaction", version = "=0.1.0", optional = true }
 libfuzzer-sys = "=0.4.13"
 session-protocol = { path = "../crates/session-protocol", version = "=0.1.0" }
@@ -46,6 +62,14 @@ bench = false
 name = "join_history"
 path = "fuzz_targets/join_history.rs"
 required-features = ["join-history"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "admission_history"
+path = "fuzz_targets/admission_history.rs"
+required-features = ["admission-history"]
 test = false
 doc = false
 bench = false

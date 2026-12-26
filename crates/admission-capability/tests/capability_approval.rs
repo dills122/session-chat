@@ -1,3 +1,5 @@
+#[path = "capability_approval/history_agreement.rs"]
+mod history_agreement;
 #[path = "capability_approval/holders.rs"]
 mod holders;
 #[path = "capability_approval/review_model.rs"]

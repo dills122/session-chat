@@ -218,7 +218,7 @@ impl Model {
         }
     }
 
-    fn step(&mut self, action: Action) -> Outcome {
+    pub fn step(&mut self, action: Action) -> Outcome {
         match action {
             Submit(guest) => match self.slots[guest.slot()] {
                 _ if self.expired() => Outcome::Refused,
@@ -301,7 +301,7 @@ impl Model {
         }
     }
 
-    fn snapshot(&self) -> Snapshot {
+    pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             slots: self.slots.map(|phase| {
                 let added = match phase {
@@ -722,7 +722,7 @@ impl Host for FakeHost {
 const LONGEST: usize = 5;
 
 /// Every useful history up to `LONGEST` actions, shortest first.
-fn short_histories() -> Vec<Vec<Action>> {
+pub fn short_histories() -> Vec<Vec<Action>> {
     let mut all = Vec::new();
     let mut frontier = vec![(Vec::new(), Model::new())];
     for _ in 0..LONGEST {
