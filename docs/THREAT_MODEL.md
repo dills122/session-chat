@@ -412,10 +412,14 @@ No client implements it. It would add these assumptions and limits:
 - **The stream authenticates nobody.** Whoever holds the other end can send
   bytes or cut it. The parent process, the operating system and equally
   privileged programs can read it. MLS and HPKE protect content, not metadata.
+  Envelope IDs and expiry times can be changed on the way and grant nothing. A
+  receiver accepts only the exact expiry that it computes itself.
 - **Visible on the stream:** invitation and envelope IDs, the recipient
-  KeyPackage reference, group ID, epoch, issue and end times, sizes and
-  timing. The invitation, its secret and the response secret must never be
-  there. The [full list](specs/LOCAL_STREAM_PROFILE_V1.md#what-someone-reading-the-stream-can-see)
+  KeyPackage reference, group ID, epoch, issue and end times, sizes, direction
+  and timing. Sender leaf, sequence number and message kind are encrypted, but
+  an observer can work most of them out from the fixed order. The invitation,
+  its secret and the response secret must never be there. The
+  [full list](specs/LOCAL_STREAM_PROFILE_V1.md#what-someone-reading-the-stream-can-see)
   is part of the contract.
 - **Comparison can be faked by the setup.** A test harness that copies the
   value from the host's own output approves anyone. The host cannot detect it.
@@ -423,11 +427,15 @@ No client implements it. It would add these assumptions and limits:
   KeyPackage only. A complete replacement invitation is still valid and signed.
 - **Copied session state exposes the rest of that session.** One epoch means no
   key update. Short limits reduce the exposure and do not repair it.
-- **A wrong clock at startup is not detected.** A clock moved back during a run
-  ends the run. A clock moved forward can also end it.
+- **A wrong clock at startup is not detected.** Nor is a computer that slept if
+  its clock is set back before the next reading. During a run, a set-back of one
+  second is accepted and three seconds ends the run. Neither extends a wait.
+  A clock moved forward can end a run early.
 - **One bad request ends the run.** That denies service cheaply, and is
   acceptable only because the parent process chooses both ends.
 - **The host can commit while the guest fails to join.** The guest cannot tell.
+  A durable host that learns too late that its commit succeeded sends no
+  Welcome, so this can also follow a slow store.
 
 ### Trust boundary: local persistent storage and operating system
 

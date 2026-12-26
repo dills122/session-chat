@@ -78,7 +78,7 @@ large, cut short or left over is a failure.
 | ---: | --- | --- | ---: | --- |
 | 1 | Guest | Protected join request | 32,768 | Invitation end |
 | 2 | Host | Envelope v1 holding the Welcome | 65,536 | Request end |
-| 3 | Guest | Envelope v1 holding `ready` | 4,096 | 30 s after commit |
+| 3 | Guest | Envelope v1 holding `ready` | 4,096 | [Ready end](#ready-end) |
 | 4 | Either | Envelope v1 holding `text` or `close` | 4,096 | Session end |
 | 5 | The other side | Envelope v1 holding `close` | 4,096 | 5 s after its own `close` |
 
@@ -115,15 +115,27 @@ it, and it was sent only inside the encrypted request.
 
 ### What someone reading the stream can see
 
-| Visible | Hidden |
+| Visible | Encrypted or never sent |
 | --- | --- |
-| Who sends when, frame sizes, fixed version fields, and when the stream ends | The invitation, its secret and the pair |
+| Direction and time of each frame, frame sizes, fixed version fields, and when the stream ends | The invitation, its secret and the pair fields |
 | Request: invitation ID, encryption key ID, one-time HPKE public value | KeyPackage, session identities and every response endpoint field except its expiry |
 | Welcome: envelope ID, request end, recipient KeyPackage reference | Group ID, member list and keys |
-| Messages: envelope ID, session end, group ID, epoch 1, message type | Sender position, message kind and text |
+| Messages: envelope ID, session end, group ID, epoch 1, message type | Sender leaf, sequence number, message kind and text |
 
-The session end reveals the issue time. Sizes reveal roughly how long a text
-is. The KeyPackage reference appears only after approval, so the stream
+**Encrypted does not mean unknown.** Anyone who knows this page can work out:
+
+- **The profile in use**, from the order and shape of the frames.
+- **The sender of every message.** Direction shows host or guest, and the
+  roster is fixed: the host is leaf 0 and the guest is leaf 1.
+- **The sequence number**, by counting frames in each direction.
+- **The kind of every message, once a run closes cleanly.** The guest's first is
+  `ready`, the last from each side is `close`, and the rest are text.
+- **How far joining got.** A Welcome shows that the host approved and added
+  the guest. A first guest message suggests that the guest joined.
+- **The issue time**, from the session end, and roughly how long a text is.
+
+What stays secret is the text itself, the keys, the invitation and the
+identities. The KeyPackage reference appears only after approval, so the stream
 cannot supply the value the host must compare. The parent process, the
 operating system and anyone with the same privileges can read the stream.
 
@@ -153,7 +165,8 @@ The KeyPackage reference is the RFC 9420 hash of the package without it.
 
 The guest outputs its full KeyPackage reference as 64 lowercase hex digits.
 Someone, or the test harness, carries it to the host over a separate channel
-that authenticates the guest. It must not come from the host's own output.
+that authenticates the guest. It must not come from the host's own output, so
+the host must not show the pending value before it has the answer.
 
 The host gives one answer within 60 seconds. Those exact 64 digits approve
 that one pending request. Anything else refuses: another value, uppercase,
@@ -178,13 +191,29 @@ leave before the commit is known.
 | Host knows | How | What it does |
 | --- | --- | --- |
 | Not committed | Refused before the Add, or the store proves that this exact transaction is absent | Send nothing. End the run. |
-| Committed | The in-memory Add and group check succeeded, or the store returned the exact committed transaction | Send the Welcome once, if the request has not ended |
-| Unknown | Durable host only. The commit call ended without a clear result. | Send nothing yet. Ask the store for that exact transaction. **Never repeat the Add.** |
+| Committed | The in-memory Add and group check succeeded, or the store returned the exact committed transaction | Send the Welcome once, if both the request end and the [ready end](#ready-end) are still ahead |
+| Unknown | Durable host only. The commit call ended without a clear result. | Send nothing yet. Ask the store for that exact transaction, until the ready end. **Never repeat the Add.** |
 
-If the store proves the commit while the same process, stream and request are
-still live, the host may send the stored Welcome once. Otherwise it reports
-"commit unknown" or "committed, guest not ready" and ends. A failed send does
-not undo membership. Only `ready` shows that the guest joined.
+If the store proves the commit in time, the same process may send the stored
+Welcome once on the same stream. Otherwise it sends nothing, reports "commit
+unknown" or "committed, guest not ready", and ends. A failed send does not undo
+membership. Only `ready` shows that the guest joined.
+
+#### Ready end
+
+Read `now` just before the Add in memory, or just before the durable commit
+call. The ready end is that value plus 30 seconds. The host keeps it in memory
+and never moves it, however long the commit or the store's answer takes.
+
+From the ready end on, the host neither sends a Welcome nor accepts `ready`,
+even if the request is still live. Otherwise a guest could join a group whose host
+has stopped waiting. The [store's recovery call](../../crates/storage-sqlcipher/src/lib.rs)
+does not return a commit time. A host that has lost the ready end must not
+send the Welcome or make up a new end.
+
+Example: the request ends at 120 and the commit call starts with `now` = 10, so
+the ready end is 40. A store answer handled at 39 allows the Welcome. At 40 or
+45 it does not, and the host reports "committed, guest not ready".
 
 ## Messages
 
@@ -209,15 +238,24 @@ U+061C, U+200E–200F, U+2028–202E and U+2066–2069. Refuse text made only of
 spaces (U+0020, U+00A0, U+1680, U+2000–200A, U+202F, U+205F, U+3000).
 Otherwise deliver the exact bytes. Never trim, repair or normalize them.
 
-**Envelope.** Every message envelope has a fresh random nonzero ID and
-expires at exactly the session end. The ID has no other meaning here.
+**Envelope.** The sender gives every message envelope a fresh random nonzero
+ID and an expiry of exactly the session end, `I + 1800`. Both fields sit
+outside MLS, so whoever holds the stream can change them. They grant nothing.
+
+Before MLS sees a message, the receiver checks that the envelope is canonical,
+its ID is not zero and its expiry is exactly the session end it computed
+itself. Anything else ends the run. **Do not refuse a repeated envelope ID.**
+MLS and the sequence number already refuse a repeated message, and the ID is
+not authenticated. Every client must treat it the same way.
 
 **Closing.** After sending `close`, keep accepting text until the peer's
 `close`. On receiving one, answer once if you have not sent yours, then
-finish writing. The conversation closed cleanly only if both sides sent
-`close` and the stream then ended. Any other end is abnormal and must not be
-shown as the peer closing. A `close` with the next number also shows that no
-earlier text from that side is missing.
+finish writing. The peer's `close` and the end of the stream must both arrive
+within 5 seconds of your own `close`, and before the session end. The
+conversation closed cleanly only if both sides sent `close` and the stream then
+ended. Any other end is abnormal and must not be shown as the peer closing. A
+`close` with the next number also shows that no earlier text from that side is
+missing.
 
 ### MLS choices
 
@@ -279,37 +317,46 @@ each effect: contact, prompt, Add, commit, send, import and display.
 
 ### One clock rule
 
-At startup, read the Unix clock (`U0`) and an elapsed clock (`M0`) together.
-`last` starts as `U0`. For each decision read both again as `U` and `M`:
+At startup, read the Unix clock and an elapsed clock together. Keep them as
+the anchor `A` (Unix) and `B` (elapsed). For each decision read both again as
+`U` and `M`:
 
 ```text
-least = max(U0 + ceil(M − M0), last)
-unknown if U is unavailable, M went backward, or U + 2 < least
+least = A + ceil(M − B)
+unknown if U is unavailable, M is below its previous reading, or U + 2 < least
 now   = max(U, least)
-last  = now
+if U > least, move the anchor: A = U and B = M
 ```
 
 Unknown time refuses the step and ends the run. Of the two seconds, one covers
-whole-second rounding and one a small clock correction. A set-back of one
-second is always accepted and three seconds always refused.
+whole-second rounding and one a small clock correction. Set-backs count from
+the furthest point the clock reached. One second in total is always accepted
+and three seconds always refused.
 
-**The allowance never extends a limit.** Elapsed time is rounded up, so `now`
-is never behind real time since startup or an earlier reading. It can run up
-to one second ahead, which ends things early. So compare `now` with ends, but
-use `U` for the two "not from the future" checks and for the request's issue
-time. A clock that jumps ahead can end a run early, and correcting it also
-ends the run.
+**The anchor must move.** After a sleep or a forward correction, the Unix clock
+is ahead of the old anchor. Keeping that anchor would hide the time that
+passes next, and a later set-back could then extend a limit.
+
+**No wait outlasts its length.** Every later `now` is at least the earlier `now`
+plus the whole seconds elapsed since. An approval of 60 seconds has therefore
+ended once 60 seconds have elapsed, even if the Unix clock is corrected in
+between. With a steady clock, `now` can run up to one second ahead, which ends
+things early. So compare `now` with ends, but use `U` for the two "not from the
+future" checks, for `I` and for the request's issue time. A clock that jumps
+ahead can end a run early, and undoing a jump of three seconds or more ends it.
 
 If the computer sleeps, the elapsed clock may pause but the Unix clock moves
-on, so ends still apply. This rule cannot detect a wrong clock at startup,
-or a sleep followed by setting the Unix clock back to match.
+on. The next reading moves the anchor, so ends still apply. This rule cannot
+detect a wrong clock at startup, or a sleep after which the Unix clock is set
+back before the next reading.
 
 ### Limits and boundaries
 
 `I` and `E` are the invitation's issue and expiry times. The host sets `I` to
-its `U` when it signs. "Prompt", "commit" and "close" mean `now` at that
-moment. All arithmetic must be checked for overflow and underflow. The skew
-allowance is the existing 5 seconds.
+its `U` when it signs. "Prompt" and "own close" mean `now` read just before
+that step. The [ready end](#ready-end) is defined above. All arithmetic must be
+checked for overflow and underflow. The skew allowance is the existing 5
+seconds.
 
 | Rule | Checked by | Last pass | First refusal |
 | --- | --- | --- | --- |
@@ -321,6 +368,8 @@ allowance is the existing 5 seconds.
 | Request length | Host | 120 | 121 |
 | Request live: check, approval, commit, send, import | Both | `end − 1` | `end` |
 | Approval | Host | prompt + 59 | prompt + 60 |
+| Welcome sent, `ready` accepted | Host | ready end − 1 | Ready end |
+| Peer's `close` and end of stream | Both | own close + 4 | own close + 5 |
 | Leaf `not_before` and `not_after` | Both | `I − 5` and `I + 3595` | Any other value |
 | Session | Both | `now = I + 1799` | `I + 1800` |
 | Sequence number, per sender | Both | 1023, only for `close` | 1024 |
@@ -363,13 +412,17 @@ means behind the host.
 The last case cannot be repaired within the run. The host reports "committed,
 guest not ready". The next run starts fresh.
 
+Each clock history starts with both clocks at 0.
+
 | Clock history | Elapsed | Unix | Result |
 | --- | ---: | ---: | --- |
 | Normal | 100.4 | 100 | `now` = 101. Rounded up. |
 | Set back 1 s | 200 | 199 | `now` = 200 |
 | Set back 30 s | 200 | 170 | Unknown. Ends. |
 | Slept for 300 s | 200 | 500 | `now` = 500 |
+| Same sleep, then set back 62 s a minute later | 260 | 498 | Unknown. `least` is 560. |
 | Jumped to 1200, then corrected | 201 | 201 | Unknown. Ends. |
+| 1 s ahead at a prompt (100, 101), then corrected | 160 | 160 | `now` = 161. That prompt has ended. |
 
 ## When something fails
 
@@ -452,17 +505,22 @@ Nothing here is evidence yet. Each item needs a passing control first.
    a request, checks the KeyPackage reference and wrapper, imports the
    Welcome and reads host messages. Create the keys for each run in a private
    temporary directory and delete them. **Do not commit private keys.**
-3. **Both roles.** Two independent clients complete H1 with each as host.
+3. **Both roles.** Two independent clients complete
+   [history H1](OPEN_PROTOCOL_PROFILE_V1.md#histories-to-reproduce) with each as host.
    A recorded session cannot show that the second client sends correctly.
 4. **Refusals.** For each rule, change one input and count contacts, prompts,
    Adds, commits and frames. Repeat the valid run afterward with fresh values.
    Cover every foreign pair, each boundary above on both sides, a Welcome for
    another recipient, two recipients, a second Welcome, each roster mismatch,
    a skipped, repeated and reordered message, a missing `close`, a commit and
-   proposal after joining, and each clock history.
+   proposal after joining, and each clock history. Also cover a message
+   envelope with a zero ID and with an expiry one second either side, and a
+   clock correction while a prompt is open. A new message under a repeated
+   envelope ID must still be accepted.
 5. **A broken client per rule** that the tests must catch.
-6. **Unknown commit** on a durable host: one Add, no early Welcome, and no
-   Welcome after restart.
+6. **Unknown commit** on a durable host: one Add, no early Welcome, no Welcome
+   after restart, and store answers one second before and exactly at the ready
+   end while the request is still live.
 
 Passing 1 and 2 proves parsing and decryption only. All six on one computer
 would still say nothing about networks, real people comparing values, crash

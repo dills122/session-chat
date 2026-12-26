@@ -359,9 +359,11 @@ interoperability. That needs two independent implementations of one profile
 
 [Proposed ADR 0040](../adr/0040-require-a-complete-profile-for-interoperability.md)
 asks for G1–G6 to be settled together under new values. The proposed
-[local stream profile](LOCAL_STREAM_PROFILE_V1.md) does that for one laboratory
-case, two headless clients on one computer. The gaps above stay open for the
-profile on this page and for every network.
+[local stream profile](LOCAL_STREAM_PROFILE_V1.md) proposes answers to G1–G4 and
+G6 for one laboratory case, two headless clients on one computer. **It does not
+settle G5.** It only lists the evidence needed, and no complete vectors exist
+for it. All the gaps above stay open for the profile on this page and for
+every network.
 
 ## Proposed rules, not in force
 
