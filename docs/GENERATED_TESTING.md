@@ -186,3 +186,5 @@ in `session-protocol/src/lib.rs` runs only its stable tests.
 - In review, report the invariant, coverage gaps, the fault the test caught,
   exact commands and any unrun checks. Do not change a seed to clear a failure.
   See the [invitation pilot](evidence/invitation-model-pilot.md) for an example.
+- If a failure cannot be explained yet, record it as open with its counts and
+  unknowns, as for the [store creation refusal](evidence/generated-scenarios.md#intermittent-store-creation-refusal).

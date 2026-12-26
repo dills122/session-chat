@@ -105,3 +105,53 @@ actionlint .github/workflows/invitation-fuzz.yml
 FUZZ_TOOLCHAIN=nightly node fuzz/run.mjs --target envelope_encoding --seed 20261225 --seconds 30 --compare
 FUZZ_TOOLCHAIN=nightly node fuzz/run.mjs --target inbox_history --seed 20261225 --seconds 30 --compare
 ```
+
+## Intermittent store creation refusal
+
+Observed on 2026-12-25 while running the workspace suite for this branch. It is
+open, and separate from the results above and from any release verdict.
+`SqlCipherStorage::create` sometimes returned `Rejected` in the
+[opening context tests](../../crates/storage-sqlcipher/tests/invitation_opening_context.rs),
+in several tests of one process at once. All data was synthetic.
+
+Revisions `ae41398` and `78a5a26` differ only in documentation. Storage, its test
+directory helper and vendored code match `70d6ebc`. Builds used Rust 1.97.1 on
+macOS 26.6.2 arm64, the unoptimized test profile, all features and the locked
+bundled SQLCipher. Other local work kept the machine busy to varying degrees.
+
+| Ordinary build | Processes with a refusal |
+| --- | --- |
+| First workspace run, `ae41398` | 1 of 1, six tests failed |
+| Focused reruns, `ae41398` | 0 of 373 |
+| Later workspace runs, `78a5a26` | 0 of 3 |
+| Focused loop beside other test commands, `78a5a26` | 1 of 300, four tests failed |
+
+The error type hides the underlying code, so a disposable copy of `78a5a26` added
+one print of the source line and SQLite code. That changes timing slightly. The copy
+and its output were deleted, and no diagnostic remains in the repository.
+
+| Disposable diagnostic | Processes with a refusal |
+| --- | --- |
+| One process at a time | 0 of 1,500 |
+| Twelve loops in parallel | 3 of 4,800, eleven creates refused |
+| Ten threads creating stores together, no print | 0 of 600 |
+| The same after one store was already created | 0 of 600 |
+
+All eleven refusals came from the first statement after the connection opened,
+which sets the key, with generic SQLite code 1. Test directory setup, path checks,
+file creation and connection open had already succeeded. As a contrast, three runs
+limited to 16 open files never reported that stage or code. The only SQLite code
+they gave was 14, at connection open. Other refusals there carried no SQLite code.
+
+The two ordinary failures recorded no stage or code, so they may not be the same
+failure. The cause is unknown. These runs did not test whether a second attempt
+succeeds, what a refused create leaves on disk, whether a client can reach this,
+or Linux and Windows. They support no conclusion about security impact or recovery.
+
+Rerun the ordinary case with the command below. Refusals were rare and all
+seen on a busy machine, so a passing run does not show the problem is gone. Keep any
+failure visible. Do not add an automatic retry to hide it.
+
+```sh
+RUSTUP_AUTO_INSTALL=0 CARGO_NET_OFFLINE=true cargo test --locked --offline -p storage-sqlcipher --all-features --test invitation_opening_context
+```
