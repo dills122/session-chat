@@ -36,6 +36,8 @@ must independently check their own context. An open vault grants no access to
 a second session.
 [ADR 0010](adr/0010-use-right-specific-mailbox-capabilities.md) ·
 [Mailbox tests](../crates/session-transport/tests/local_welcome_mailbox.rs) ·
+[Two-owner histories](../crates/session-transport/tests/welcome_mailbox_model.rs) ·
+[Right secrets](../crates/session-transport/tests/unit/right_secrets.rs) ·
 [Vault tests](../crates/session-storage/tests/vault_lifecycle.rs).
 Local adapters cannot establish the behavior of a hosted provider.
 
@@ -69,7 +71,8 @@ event. Resolve uncertain commits with the authoritative owner before retrying.
 [ADR 0008](adr/0008-use-an-inviter-owned-transactional-invitation-lifecycle.md) ·
 [Outbox tests](../crates/storage-sqlcipher/tests/durable_outbox.rs) ·
 [Commit histories](../crates/storage-sqlcipher/tests/unit/commit_history.rs) ·
-[Mailbox tests](../crates/session-transport/tests/local_welcome_mailbox.rs).
+[Mailbox tests](../crates/session-transport/tests/local_welcome_mailbox.rs) ·
+[Mailbox histories](../crates/session-transport/tests/welcome_mailbox_model.rs).
 [ADR 0029](adr/0029-split-phase-one-crash-atomicity-from-rollback-resistance.md)
 separates crash recovery from stale snapshot rejection. The latter still needs
 independent trusted evidence of the highest accepted generation.
@@ -106,6 +109,8 @@ and refuse stale operations after removal or lock. Check a fresh authorized
 operation separately. Terminal cleanup must release owned handoff artifacts.
 [ADR 0016](adr/0016-use-a-session-scoped-sealed-vault-contract.md) ·
 [Invitation model](../crates/session-core/tests/invitation_model.rs) ·
+[Admission time](../crates/admission-capability/tests/capability_admission/timing.rs) ·
+[Mailbox deadlines](../crates/session-transport/tests/welcome_mailbox_model.rs) ·
 [Commit clock](../crates/storage-sqlcipher/src/commit_clock.rs) ·
 [Terminal tests](../apps/sessionctl/tests/terminal_chat.rs).
 Closing a local client cannot ensure remote erasure or revoke copies.

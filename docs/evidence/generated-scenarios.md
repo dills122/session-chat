@@ -39,6 +39,41 @@ categories describe individual steps, so matching sets do not imply
 identical histories. Control replay includes rereading the seeded corpus.
 Coverage comparisons took 1.30 seconds and 1.35 seconds respectively.
 
+## Protected join values
+
+Paired runs at 30 seconds per start, on macOS arm64 with the same tools.
+The author reported the first on `284b919`. The other two ran offline after
+integration, on the same patch and a busy machine, so do not compare speed.
+
+| Seed | Start | Executions | Outcomes | Coverage points | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 20261225 | Seeded | 112,908 | 53 | 934 | 578 |
+| 20261225 | Empty | 93,286 | 41 | 934 | 534 |
+| 20261226 | Seeded | 117,014 | 53 | 934 | 565 |
+| 20261226 | Empty | 79,060 | 37 | 925 | 508 |
+| 20261227 | Seeded | 108,354 | 53 | 934 | 556 |
+| 20261227 | Empty | 41,374 | 39 | 925 | 529 |
+
+The seeds reached all 53 required outcomes each time. No empty start added
+an outcome or a coverage point. The last two empty starts did reach 15 and 13
+neighbouring pairs that their seeded runs missed. Five appeared in both:
+
+- One-byte endpoint expiry before a two or three-byte request expiry, next to
+  a matching issue time. The fixed time-width matrix already covers these.
+- An earlier one-byte endpoint expiry followed by a two or three-byte package
+  length, and an empty package beside a short ciphertext. All behaved as the
+  contract says and add no new rule.
+
+None was added as a seed. Earlier development pairs on a smaller corpus found
+two recurring combinations, which the suite keeps as seeds with a
+[named test](../../crates/session-protocol/tests/join_wire.rs). These are samples,
+not an exhaustive search of combinations. The target checks serialization.
+Its ciphertext is filler, so it says nothing about encryption or admission.
+
+```sh
+RUSTUP_AUTO_INSTALL=0 CARGO_NET_OFFLINE=true FUZZ_TOOLCHAIN=nightly node fuzz/run.mjs --target join_wire --seed 20261226 --seconds 30 --compare
+```
+
 ## Retained value and limits
 
 - A wrong-endian timestamp and a simulated double charge on retry both
@@ -48,9 +83,9 @@ Coverage comparisons took 1.30 seconds and 1.35 seconds respectively.
   The inbox target exercises a deterministic sealed model with virtual time.
   Neither exercises a live transport, durable storage or concurrent clients.
 - An established storage-only PR budgets one 30-second run. Changes to the
-  common envelope implementation budget two. Scheduled comparisons budget
-  six runs across three targets. Setup, compilation, replay and comparison
-  are additional. Measure hosted cost before increasing budgets.
+  common envelope implementation budget two. At that revision scheduled
+  comparisons budgeted six runs across three targets. Setup, compilation,
+  replay and comparison are additional. Measure hosted cost before increasing budgets.
 
 ## Local checks
 
