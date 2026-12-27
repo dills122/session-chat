@@ -78,19 +78,48 @@ node docs/specs/fixtures/local-stream-v1/check.mjs
 
 | Part | Exact source |
 | --- | --- |
-| Base: the guest pull request #527, not merged, with its role check, CI steps and review fixes | `5f7d724` |
-| Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6`, with status 1 for a broken child from `d22e375` |
-| Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369`, source `114d784` |
-| Launcher program | `8ffa6d4`, with later records up to `64af4bb` |
+| Base: the guest pull request #527 with its review fixes, not merged | `799084e` |
+| Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6`, with status 1 for a broken child or late result from `d22e375` and `061fbbc` |
+| Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369`, source `114d784`. Status 20 comes with the base. |
+| Launcher program | `8ffa6d4`, with the fault delivery and refusal limit from the base and later records up to `64af4bb` |
 | Public examples, net files only | `75f5ae6` |
-| [Independent host](../stream-host/README.md) with its [dialogue](../stream-host/README.md#dialogue-script) | `4c2b751`, source `dc41004`, with [status 1](../stream-host/README.md#exit-status) from `1b62fdc` |
+| [Independent host](../stream-host/README.md) with its [dialogue](../stream-host/README.md#dialogue-script) | `4c2b751`, source `dc41004`, with [status 1](../stream-host/README.md#exit-status) from `1b62fdc` and `b98e865` |
 
 Apart from that pull request, these commit IDs exist only in local branches.
 
 ## Evidence
 
 All records are from 2026-12-27 on macOS arm64 with Rust 1.97.1 and Node 22.23.4.
-Builds reused this checkout's own Cargo output.
+Builds reused this checkout's own Cargo output. The first record is the current one.
+Each later one belongs to its own commit and builds.
+
+### Current record, at `449ed28`
+
+This adds `799084e`, in which the independent guest reports a lost reader thread as
+status 20. All runs below used these four files, or scratch copies of the same sources
+with one failure built in:
+
+| Program | SHA-256 starts with |
+| --- | --- |
+| Launcher | `bd71d8c7f28aaa53` |
+| Original | `afda0c08e27e7c87` |
+| Independent host | `b9d23af8e81a6c08` |
+| Independent guest | `de259ed5a1ad074c` |
+
+**Successful conversations.** From one clean checkout, one run of the command for each
+length from 1 to 8 passed all 20 steps. Every combination completed every length with
+each closer: **64 of 64 dialogues**, 16 of them in the one-program control.
+
+**Expected refusals.** In those same eight runs, all 288 refusal cases ended as
+expected within the 3-second limit, 32 of them without permission. All 32 wrong
+file pairs were refused before a run.
+
+**Broken programs.** The [54 runs described below](#broken-runs-and-undelivered-faults-at-061fbbc)
+were repeated with new builds. **None was accepted**, and all normal controls passed.
+That closes the reader fault. The same failure in the guest from `5f7d724` still passes
+`damaged-welcome` with either host, so the failure really happens. Nine of the 54, the
+stalls and the late refusal, now end at the launcher's 3-second limit. This repeat
+therefore says nothing about the status that those programs would have given.
 
 ### Late refusals, at `af4e3b5`
 
@@ -106,7 +135,7 @@ one-program control:
 
 With the unbroken programs, all 36 refusal runs passed, each in half a second or
 less. The command passed all 20 steps with 3 rounds. The broken runs below were not
-repeated, and the open guest fault described there is **still open**.
+repeated at this commit.
 
 | Program | SHA-256 starts with |
 | --- | --- |
@@ -133,10 +162,9 @@ signal, a stall, a host refusal after its 14-second limit, a committed host that
 sends no Welcome and a guest that ignores a damaged invitation. All four normal
 combinations passed every case at both commits.
 
-**Still open:** both accepted runs are one fault. If the independent guest's reader
-thread dies while it waits for the Welcome, the guest exits with 11, so
-`damaged-welcome` can still pass without a real refusal. The guest does not yet
-separate that from a refusal. Do not read a pass as proof that it cannot happen.
+Both accepted runs were one fault, fixed since in `db771f1`. If the independent
+guest's reader thread died while it waited for the Welcome, the guest exited with 11,
+so `damaged-welcome` passed without a real refusal.
 
 The unbroken programs then passed all 20 steps with 3 and with 8 rounds:
 
@@ -200,9 +228,11 @@ The command passed all 20 steps with 3, 1 and 8 rounds, one run each, which is
 
 ### What these do not show
 
-The launcher's [own record](README.md#dialogue) of 64 dialogues is separate. It used
-other builds of the same program sources. No fault was made during a dialogue, no texts
-crossed, and Linux and Windows were not run.
+The launcher's [own record](README.md#dialogue) of 64 dialogues is separate and used
+earlier builds. No fault was made during a dialogue, no texts
+crossed, and Linux and Windows were not run. Built-in failures cover chosen points,
+not every way to fail. ADR 0040 stays proposed and
+[#514](https://github.com/dills122/session-chat/issues/514) stays open.
 
 ## Limits
 
