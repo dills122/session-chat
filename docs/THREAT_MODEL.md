@@ -407,7 +407,19 @@ not hide metadata, prove an operator's behavior or identify the host.
 
 The [local stream profile](specs/LOCAL_STREAM_PROFILE_V1.md) would let two
 headless clients on one computer test the full exchange with synthetic data.
-No client implements it. It would add these assumptions and limits:
+The opt-in in-memory experiment uses one implementation for both roles.
+It has these assumptions and limits:
+
+- **Trust the local launcher.** It owns the anonymous pipes, keeps the
+  invitation and guest comparison on private controls and must isolate
+  those controls from peer bytes. A malicious launcher can replace either
+  child or approve a different guest. The signed pair proves neither pipe
+  provenance nor local permission. Each role checks both policy and time.
+- **Queued input can approve the wrong request.** Bind one fresh prompt
+  to the retained verified package. Early, extra or stale input ends the
+  attempt before Add. After a checked in-memory commit, lost output or a
+  hung child can prevent readiness or clean closure. Bound shutdown and
+  require both closes and EOF. A crash leaves no authoritative result.
 
 - **The stream authenticates nobody.** Whoever holds the other end can send
   bytes or cut it. The parent process, the operating system and equally
@@ -425,6 +437,10 @@ No client implements it. It would add these assumptions and limits:
   value from the host's own output approves anyone. The host cannot detect it.
 - **Nobody's identity is verified.** The comparison ties approval to one
   KeyPackage only. A complete replacement invitation is still valid and signed.
+- **The guest sees only the Welcome.** The provider exposes the signer and
+  joined tree. Its API hides the GroupSecrets PSK list and path secret, and
+  the host keeps its Commit. The guest cannot independently verify all of
+  the host's construction choices.
 - **Copied session state exposes the rest of that session.** One epoch means no
   key update. Short limits reduce the exposure and do not repair it.
 - **A wrong clock at startup is not detected.** Nor is a sleep that a set-back

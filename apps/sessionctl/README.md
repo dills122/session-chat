@@ -5,6 +5,45 @@ Use the [scripted client](#scripted-client) for repeatable protocol evidence.
 The controls below describe current source. For the RC10 download follow the
 [build guide](TERMINAL_BUILD.md).
 
+## Headless local stream lab
+
+From the workspace root, with the pinned dependencies already available, run
+one synthetic conversation with the [proposed (2,2) profile](../../docs/specs/LOCAL_STREAM_PROFILE_V1.md).
+
+```sh
+cargo run -j 2 --locked --offline -p sessionctl --example local_stream
+```
+
+The example starts a host and a guest from the same executable. Each uses
+fresh in-memory state, a local opt-in and its own guarded clock. A trusted
+parent transfers the signed invitation privately. After the host opens the
+HPKE request and prompts, the parent requests the guest's full KeyPackage
+reference and answers that prompt once. Only the checked MLS Add and local
+commit release the Welcome. The guest checks and imports it, sends `ready`
+and exchanges fixed synthetic text with the host. Success requires both
+encrypted closes, both EOFs and successful exits. Output contains only a
+short status. **Peer identity is unverified on both sides.**
+
+Run only the parent command. The internal roles require inherited anonymous
+pipes. The parent uses a separate control input for each child, reads private
+outputs in fixed phases and forwards only bounded peer frames. It drops the
+corresponding writer on half-close and checks for extra output. The lab
+shortens approval to four seconds and aborts a stalled run after 15 seconds.
+One failure ends the attempt. Run again to start fresh.
+
+```sh
+cargo test -j 2 --locked --offline -p sessionctl --example local_stream
+```
+
+The process checks bracket refusal cases with successful runs. They cover
+denied policy, a signed (1,1) invitation, a damaged request, wrong, early,
+queued and withheld approval, a damaged Welcome after commit and a trailing
+byte after close. This one script expects one text each and a host-initiated
+close. It does not exercise arbitrary conversations or crossing text and
+close frames. The lab makes no interoperability,
+delivery, identity, secure erasure or production claim. No network, named
+endpoint or store participates. The distributed terminal remains unchanged.
+
 ## Interactive terminal chat
 
 Use the same revision on both machines. Build once before starting the host.

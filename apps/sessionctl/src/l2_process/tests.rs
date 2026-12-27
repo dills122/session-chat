@@ -154,13 +154,15 @@ fn retry_writer_wait_preserves_fragmented_frames_and_rejects_excess_bytes() {
     };
     let deadline = Instant::now() + FRAME_WAIT;
     tx.send(PipeMessage::Bytes(vec![1])).unwrap();
-    reader.wait_for_retry_writer(deadline, true).unwrap();
+    reader.wait_for_retry_writer(deadline, None).unwrap();
     tx.send(PipeMessage::Bytes(vec![2, 3])).unwrap();
     assert_eq!(reader.read_exact_frame(3, FRAME_WAIT).unwrap(), [1, 2, 3]);
 
     // No readiness byte or framing exception is added to the wire.
     tx.send(PipeMessage::Bytes(vec![4, 5, 6, 7])).unwrap();
-    reader.wait_for_retry_writer(deadline, false).unwrap();
+    reader
+        .wait_for_retry_writer(deadline, Some(Checkpoint::JoinerBeforeBegin))
+        .unwrap();
     assert_eq!(
         reader.read_exact_frame(3, FRAME_WAIT),
         Err(stage("L2 output bound"))
@@ -178,16 +180,32 @@ fn retry_writer_silence_partial_frame_and_eof_fail_closed() {
         eof: false,
     };
     assert_eq!(
-        reader.wait_for_retry_writer(Instant::now(), true),
+        reader.wait_for_retry_writer(Instant::now(), None),
         Err(stage("L2 retry writer startup timeout"))
     );
-    assert_eq!(
-        reader.wait_for_retry_writer(Instant::now(), false),
-        Err(stage("L2 retry writer checkpoint timeout"))
-    );
+    let last_ack = Checkpoint::JoinerBeforeCommit;
+    for (checkpoint, timeout) in [
+        (
+            Checkpoint::InviterBeforeBegin,
+            "L2 retry writer checkpoint timeout (last ACK before begin)",
+        ),
+        (
+            Checkpoint::JoinerAfterGroupUpsert,
+            "L2 retry writer checkpoint timeout (last ACK after group upsert)",
+        ),
+        (
+            last_ack,
+            "L2 retry writer checkpoint timeout (last ACK before commit)",
+        ),
+    ] {
+        assert_eq!(
+            reader.wait_for_retry_writer(Instant::now(), Some(checkpoint)),
+            Err(stage(timeout))
+        );
+    }
     tx.send(PipeMessage::Bytes(vec![1])).unwrap();
     reader
-        .wait_for_retry_writer(Instant::now() + FRAME_WAIT, true)
+        .wait_for_retry_writer(Instant::now() + FRAME_WAIT, Some(last_ack))
         .unwrap();
     assert_eq!(
         reader.read_exact_frame(3, Duration::ZERO),
@@ -201,7 +219,7 @@ fn retry_writer_silence_partial_frame_and_eof_fail_closed() {
 
     let mut empty = PipeReader::new(std::io::empty());
     assert_eq!(
-        empty.wait_for_retry_writer(Instant::now() + FRAME_WAIT, true),
+        empty.wait_for_retry_writer(Instant::now() + FRAME_WAIT, None),
         Err(stage("L2 output frame"))
     );
 }
@@ -212,7 +230,7 @@ fn retry_verifier_timeout_tracks_existing_handoffs_without_disclosing_output() {
     let fixture = root.path().join(VERIFIER_CASE_FIXTURE_NAME);
     let key = root.path().join(VERIFIER_KEY_NAME);
     let diagnose = |output: &'static [u8]| {
-        controller::retry_verifier_timeout(root.path(), &mut PipeReader::new(output))
+        controller::retry_verifier_timeout(root.path(), &mut PipeReader::new(output), None)
     };
 
     write_owned_file(&fixture, b"unused fixture", true).unwrap();
@@ -235,6 +253,79 @@ fn retry_verifier_timeout_tracks_existing_handoffs_without_disclosing_output() {
     );
     write_owned_file(&fixture, b"unexpected order", true).unwrap();
     assert_eq!(diagnose(b""), stage("L2 retry verifier timeout"));
+    root.cleanup().unwrap();
+}
+
+#[test]
+fn retry_verifier_silence_reports_only_observed_encrypted_file_state() {
+    let mut root = ProcessRoot::new().unwrap();
+    let database = root.path().join(DATABASE_NAME);
+    let journal = root.path().join("case.sqlite3-journal");
+    let diagnose = |before| {
+        controller::retry_verifier_timeout(
+            root.path(),
+            &mut PipeReader::new(std::io::empty()),
+            before,
+        )
+    };
+    let scenario = Scenario::JoinerTransaction;
+    let key = Zeroizing::new([0x55; KEY_BYTES]);
+    let fixture = prepare_baseline(root.path(), &key, scenario).unwrap();
+    let observer = FaultObserver::new(
+        CaseId::new([0xA5; 16]).unwrap(),
+        scenario,
+        std::sync::Arc::new(AutoContinueBarrier),
+    );
+    let storage =
+        fault_testing::open(&database, VaultKey::new(*key).unwrap(), observer.clone()).unwrap();
+    run_real_storage_transaction(&storage, observer, scenario, &fixture, root.path()).unwrap();
+    drop(storage);
+
+    let before = Some(database_digest(root.path()).unwrap());
+    let unclassified = stage("L2 retry verifier timeout before output");
+    assert_eq!(diagnose(None), unclassified);
+    assert_eq!(
+        diagnose(before),
+        stage("L2 retry verifier timeout before output (database bytes unchanged)")
+    );
+    inject_retry_mutation(root.path(), &key, &fixture, scenario).unwrap();
+    assert_eq!(
+        diagnose(before),
+        stage("L2 retry verifier timeout before output (database bytes changed)")
+    );
+    write_owned_file(&journal, b"private journal", true).unwrap();
+    assert_eq!(
+        diagnose(before),
+        stage("L2 retry verifier timeout before output (journal present)")
+    );
+    fs::remove_file(&journal).unwrap();
+    fs::create_dir(&journal).unwrap();
+    assert_eq!(diagnose(before), unclassified);
+    fs::remove_dir(&journal).unwrap();
+    fs::remove_file(&database).unwrap();
+    assert_eq!(diagnose(before), unclassified);
+    root.cleanup().unwrap();
+}
+
+#[test]
+fn retry_verifier_late_exact_conflict_and_partial_verdict_still_fail() {
+    let mut root = ProcessRoot::new().unwrap();
+    let verdict = b"role=verifier\nresult=retry-conflict-rejected\noracle=J1\nconflict=exact\nmutation_free=pass\n";
+    controller::parse_retry_conflict_evidence(verdict, OracleState::JoinerNew).unwrap();
+    for bytes in [&verdict[..14], verdict.as_slice()] {
+        let (pipe, mut writer) = std::io::pipe().unwrap();
+        let mut reader = PipeReader::new(pipe);
+        assert_eq!(
+            reader.collect(Duration::ZERO),
+            Err(stage("L2 output timeout"))
+        );
+        writer.write_all(bytes).unwrap();
+        drop(writer);
+        assert_eq!(
+            controller::retry_verifier_timeout(root.path(), &mut reader, None),
+            stage("L2 retry verifier timeout after output")
+        );
+    }
     root.cleanup().unwrap();
 }
 

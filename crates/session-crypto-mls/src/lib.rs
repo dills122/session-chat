@@ -2,6 +2,13 @@
 
 //! Isolated MLS protocol adapter for Session Chat Phase 1.
 
+mod local_stream;
+
+pub use local_stream::{
+    LocalStreamGroup, LocalStreamGuest, LocalStreamHost, LocalStreamWelcome,
+    create_local_stream_guest, create_local_stream_host,
+};
+
 use std::{
     cell::RefCell,
     marker::PhantomData,
@@ -774,6 +781,16 @@ impl<C: MlsConfig, S: SessionStorageMode> SessionMlsClient<C, S> {
             TRANSIENT_CLIENT_CONSUMED,
         )?;
         let message = decode_exact(&welcome.0).map_err(|_| MlsAdapterError::ProtocolRejected)?;
+        self.import_welcome(&message, now_unix_seconds)
+            .map(|(group, _)| group)
+    }
+
+    // Both entry points consume the transient identity before decoding.
+    fn import_welcome(
+        &self,
+        message: &MlsMessage,
+        now_unix_seconds: u64,
+    ) -> Result<(SessionMlsGroup<C, S>, mls_rs::group::NewMemberInfo), MlsAdapterError> {
         if message.wire_format() != WireFormat::Welcome
             || message.cipher_suite() != Some(CIPHERSUITE)
         {
@@ -781,7 +798,7 @@ impl<C: MlsConfig, S: SessionStorageMode> SessionMlsClient<C, S> {
         }
         let (inner, new_member) = self
             .inner
-            .join_group(None, &message, Some(now_unix_seconds.into()))
+            .join_group(None, message, Some(now_unix_seconds.into()))
             .map_err(|_| MlsAdapterError::ProtocolRejected)?;
         if new_member
             .group_info_extensions()
@@ -807,7 +824,7 @@ impl<C: MlsConfig, S: SessionStorageMode> SessionMlsClient<C, S> {
         if group.member_count() != 2 {
             return Err(MlsAdapterError::UnexpectedProviderOutput);
         }
-        Ok(group)
+        Ok((group, new_member))
     }
 }
 
@@ -820,6 +837,7 @@ pub struct ValidatedKeyPackage {
     reference: KeyPackageReference,
     credential_identity: [u8; SESSION_CREDENTIAL_ID_BYTES],
     leaf_signature_key: [u8; 32],
+    local_stream: Option<local_stream::LeafLifetime>,
 }
 
 impl ValidatedKeyPackage {
@@ -894,6 +912,15 @@ impl<C: ExternalMlsConfig> KeyPackageValidator<C> {
         encoded: &[u8],
         now_unix_seconds: u64,
     ) -> Result<ValidatedKeyPackage, MlsAdapterError> {
+        self.validate_package(encoded, now_unix_seconds, None)
+    }
+
+    fn validate_package(
+        &self,
+        encoded: &[u8],
+        now_unix_seconds: u64,
+        local_stream: Option<local_stream::LeafLifetime>,
+    ) -> Result<ValidatedKeyPackage, MlsAdapterError> {
         if encoded.is_empty() || encoded.len() > MAX_KEY_PACKAGE_BYTES {
             return Err(if encoded.len() > MAX_KEY_PACKAGE_BYTES {
                 MlsAdapterError::InputTooLarge
@@ -945,6 +972,7 @@ impl<C: ExternalMlsConfig> KeyPackageValidator<C> {
             || policy_view.leaf_node.capabilities.credentials()
                 != [BasicCredential::credential_type()]
             || !leaf_lifetime_allowed(&policy_view.leaf_node)
+            || local_stream.is_some_and(|expected| !expected.matches(&policy_view.leaf_node))
         {
             return Err(MlsAdapterError::RejectedKeyPackage);
         }
@@ -980,6 +1008,7 @@ impl<C: ExternalMlsConfig> KeyPackageValidator<C> {
             reference,
             credential_identity,
             leaf_signature_key,
+            local_stream,
         })
     }
 }
@@ -1139,6 +1168,18 @@ impl<C: MlsConfig, S: SessionStorageMode> SessionMlsGroup<C, S> {
         validated: ValidatedKeyPackage,
         now_unix_seconds: u64,
     ) -> Result<PreparedAddition<'_, C, S>, MlsAdapterError> {
+        self.prepare_add_for(validated, now_unix_seconds, None)
+    }
+
+    fn prepare_add_for(
+        &mut self,
+        validated: ValidatedKeyPackage,
+        now_unix_seconds: u64,
+        local_stream: Option<local_stream::LeafLifetime>,
+    ) -> Result<PreparedAddition<'_, C, S>, MlsAdapterError> {
+        if validated.local_stream != local_stream {
+            return Err(MlsAdapterError::RejectedKeyPackage);
+        }
         self.invalidate_state_binding();
         if self.member_count() != 1 {
             return Err(MlsAdapterError::GroupFull);
@@ -1167,6 +1208,16 @@ impl<C: MlsConfig, S: SessionStorageMode> SessionMlsGroup<C, S> {
             .map(|builder| builder.commit_time(now_unix_seconds.into()))
             .and_then(|builder| builder.build())
             .map_err(|_| MlsAdapterError::ProtocolRejected)?;
+        if local_stream.is_some()
+            && (output.contains_update_path
+                || !matches!(
+                    output.commit_message.proposals_by_value().as_slice(),
+                    [mls_rs::group::proposal::Proposal::Add(_)]
+                ))
+        {
+            self.inner.clear_pending_commit();
+            return Err(MlsAdapterError::UnexpectedProviderOutput);
+        }
         let [welcome] = output.welcome_messages.as_slice() else {
             self.inner.clear_pending_commit();
             return Err(MlsAdapterError::UnexpectedProviderOutput);

@@ -52,3 +52,10 @@ test-private-dir = { version = "=0.1.0", path = "../../scripts/test-private-dir"
 [[example]]
 name = "github_preview"
 test = true
+
+# Run the same two child roles under the process checks, without libtest
+# writing banners into their binary pipes.
+[[example]]
+name = "local_stream"
+test = true
+harness = false

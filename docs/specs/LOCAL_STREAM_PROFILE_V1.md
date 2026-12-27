@@ -1,7 +1,7 @@
 # Proposed spec: local stream profile v1
 
 Proposed under [ADR 0040](../adr/0040-require-a-complete-profile-for-interoperability.md),
-checked against source at `94b882e`. **Not adopted. No client implements it.**
+checked against source at `94b882e`. **Not adopted.**
 "Must" describes what a client would have to do if it is adopted.
 
 It is the smallest complete profile for one experiment: two clients, written
@@ -12,6 +12,40 @@ for this case only and sets the [evidence](#evidence-before-any-claim) for G5.
 
 Existing sessions do not change. Application 1 with transport 1, RC10, the
 terminal and the update and removal tests keep their current behavior.
+
+### In-memory experiment under ADR 0040
+
+The [headless example](../../apps/sessionctl/README.md#headless-local-stream-lab)
+exercises both roles in separate processes with
+synthetic data. This tests a subset of the proposal. It grants no storage,
+network or identity authority and cannot demonstrate interoperability.
+
+- Each role must opt in locally, use actual private anonymous pipes supplied
+  by a trusted parent and check the authenticated (2,2) pair. None of those
+  checks implies either of the others. No probing another profile on error.
+  The parent may allocate pipes before startup. Neither role may use a peer
+  stream until its own checks pass. Private control phases must be isolated
+  from peer frames, including on short reads, refusal and shutdown.
+- Each role owns a separate Unix and elapsed clock history. Use its raw
+  `U` for issue and future checks and to start waits, guarded `now` for
+  expiry. Require the request and response endpoint to end together before
+  reservation. A shorter endpoint also fails.
+- Only the current verified request can open a prompt. The parent must
+  obtain the comparison from the guest independently and answer once after
+  that prompt. Bind the response to this prompt on the private channel.
+  Reject even a partial early answer, queued answers, extra bytes, a wrong
+  comparison or timeout. Discard the reservation on refusal. No Add or
+  Welcome. No second attempt.
+- Stage one Add of the reviewed package. Commit membership and consume the
+  invitation together only after the exact group passes and the final time
+  and policy check succeeds. Discard a failed candidate without publishing
+  it. After commit a failed send, import or missing `ready` cannot undo it.
+  A failed import produces no `ready`. Never release rejected text.
+- Flush the final `close` then half-close that direction. Continue reading
+  independently until the peer's `close` and actual EOF. A parent forwarding
+  frames must close the corresponding pipe writer and check for trailing
+  output. A stall, early EOF or any byte after `close` prevents a clean result.
+  A shorter laboratory watchdog may abort any phase, never extend it.
 
 ## The pair
 
@@ -260,21 +294,24 @@ missing.
 
 ### MLS choices
 
-All of these fit `mls-rs` 0.56.0 with the features already enabled. That comes
-from reading its source, not from a test of this profile. "New check" means
-our code does not do it yet.
+The laboratory uses pinned `mls-rs` 0.56.0. The host constructs the sole Add
+without PSKs and checks the result. The guest can check the Welcome recipient,
+GroupInfo signer, extensions and resulting tree. It cannot inspect the unsent
+Commit or independently check the private GroupSecrets PSK list and path
+secret through this provider. A successful import does not prove those
+properties of an arbitrary host.
 
 | Topic | Choice | Pinned library |
 | --- | --- | --- |
 | Suite and identity | MLS 1.0, ciphersuite 1, Basic, fresh random 32-byte identity | Enforced today |
 | Capabilities | Exactly those values. No extensions, proposals or unknown values. | Enforced today |
-| Group | Fresh random nonzero 32-byte ID, no group extensions, one [exact roster](#the-group-both-sides-check) | Readable on both sides. New check. |
+| Group | Fresh random nonzero 32-byte ID, no group extensions, one [exact roster](#the-group-both-sides-check) | Checked on both sides in the lab |
 | Add commit | One Add, no path, no PSK. Never sent. The host's leaf keeps its KeyPackage lifetime. | Default for a single Add |
-| Welcome | One recipient. The ratchet tree is the only GroupInfo extension. | Recipient list is public. New guest check. |
-| After joining | One epoch. No commit, proposal, update, removal, external join or resumption. | New check, before the library sees the message |
+| Welcome | One recipient. The ratchet tree is the only GroupInfo extension. | Guest checks the public recipient list before import |
+| After joining | One epoch. No commit, proposal, update, removal, external join or resumption. | Lab checks the header before the library sees the message |
 | Messages | MLS PrivateMessage with empty authenticated data | Enforced today |
 | Padding | Send with the library default. Accept any valid padding that fits the frame. | Default |
-| Order and sender | Next sequence number, from the other member's leaf | Sender leaf is readable. New check. |
+| Order and sender | Next sequence number, from the other member's leaf | Lab checks sender and sequence after decryption |
 
 #### The group both sides check
 
@@ -514,7 +551,8 @@ and adopts nothing else on this page.
 
 ## Evidence before any claim
 
-Nothing here is evidence yet. Each item needs a passing control first.
+The single-implementation process checks do not satisfy this list.
+Each item needs a passing control first.
 
 1. **Fixed bytes.** Independent encoders and decoders agree on the examples
    above and on every one-field change. (1,1) fixtures stay identical.

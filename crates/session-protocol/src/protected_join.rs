@@ -291,6 +291,7 @@ impl Drop for DepositCapability {
 /// A closed local response descriptor carrying deposit authority only.
 #[derive(Eq, PartialEq)]
 pub struct LocalWelcomeDepositEndpoint {
+    profile: TransportProfile,
     transport_instance_id: [u8; IDENTIFIER_BYTES],
     mailbox_id: [u8; IDENTIFIER_BYTES],
     deposit_capability: DepositCapability,
@@ -304,9 +305,42 @@ impl LocalWelcomeDepositEndpoint {
         deposit_capability: DepositCapability,
         expires_at_unix_seconds: u64,
     ) -> Result<Self, WireError> {
+        Self::new_for(
+            TransportProfile::LocalMemory,
+            transport_instance_id,
+            mailbox_id,
+            deposit_capability,
+            expires_at_unix_seconds,
+        )
+    }
+
+    /// Required encrypted placeholder only. Grants no mailbox on a local stream.
+    pub fn new_local_stream(
+        transport_instance_id: [u8; IDENTIFIER_BYTES],
+        mailbox_id: [u8; IDENTIFIER_BYTES],
+        deposit_capability: DepositCapability,
+        expires_at_unix_seconds: u64,
+    ) -> Result<Self, WireError> {
+        Self::new_for(
+            TransportProfile::LocalStream,
+            transport_instance_id,
+            mailbox_id,
+            deposit_capability,
+            expires_at_unix_seconds,
+        )
+    }
+
+    fn new_for(
+        profile: TransportProfile,
+        transport_instance_id: [u8; IDENTIFIER_BYTES],
+        mailbox_id: [u8; IDENTIFIER_BYTES],
+        deposit_capability: DepositCapability,
+        expires_at_unix_seconds: u64,
+    ) -> Result<Self, WireError> {
         reject_zero(&transport_instance_id, WireError::ZeroTransportInstanceId)?;
         reject_zero(&mailbox_id, WireError::ZeroMailboxId)?;
         Ok(Self {
+            profile,
             transport_instance_id,
             mailbox_id,
             deposit_capability,
@@ -326,7 +360,7 @@ impl LocalWelcomeDepositEndpoint {
 
     #[must_use]
     pub const fn transport_profile(&self) -> TransportProfile {
-        TransportProfile::LocalMemory
+        self.profile
     }
 
     #[must_use]
@@ -368,9 +402,17 @@ impl LocalWelcomeDepositEndpoint {
     }
 
     pub fn decode_canonical(bytes: &[u8]) -> Result<Self, WireError> {
+        Self::decode_for(bytes, TransportProfile::LocalMemory)
+    }
+
+    pub fn decode_local_stream(bytes: &[u8]) -> Result<Self, WireError> {
+        Self::decode_for(bytes, TransportProfile::LocalStream)
+    }
+
+    fn decode_for(bytes: &[u8], profile: TransportProfile) -> Result<Self, WireError> {
         prebound(bytes, MAX_LOCAL_WELCOME_ENDPOINT_BYTES)?;
         let mut decoder = Decoder::new(bytes);
-        let endpoint = Self::decode_from(&mut decoder)?;
+        let endpoint = Self::decode_from(&mut decoder, profile)?;
         reject_trailing(&decoder, bytes)?;
         // The re-encoding repeats the deposit capability, so the comparison
         // buffer takes zeroizing ownership on both the accept and reject path.
@@ -386,7 +428,7 @@ impl LocalWelcomeDepositEndpoint {
             .array(LOCAL_WELCOME_ENDPOINT_FIELDS)
             .and_then(|encoder| encoder.u16(LOCAL_WELCOME_ENDPOINT_VERSION))
             .and_then(|encoder| encoder.u16(NestedObjectType::LocalWelcomeDepositEndpoint as u16))
-            .and_then(|encoder| encoder.u16(TransportProfile::LocalMemory as u16))
+            .and_then(|encoder| encoder.u16(self.transport_profile() as u16))
             .and_then(|encoder| encoder.bytes(&self.transport_instance_id))
             .and_then(|encoder| encoder.bytes(&self.mailbox_id))
             .and_then(|encoder| encoder.bytes(self.deposit_capability.expose_secret()))
@@ -395,7 +437,10 @@ impl LocalWelcomeDepositEndpoint {
         Ok(())
     }
 
-    fn decode_from(decoder: &mut Decoder<'_>) -> Result<Self, WireError> {
+    fn decode_from(
+        decoder: &mut Decoder<'_>,
+        profile: TransportProfile,
+    ) -> Result<Self, WireError> {
         require_array(decoder, LOCAL_WELCOME_ENDPOINT_FIELDS)?;
         require_value(
             decoder,
@@ -407,7 +452,11 @@ impl LocalWelcomeDepositEndpoint {
             NestedObjectType::LocalWelcomeDepositEndpoint as u16,
             WireError::UnsupportedObjectType,
         )?;
-        TransportProfile::try_from(decoder.u16().map_err(|_| WireError::Malformed)?)?;
+        require_value(
+            decoder,
+            profile as u16,
+            WireError::UnsupportedTransportProfile,
+        )?;
         let transport_instance_id =
             decode_fixed::<IDENTIFIER_BYTES>(decoder, WireError::InvalidTransportInstanceIdLength)?;
         let mailbox_id =
@@ -417,7 +466,8 @@ impl LocalWelcomeDepositEndpoint {
             WireError::InvalidDepositCapabilityLength,
         )?);
         let expires_at_unix_seconds = decoder.u64().map_err(|_| WireError::Malformed)?;
-        Self::new(
+        Self::new_for(
+            profile,
             transport_instance_id,
             mailbox_id,
             DepositCapability::new(*capability)?,
@@ -549,6 +599,48 @@ impl CapabilityJoinRequest {
         mls: MlsKeyPackageBinding,
         response_endpoint: LocalWelcomeDepositEndpoint,
     ) -> Result<Self, WireError> {
+        Self::new_for(
+            TransportProfile::LocalMemory,
+            invitation,
+            request,
+            mls,
+            response_endpoint,
+        )
+    }
+
+    /// The proposed profile requires all three profile fields and both ends to agree.
+    pub fn new_local_stream(
+        invitation: InvitationJoinBinding,
+        request: JoinRequestBinding,
+        mls: MlsKeyPackageBinding,
+        response_endpoint: LocalWelcomeDepositEndpoint,
+    ) -> Result<Self, WireError> {
+        Self::new_for(
+            TransportProfile::LocalStream,
+            invitation,
+            request,
+            mls,
+            response_endpoint,
+        )
+    }
+
+    fn new_for(
+        profile: TransportProfile,
+        invitation: InvitationJoinBinding,
+        request: JoinRequestBinding,
+        mls: MlsKeyPackageBinding,
+        response_endpoint: LocalWelcomeDepositEndpoint,
+    ) -> Result<Self, WireError> {
+        if response_endpoint.profile != profile {
+            return Err(WireError::UnsupportedTransportProfile(
+                response_endpoint.profile as u16,
+            ));
+        }
+        if profile == TransportProfile::LocalStream
+            && response_endpoint.expires_at_unix_seconds != request.expires_at_unix_seconds
+        {
+            return Err(WireError::ResponseEndpointExpiryMismatch);
+        }
         if response_endpoint.expires_at_unix_seconds > request.expires_at_unix_seconds {
             return Err(WireError::ResponseEndpointOutlivesRequest);
         }
@@ -652,12 +744,12 @@ impl CapabilityJoinRequest {
 
     #[must_use]
     pub const fn application_protocol_version(&self) -> ApplicationProtocolVersion {
-        ApplicationProtocolVersion::V1
+        self.transport_profile().application()
     }
 
     #[must_use]
     pub const fn transport_profile(&self) -> TransportProfile {
-        TransportProfile::LocalMemory
+        self.response_endpoint.profile
     }
 
     #[must_use]
@@ -699,8 +791,8 @@ impl CapabilityJoinRequest {
             .and_then(|encoder| encoder.u16(CredentialType::Basic as u16))
             .and_then(|encoder| encoder.bytes(&self.mls.credential_identity))
             .and_then(|encoder| encoder.bytes(&self.mls.leaf_signature_key))
-            .and_then(|encoder| encoder.u16(ApplicationProtocolVersion::V1 as u16))
-            .and_then(|encoder| encoder.u16(TransportProfile::LocalMemory as u16))
+            .and_then(|encoder| encoder.u16(self.application_protocol_version() as u16))
+            .and_then(|encoder| encoder.u16(self.transport_profile() as u16))
             .map_err(|_| WireError::Encoding)?;
         self.response_endpoint.encode_into(&mut encoder)?;
 
@@ -715,6 +807,14 @@ impl CapabilityJoinRequest {
     }
 
     pub fn decode_canonical(bytes: &[u8]) -> Result<Self, WireError> {
+        Self::decode_for(bytes, TransportProfile::LocalMemory)
+    }
+
+    pub fn decode_local_stream(bytes: &[u8]) -> Result<Self, WireError> {
+        Self::decode_for(bytes, TransportProfile::LocalStream)
+    }
+
+    fn decode_for(bytes: &[u8], profile: TransportProfile) -> Result<Self, WireError> {
         prebound(bytes, MAX_CAPABILITY_JOIN_REQUEST_BYTES)?;
         let mut decoder = Decoder::new(bytes);
         require_array(&mut decoder, CAPABILITY_JOIN_REQUEST_FIELDS)?;
@@ -772,9 +872,8 @@ impl CapabilityJoinRequest {
             &mut decoder,
             WireError::InvalidLeafSignatureKeyLength,
         )?;
-        ApplicationProtocolVersion::try_from(decoder.u16().map_err(|_| WireError::Malformed)?)?;
-        TransportProfile::try_from(decoder.u16().map_err(|_| WireError::Malformed)?)?;
-        let response_endpoint = LocalWelcomeDepositEndpoint::decode_from(&mut decoder)?;
+        profile.require_pair(&mut decoder)?;
+        let response_endpoint = LocalWelcomeDepositEndpoint::decode_from(&mut decoder, profile)?;
         reject_trailing(&decoder, bytes)?;
 
         let invitation = InvitationJoinBinding::new(
@@ -795,7 +894,7 @@ impl CapabilityJoinRequest {
             credential_identity,
             leaf_signature_key,
         )?;
-        let decoded = Self::new(invitation, request, mls, response_endpoint)?;
+        let decoded = Self::new_for(profile, invitation, request, mls, response_endpoint)?;
         // The re-encoding repeats the nested deposit capability, so the
         // comparison buffer takes zeroizing ownership on both paths.
         let reencoded = Zeroizing::new(decoded.encode_canonical()?);

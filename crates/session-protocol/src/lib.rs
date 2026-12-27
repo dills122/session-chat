@@ -3,6 +3,7 @@
 //! Versioned, bounded wire objects for Session Chat 2.0.
 
 mod invitation;
+pub mod local_stream;
 mod protected_join;
 
 use minicbor::{Decoder, Encoder};
@@ -377,6 +378,9 @@ pub enum WireError {
 
     #[error("response endpoint must not outlive the join request")]
     ResponseEndpointOutlivesRequest,
+
+    #[error("local stream endpoint and request must expire together")]
+    ResponseEndpointExpiryMismatch,
 
     /// The invitation expiration was not strictly later than its issue time.
     #[error("invitation expiration {expires_at} must be later than issue time {issued_at}")]

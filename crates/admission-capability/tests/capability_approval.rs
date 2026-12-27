@@ -2,6 +2,8 @@
 mod history_agreement;
 #[path = "capability_approval/holders.rs"]
 mod holders;
+#[path = "capability_approval/local_stream.rs"]
+mod local_stream;
 #[path = "capability_approval/review_model.rs"]
 mod review_model;
 #[path = "capability_approval/reviews.rs"]

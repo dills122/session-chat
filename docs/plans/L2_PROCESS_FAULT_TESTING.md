@@ -241,8 +241,11 @@ Allow two seconds for child exit, then ten seconds for bounded stdout/stderr
 EOF after exit or reaping, accommodating Windows pipe delays. For negative
 inviter/joiner retry-conflict probes only, run a fresh executable snapshot.
 Allow two seconds to start each frame including startup, storage and
-inter-acknowledgement work. Report `L2 retry writer startup timeout` or
-`L2 retry writer checkpoint timeout` on silence. Keep the first chunk in
+inter-acknowledgement work. Report `L2 retry writer startup timeout` on
+initial silence. On later silence, identify the last checkpoint the
+controller validated and acknowledged. That identifies a wait boundary.
+It cannot show whether the writer received the acknowledgement or which
+operation stalled. Keep the first chunk in
 the bounded reader. Partial completion still has one second (`L2 frame timeout`).
 Both waits share the case deadline. Add no bytes, retries or acknowledgements.
 All eight joiner attempts must conflict without mutation. Evidence sweeps
@@ -254,6 +257,14 @@ indicate startup. A remaining key alone indicates input handling. Once both are 
 distinguish timeout before or after observed output. Inconsistent or unreadable
 signals yield a generic verifier timeout. These are observations after reaping.
 Even complete output on timeout cannot confirm a conflict.
+
+For these negative probes only, compare the bounded encrypted database
+before verifier launch and after reaping if both inputs are gone and the
+verifier produced no bytes. Report only whether a rollback journal remains
+or, without one, whether the database bytes changed. Missing or ambiguous
+observations leave the failure unclassified. Never reopen SQLite to diagnose
+a timeout or emit a digest, file path, identifier or child output. These
+observations neither establish a commit nor enter the evidence bundle.
 
 L2-5 keeps bounded in-memory `l2-io-observation-v1` diagnostics
 (`publication=prohibited`, never `result=pass` or public integrity, schema,

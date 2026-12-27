@@ -40,6 +40,68 @@ fn remote_v2(
 }
 
 #[test]
+fn local_stream_separates_unix_issue_skew_from_guarded_expiry_and_caps_policy() {
+    let protector = AwsLcInvitationJoinProtector::new();
+    let mut registry = registry(1);
+    let generate = |issue, end| {
+        protector
+            .generate_local_stream_invitation(issue, end)
+            .unwrap()
+    };
+    let end = NOW + 600;
+    assert!(registry.issue_v2(generate(NOW, end), NOW).is_err());
+    let old = protector.generate_capability_invitation(NOW, end).unwrap();
+    assert!(registry.issue_local_stream(old, NOW, NOW).is_err());
+    for (issue, expiry) in [(NOW, end + 1), (4, 600), (u64::MAX - 600, u64::MAX)] {
+        let generated = generate(issue, expiry);
+        let bytes = generated.invitation().encode_canonical().unwrap();
+        assert!(
+            registry
+                .validate_local_stream_descriptor(&bytes, issue, issue)
+                .is_err()
+        );
+        assert!(
+            registry
+                .issue_local_stream(generated, issue, issue)
+                .is_err()
+        );
+    }
+    assert_eq!(registry.record_count(), 0);
+    let issued = registry
+        .issue_local_stream(generate(NOW, end), NOW, NOW)
+        .unwrap();
+    let bytes = issued.encode_canonical().unwrap();
+    assert!(registry.validate_descriptor_v2(&bytes, NOW).is_err());
+    for (unix, now, pass) in [
+        (NOW - 6, NOW - 4, false),
+        (NOW - 5, NOW - 3, true),
+        (end - 2, end - 1, true),
+        (end - 2, end, false),
+        (NOW, NOW + 3, false),
+        (NOW + 1, NOW, false),
+    ] {
+        assert_eq!(
+            registry
+                .validate_local_stream_descriptor(&bytes, unix, now)
+                .is_ok(),
+            pass
+        );
+    }
+    let validated = registry
+        .validate_local_stream_descriptor(&bytes, NOW, NOW)
+        .unwrap();
+    assert!(
+        registry
+            .reserve_v2_after_admission(&validated, [1; 16], NOW)
+            .is_err()
+    );
+    assert_eq!(
+        registry.lifecycle(issued.invitation_id()),
+        Some(InvitationLifecycle::Available)
+    );
+}
+
+#[test]
 fn generated_v2_invitation_uses_the_existing_reserve_release_consume_lifecycle() {
     let protector = AwsLcInvitationJoinProtector::new();
     let generated = protector
