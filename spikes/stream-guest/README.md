@@ -136,8 +136,11 @@ when it was written.
 | 10 | Not started. Refused before any peer output. |
 | 11 | Join failed. **The host may have committed.** |
 | 12 | Ended. Joined, then any other end. |
+| 20 | No result. The run crashed or reached the 15-second watchdog. **The host may have committed.** |
 
-No other diagnostic exists. The code names the phase and never the reason.
+Codes 10 to 12 mean that the guest itself refused. They name the phase and never the
+reason. A crash or a stall is a fault and not a refusal, so 20 names no phase. No
+other diagnostic exists.
 
 ## Checks
 
@@ -172,8 +175,8 @@ Each direction has its own counter.
 
 **Time** follows the [one clock rule](../../docs/specs/LOCAL_STREAM_PROFILE_V1.md#one-clock-rule).
 A refusal for unknown time is final. The clock is read again after every wait
-and just before every effect. A 15-second watchdog may end the run sooner and
-never extends a limit.
+and just before every effect. A 15-second watchdog may end the run sooner,
+with status 20, and never extends a limit.
 
 ## Evidence
 

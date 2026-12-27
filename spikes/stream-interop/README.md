@@ -65,13 +65,17 @@ between two unmodified programs.
 | --- | --- | --- |
 | `agree` | Nothing | Both close cleanly |
 | `no-permission` | Sends zero bytes instead of the opt-in | Both stop before any output |
-| `damaged-invitation` | Changes the last bit of the invitation | Guest stops before any output, host refuses |
-| `truncated-invitation` | Ends the control pipe one byte early | Same |
+| `damaged-invitation` | Changes the last bit of the invitation, and keeps the control pipe open | Guest stops before any output, host refuses |
+| `truncated-invitation` | Ends the control pipe one byte early | Guest stops before any output, host refuses |
 | `damaged-request` | Changes the last bit of the request | Host refuses without a prompt, guest gives no comparison |
 | `wrong-comparison` | Changes the first digit | Host refuses, no Welcome |
 | `damaged-welcome` | Changes the last bit of the Welcome frame | Host committed, guest did not join |
 | `truncated-welcome` | Ends the guest's input one byte early | Same |
 | `trailing-byte` | Sends one byte after the host's `close` | Host closed, guest ended abnormally |
+
+A case passes only if its fault was really delivered and is the only reason to stop. A
+guest that accepts the damaged invitation must not be stopped by an early end of
+control. `truncated-welcome` fails if the host ends without sending a Welcome.
 
 ### Checking the launcher
 
@@ -187,7 +191,8 @@ The `pair` column is the independent guest's published contract. The original
 guest shares one numbering with the host. The launcher never accepts one
 guest's numbers in the other mode.
 
-Any other status fails the run.
+Any other status fails the run. The independent guest reports a crash or its own
+watchdog as 20, so neither can pass as a refusal.
 
 ### Limits
 
