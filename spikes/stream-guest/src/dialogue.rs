@@ -254,7 +254,7 @@ mod tests {
         let mut host = Host {
             group,
             clock: Clock::start().unwrap(),
-            inbox: Inbox::open(from_guest).unwrap(),
+            inbox: Inbox::open(from_guest),
             output: to_guest,
             end,
             sent: 0,
@@ -262,7 +262,7 @@ mod tests {
         };
         thread::scope(|scope| {
             let guest = scope.spawn(move || {
-                let mut peer = Inbox::open(from_host).unwrap();
+                let mut peer = Inbox::open(from_host);
                 let mut clock = Clock::start().unwrap();
                 script.converse(session, &mut clock, &mut peer, &mut to_host, end)
             });
@@ -389,7 +389,7 @@ mod tests {
             let end = table.limits.session_end;
             let (_, session) = table.join(Change::default()).unwrap();
             // One read holds both bytes, so the second is certainly waiting.
-            let mut peer = Inbox::open(&[1, 0][..]).unwrap();
+            let mut peer = Inbox::open(&[1, 0][..]);
             peer.exact(1, &mut table.clock, end).unwrap();
             let mut output = Vec::new();
             let result = script.converse(session, &mut table.clock, &mut peer, &mut output, end);

@@ -137,11 +137,15 @@ when it was written.
 | 10 | Not started. Refused before any peer output. |
 | 11 | Join failed. **The host may have committed.** |
 | 12 | Ended. Joined, then any other end. |
-| 20 | No result. The run crashed or reached the 15-second watchdog. **The host may have committed.** |
+| 20 | No result. The run crashed, lost or could not start one of its threads, or reached the 15-second watchdog. **The host may have committed.** |
 
 Codes 10 to 12 mean that the guest itself refused. They name the phase and never the
 reason. A crash or a stall is a fault and not a refusal, so 20 names no phase. No
 other diagnostic exists.
+
+Each input pipe has its own reader thread. The end of a pipe, a read error and bad
+bytes are real input and give a phase code. A reader that stops without reporting
+one of them is a fault. So is any result that arrives after the watchdog's limit.
 
 ## Dialogue extension
 
@@ -255,7 +259,7 @@ history. A squashed merge would leave them out of `master`.
 
 | Item | Value |
 | --- | --- |
-| Guest source | `0f30a7f`, committed before its first run against the host. Changed once since for this script, in `c823f22`, to report a crash or its watchdog as 20. The [dialogue extension](#dialogue-extension) is separate and has its own results. |
+| Guest source | `0f30a7f`, committed before its first run against the host. Changed since for this script only to report its own faults as 20, in `c823f22` and `db771f1`. The [dialogue extension](#dialogue-extension) is separate and has its own results. |
 | First host | `local_stream` example at `30d9117`, unmodified |
 | Second host | The same example at `bf8be41`, merged here without edits |
 | Launcher | `e6b0341`, by a separate author |
@@ -276,6 +280,9 @@ history. A squashed merge would leave them out of `master`.
 - Before `aa026ab` the launcher could also count two undelivered faults as refusals, and
   a crashed guest looked like one. With `aa026ab` and `c823f22`, `--test all` passes 10 of 10
   with the host at `12019d9`, and 16 guest tests pass.
+- Before `db771f1` a guest that lost its reader thread also looked like a refusal, and
+  passed both damaged and cut Welcome cases. A guest built to lose it now fails them.
+  The normal guest passes `--test all`, 10 of 10, and 17 guest tests pass.
 - 25 of 25 further fresh pairs passed with the first host.
 - 15 guest tests passed. They use a small test peer written from the same
   documents, with each refusal beside a passing control. They cover the

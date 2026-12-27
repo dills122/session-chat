@@ -32,7 +32,7 @@ use std::{
         mpsc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use zeroize::Zeroizing;
 
@@ -68,6 +68,7 @@ fn main() -> ExitCode {
 /// Only a refusal that `work` returns gives its phase. A crash, a stall or a
 /// failed start is a fault of this program and must not look like a refusal.
 fn supervise(work: impl FnOnce(&AtomicU8) -> Result<()> + Send + 'static, limit: Duration) -> u8 {
+    let start = Instant::now();
     let phase = Arc::new(AtomicU8::new(NOT_STARTED));
     let (done, outcome) = mpsc::channel();
     let shared = Arc::clone(&phase);
@@ -75,7 +76,11 @@ fn supervise(work: impl FnOnce(&AtomicU8) -> Result<()> + Send + 'static, limit:
         let _ = done.send(work(&shared));
     });
     // `None` for a failed start, a crash that drops `done`, and the watchdog.
-    let result = started.ok().and_then(|_| outcome.recv_timeout(limit).ok());
+    let result = started
+        .ok()
+        .and_then(|_| outcome.recv_timeout(limit).ok())
+        // A result can already be waiting when this thread wakes up too late.
+        .filter(|_| start.elapsed() < limit);
     status(result, phase.load(Ordering::SeqCst))
 }
 
@@ -113,7 +118,7 @@ fn run(phase: &AtomicU8, script: &Script) -> Result<()> {
         control,
     } = Inherited::take()?;
     let mut clock = Clock::start()?;
-    let mut control = Inbox::open(control)?;
+    let mut control = Inbox::open(control);
 
     let setup_end = clock.read()?.unix.checked_add(SETUP_WAIT).ok_or(Refused)?;
     let policy = Policy(control.exact(OPT_IN.len(), &mut clock, setup_end)?);
@@ -137,7 +142,7 @@ fn run(phase: &AtomicU8, script: &Script) -> Result<()> {
     policy.check()?;
     invitation.check_time(clock.before(window.end)?)?;
     phase.store(JOIN_FAILED, Ordering::SeqCst);
-    let mut peer = Inbox::open(peer)?;
+    let mut peer = Inbox::open(peer);
     send_frame(&mut output, &request, request::LARGEST)?;
     drop(invitation);
 

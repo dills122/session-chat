@@ -554,5 +554,91 @@ fn a_crash_or_a_stall_is_not_a_refusal() {
             Err(Refused)
         };
         assert_eq!(supervise(stall, Duration::from_millis(50)), NO_RESULT);
+        // A refusal that is seen only after the limit is not a refusal either.
+        assert_eq!(supervise(refuse, Duration::ZERO), NO_RESULT);
     }
+}
+
+#[test]
+fn a_lost_reader_is_not_a_refusal() {
+    use crate::{
+        JOIN_FAILED, NO_RESULT,
+        pipes::{Inbox, started},
+        supervise,
+    };
+    use std::{
+        io::{self, Read},
+        sync::atomic::Ordering,
+        time::Duration,
+    };
+
+    /// Gives its bytes, then stops in one of three ways.
+    struct Input(&'static [u8], Stop);
+    #[derive(Clone, Copy)]
+    enum Stop {
+        End,
+        Error,
+        Crash,
+    }
+    impl Read for Input {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            match (self.0.read(buffer)?, self.1) {
+                (0, Stop::Error) => Err(io::ErrorKind::Other.into()),
+                (0, Stop::Crash) => panic!("test crash"),
+                (length, _) => Ok(length),
+            }
+        }
+    }
+    type Use = fn(&mut Inbox, &mut Clock, u64) -> Result<()>;
+    let after_contact = |input: Input, act: Use| {
+        let work = move |phase: &std::sync::atomic::AtomicU8| {
+            phase.store(JOIN_FAILED, Ordering::SeqCst);
+            let mut clock = Clock::start()?;
+            let end = clock.read()?.unix + 5;
+            act(&mut Inbox::open(input), &mut clock, end)
+        };
+        supervise(work, Duration::from_secs(10))
+    };
+    let uses: [(&str, Use); 3] = [
+        ("frame", |inbox, clock, end| {
+            inbox.frame(8, clock, end).map(|_| ())
+        }),
+        ("end", |inbox, clock, end| {
+            inbox.exact(2, clock, end)?;
+            inbox.exact(1, clock, end).map(|_| ())
+        }),
+        ("quiet", |inbox, clock, end| {
+            inbox.exact(2, clock, end)?;
+            while inbox.quiet().is_ok() {
+                clock.before(end)?;
+            }
+            Err(Refused)
+        }),
+    ];
+    for (name, act) in uses {
+        // Two bytes of a length, so that the reader stops while it is needed.
+        let run = |stop| after_contact(Input(&[0, 0], stop), act);
+        assert_eq!(run(Stop::End), JOIN_FAILED, "{name}");
+        assert_eq!(run(Stop::Error), JOIN_FAILED, "{name}");
+        assert_eq!(run(Stop::Crash), NO_RESULT, "{name}");
+    }
+    let whole = |stop| {
+        after_contact(Input(&[0, 0, 0, 1, 7], stop), |inbox, clock, end| {
+            inbox.frame(1, clock, end).map(|_| ())
+        })
+    };
+    assert_eq!(whole(Stop::End), 0);
+    assert_eq!(whole(Stop::Crash), 0);
+
+    // A thread that never starts. The test cannot make the system refuse one.
+    let start = |result: io::Result<()>| {
+        let work = move |phase: &std::sync::atomic::AtomicU8| {
+            phase.store(JOIN_FAILED, Ordering::SeqCst);
+            started(result);
+            Err(Refused)
+        };
+        supervise(work, Duration::from_secs(10))
+    };
+    assert_eq!(start(Ok(())), JOIN_FAILED);
+    assert_eq!(start(Err(io::ErrorKind::OutOfMemory.into())), NO_RESULT);
 }
