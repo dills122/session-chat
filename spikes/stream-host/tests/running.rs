@@ -19,15 +19,15 @@ use stream_host::{
 
 const I: u64 = 2_000_000_000;
 
-/// Real passing time from a synthetic start, plus whole seconds on demand.
-struct Shifted(Instant, Arc<AtomicU64>);
+/// Stands still until the test moves it, so every boundary is exact.
+struct Shifted(Arc<AtomicU64>);
 
 impl Source for Shifted {
     fn unix(&mut self) -> Option<u64> {
-        Some(I + self.elapsed().as_secs())
+        Some(I + self.0.load(Ordering::SeqCst))
     }
     fn elapsed(&mut self) -> Duration {
-        self.0.elapsed() + Duration::from_secs(self.1.load(Ordering::SeqCst))
+        Duration::from_secs(self.0.load(Ordering::SeqCst))
     }
 }
 
@@ -56,7 +56,7 @@ impl Rig {
         let (from_host, output) = pipe().unwrap();
         let shift = Arc::new(AtomicU64::new(0));
         let phase = Arc::new(AtomicI32::new(NOT_STARTED));
-        let source = Shifted(Instant::now(), shift.clone());
+        let source = Shifted(shift.clone());
         let seen = phase.clone();
         let host = std::thread::spawn(move || {
             let streams = Streams {
@@ -130,10 +130,26 @@ impl Rig {
         assert!(rest.is_empty(), "{} more bytes", rest.len());
     }
 
-    fn requested(mut self) -> Prompted {
+    /// Moves the clock to the end of a wait. The host must stop because of it,
+    /// long before the laboratory limit.
+    fn times_out_after(self, seconds: u64, phase: i32) {
+        let begun = Instant::now();
+        self.advance(seconds);
+        self.ends(false, phase);
+        assert!(begun.elapsed() < Duration::from_secs(5), "stopped too late");
+    }
+
+    fn requested(self) -> Prompted {
+        self.requested_until(I + 120)
+    }
+
+    fn requested_until(mut self, expires: u64) -> Prompted {
         let invitation = self.invitation();
         let guest = Guest::new(&invitation);
-        self.send(&Ask::new(&invitation, &guest, invitation.issued).seal());
+        let mut ask = Ask::new(&invitation, &guest, invitation.issued);
+        ask.expires = expires;
+        ask.endpoint_expires = expires;
+        self.send(&ask.seal());
         assert_eq!(self.read(), [0xf3]);
         let challenge = self.read();
         Prompted {
@@ -360,57 +376,82 @@ fn guest_bytes_or_an_ended_guest_during_review_prevent_the_add() {
 }
 
 #[test]
-fn every_wait_ends_on_time() {
+fn the_request_wait_ends_with_the_invitation() {
+    let mut rig = Rig::normal();
+    let invitation = rig.invitation();
+    rig.advance(599);
+    let guest = Guest::new(&invitation);
+    rig.send(&Ask::new(&invitation, &guest, I + 599).seal());
+    assert_eq!(rig.read(), [0xf3], "last live second");
+
     let mut rig = Rig::normal();
     rig.invitation();
-    rig.advance(600);
-    rig.ends(false, REFUSED);
-
-    let prompted = Rig::normal().requested();
-    prompted.rig.advance(60);
-    prompted.rig.ends(false, REFUSED);
-
-    let run = joined();
-    run.rig.advance(30);
-    run.rig.ends(false, COMMITTED);
-
-    let mut run = joined();
-    run.say(READY, b"");
-    run.hears(&body(0, TEXT, b"synthetic greeting"));
-    run.rig.advance(1800);
-    run.rig.ends(false, ENDED);
-
-    let run = joined().until_host_close();
-    run.rig.advance(5);
-    run.rig.ends(false, ENDED);
-
-    let mut run = joined().until_host_close();
-    run.say(CLOSE, b"");
-    run.rig.advance(5);
-    run.rig.ends(false, ENDED);
+    rig.times_out_after(600, REFUSED);
 }
 
 #[test]
-fn a_late_but_live_answer_and_ready_still_work() {
-    let mut prompted = Rig::normal().requested();
-    prompted.rig.advance(50);
-    prompted.approve();
-    prompted.rig.frame();
-    prompted.rig.advance(20);
-    prompted.rig.to_host = None;
-    prompted.rig.ends(false, COMMITTED);
+fn approval_ends_after_60_seconds_or_with_the_request() {
+    for (expires, last) in [(120, 59), (30, 29)] {
+        let mut prompted = Rig::normal().requested_until(I + expires);
+        prompted.rig.advance(last);
+        prompted.approve();
+        prompted.rig.frame();
 
-    let prompted = Rig::normal().requested();
-    prompted.rig.advance(50);
-    let mut run = prompted.joined();
-    run.rig.advance(20);
-    let mut run = {
+        let prompted = Rig::normal().requested_until(I + expires);
+        prompted.rig.times_out_after(last + 1, REFUSED);
+    }
+}
+
+#[test]
+fn ready_is_accepted_for_30_seconds_even_after_the_request_end() {
+    let run = |seconds| {
+        let mut prompted = Rig::normal().requested_until(I + 10);
+        prompted.approve();
+        let welcome = prompted.rig.frame();
+        let (_, welcome) = guest::open_envelope(&welcome);
+        let member = prompted.guest.join(welcome, I);
+        let run = Joined {
+            rig: prompted.rig,
+            member,
+            end: I + 1800,
+        };
+        run.rig.advance(seconds);
+        run
+    };
+    let mut live = run(29);
+    live.say(READY, b"");
+    live.hears(&body(0, TEXT, b"synthetic greeting"));
+    run(0).rig.times_out_after(30, COMMITTED);
+}
+
+#[test]
+fn the_session_ends_1800_seconds_after_the_invitation() {
+    let greeted = || {
+        let mut run = joined();
         run.say(READY, b"");
         run.hears(&body(0, TEXT, b"synthetic greeting"));
         run
     };
+    let mut run = greeted();
+    run.rig.advance(1799);
+    run.say(TEXT, b"synthetic reply");
+    run.hears(&body(1, CLOSE, b""));
+    greeted().rig.times_out_after(1800, ENDED);
+}
+
+#[test]
+fn the_guest_has_five_seconds_for_close_and_for_the_end() {
+    let mut run = joined().until_host_close();
+    run.rig.advance(4);
+    run.say(CLOSE, b"");
     run.rig.to_host = None;
-    run.rig.ends(false, ENDED);
+    run.rig.ends(true, ENDED);
+
+    joined().until_host_close().rig.times_out_after(5, ENDED);
+
+    let mut run = joined().until_host_close();
+    run.say(CLOSE, b"");
+    run.rig.times_out_after(5, ENDED);
 }
 
 #[test]
