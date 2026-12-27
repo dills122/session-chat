@@ -47,8 +47,8 @@ fn stub() -> io::Result<()> {
             out.flush()?;
             io::stdin().read_to_end(&mut Vec::new())?;
             if name == "issues-more" {
-                out.write_all(&[0])?;
-                out.flush()?;
+                // Ends with the right status even if nobody reads this byte.
+                let _ = out.write_all(&[0]).and_then(|()| out.flush());
             }
             exit(if name == "issues-zero" { 0 } else { 11 })
         }
