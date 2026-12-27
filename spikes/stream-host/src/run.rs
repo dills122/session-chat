@@ -7,6 +7,7 @@ use crate::{
     group::{Candidate, nonzero},
     io::{Input, Output},
     quiet, require,
+    script::{Closer, Script},
     talk::Talk,
     wire::{Envelope, MAX_MESSAGE, MAX_REQUEST, MAX_WELCOME, Message},
 };
@@ -92,6 +93,7 @@ pub fn run(
         impl Read + Send + 'static,
     >,
     source: impl Source,
+    script: Script,
     policy: &mut dyn Policy,
     phase: &AtomicI32,
     limit: Duration,
@@ -161,12 +163,18 @@ pub fn run(
     time.before(&ends)?;
     phase.store(ENDED, Ordering::SeqCst);
 
-    // The fixed synthetic script.
+    // The fixed synthetic script. The guest answers each text before the next.
     let ends = [session_end];
-    let greeting = framed(&talk.text("synthetic greeting")?, MAX_MESSAGE)?;
-    output.send(greeting, &mut time.live(&ends))?;
-    let frame = peer.frame(MAX_MESSAGE, &mut time.live(&ends))?;
-    require(talk.receive(&frame)? == Message::Text("synthetic reply".into()))?;
+    for (text, answer) in script.exchanges() {
+        let text = framed(&talk.text(&text)?, MAX_MESSAGE)?;
+        output.send(text, &mut time.live(&ends))?;
+        let frame = peer.frame(MAX_MESSAGE, &mut time.live(&ends))?;
+        require(talk.receive(&frame)? == Message::Text(answer))?;
+    }
+    if script.closer() == Closer::Guest {
+        let frame = peer.frame(MAX_MESSAGE, &mut time.live(&ends))?;
+        require(talk.receive(&frame)? == Message::Close)?;
+    }
 
     let mut close = framed(&talk.close()?, MAX_MESSAGE)?;
     close.push(0xf4);
@@ -174,7 +182,9 @@ pub fn run(
     let ends = [session_end, close_end];
     output.send(close, &mut time.live(&ends))?;
     drop(output);
-    let frame = peer.frame(MAX_MESSAGE, &mut time.live(&ends))?;
-    require(talk.receive(&frame)? == Message::Close)?;
+    if script.closer() == Closer::Host {
+        let frame = peer.frame(MAX_MESSAGE, &mut time.live(&ends))?;
+        require(talk.receive(&frame)? == Message::Close)?;
+    }
     peer.ended(&mut time.live(&ends))
 }

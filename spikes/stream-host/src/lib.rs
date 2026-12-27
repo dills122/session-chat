@@ -6,6 +6,7 @@ pub mod group;
 pub mod io;
 pub mod pipes;
 pub mod run;
+pub mod script;
 pub mod talk;
 mod tls;
 pub mod wire;

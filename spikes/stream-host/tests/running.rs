@@ -15,6 +15,7 @@ use std::{
 use stream_host::{
     clock::Source,
     run::{COMMITTED, ENDED, NOT_STARTED, Policy, REFUSED, Step, Streams, run},
+    script::{Closer, Script},
 };
 
 const I: u64 = 2_000_000_000;
@@ -51,6 +52,10 @@ struct Rig {
 
 impl Rig {
     fn new(denied: Option<Step>, limit: Duration) -> Self {
+        Self::start(Script::Original, denied, limit)
+    }
+
+    fn start(script: Script, denied: Option<Step>, limit: Duration) -> Self {
         let (control_in, control) = pipe().unwrap();
         let (peer, to_host) = pipe().unwrap();
         let (from_host, output) = pipe().unwrap();
@@ -64,7 +69,7 @@ impl Rig {
                 output,
                 control: control_in,
             };
-            run(streams, source, &mut Denies(denied), &seen, limit).is_ok()
+            run(streams, source, script, &mut Denies(denied), &seen, limit).is_ok()
         });
         Self {
             control: Some(control),
@@ -500,4 +505,123 @@ fn anything_off_script_after_ready_is_not_a_clean_close() {
     run.rig.peer(&[0]);
     run.rig.to_host = None;
     run.rig.ends(false, ENDED);
+}
+
+fn dialogue(rounds: u8, closer: Closer) -> Joined {
+    let script = Script::Dialogue { rounds, closer };
+    let rig = Rig::start(script, None, Duration::from_secs(20));
+    let mut run = rig.requested().joined();
+    run.say(READY, b"");
+    run
+}
+
+impl Joined {
+    fn hears_question(&mut self, i: u8, rounds: u8) {
+        let text = format!("synthetic question {i} of {rounds}");
+        self.hears(&body(u64::from(i) - 1, TEXT, text.as_bytes()));
+    }
+
+    fn rounds(&mut self, rounds: u8) {
+        for i in 1..=rounds {
+            self.hears_question(i, rounds);
+            self.say(TEXT, format!("synthetic answer {i} of {rounds}").as_bytes());
+        }
+    }
+
+    fn hears_close(&mut self, rounds: u8) {
+        self.hears(&body(u64::from(rounds), CLOSE, b""));
+        assert_eq!(self.rig.read(), [0xf4]);
+    }
+}
+
+#[test]
+fn every_dialogue_length_closes_from_either_side() {
+    for rounds in 1..=8 {
+        let mut run = dialogue(rounds, Closer::Host);
+        run.rounds(rounds);
+        run.hears_close(rounds);
+        run.say(CLOSE, b"");
+        run.rig.to_host = None;
+        run.rig.ends(true, ENDED);
+
+        let mut run = dialogue(rounds, Closer::Guest);
+        run.rounds(rounds);
+        run.say(CLOSE, b"");
+        run.hears_close(rounds);
+        run.rig.to_host = None;
+        run.rig.ends(true, ENDED);
+    }
+}
+
+#[test]
+fn a_wrong_dialogue_message_ends_the_run_at_once() {
+    // Each would be the third guest message, where answer 2 of 3 belongs.
+    for (kind, text) in [
+        (TEXT, "synthetic answer 1 of 3"),
+        (TEXT, "synthetic answer 3 of 3"),
+        (TEXT, "synthetic answer 2 of 4"),
+        (TEXT, "synthetic answer 2 of 3\u{a0}"),
+        (TEXT, "synthetic question 2 of 3"),
+        (CLOSE, ""),
+        (READY, ""),
+    ] {
+        let mut run = dialogue(3, Closer::Guest);
+        run.hears_question(1, 3);
+        run.say(TEXT, b"synthetic answer 1 of 3");
+        run.hears_question(2, 3);
+        run.say(kind, text.as_bytes());
+        run.rig.ends(false, ENDED);
+    }
+}
+
+#[test]
+fn a_truncated_or_overlong_dialogue_is_never_clean() {
+    for answered in 0..3 {
+        let mut run = dialogue(3, Closer::Guest);
+        for i in 1..=answered {
+            run.hears_question(i, 3);
+            run.say(TEXT, format!("synthetic answer {i} of 3").as_bytes());
+        }
+        run.hears_question(answered + 1, 3);
+        run.rig.to_host = None;
+        run.rig.ends(false, ENDED);
+    }
+    // All answers, then the end without the guest's `close`.
+    for closer in [Closer::Host, Closer::Guest] {
+        let mut run = dialogue(2, closer);
+        run.rounds(2);
+        if closer == Closer::Host {
+            run.hears_close(2);
+        }
+        run.rig.to_host = None;
+        run.rig.ends(false, ENDED);
+    }
+    // One answer too many instead of `close`.
+    let mut run = dialogue(2, Closer::Guest);
+    run.rounds(2);
+    run.say(TEXT, b"synthetic answer 3 of 2");
+    run.rig.ends(false, ENDED);
+    // A byte after the guest's `close`, and an end that never comes.
+    let mut run = dialogue(1, Closer::Guest);
+    run.rounds(1);
+    run.say(CLOSE, b"");
+    run.hears_close(1);
+    run.rig.peer(&[0]);
+    run.rig.ends(false, ENDED);
+    let mut run = dialogue(1, Closer::Guest);
+    run.rounds(1);
+    run.say(CLOSE, b"");
+    run.hears_close(1);
+    run.rig.times_out_after(5, ENDED);
+}
+
+#[test]
+fn crossing_closes_are_allowed() {
+    let mut run = dialogue(1, Closer::Host);
+    run.hears_question(1, 1);
+    run.say(TEXT, b"synthetic answer 1 of 1");
+    run.say(CLOSE, b"");
+    run.hears_close(1);
+    run.rig.to_host = None;
+    run.rig.ends(true, ENDED);
 }
