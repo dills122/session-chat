@@ -79,18 +79,45 @@ node docs/specs/fixtures/local-stream-v1/check.mjs
 | Part | Exact source |
 | --- | --- |
 | Base: the original guest PR candidate, not merged or public, with its role check and CI steps | `30aee02` |
-| Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6` |
+| Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6`, with status 1 for a broken child from `d22e375` |
 | Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369`, source `114d784` |
 | Launcher program | `8ffa6d4`, with later records up to `64af4bb` |
 | Public examples, net files only | `75f5ae6` |
-| [Independent host](../stream-host/README.md) with its [dialogue](../stream-host/README.md#dialogue-script) | `4c2b751`, source `dc41004` |
+| [Independent host](../stream-host/README.md) with its [dialogue](../stream-host/README.md#dialogue-script) | `4c2b751`, source `dc41004`, with [status 1](../stream-host/README.md#exit-status) from `1b62fdc` |
 
 These commit IDs exist only in local branches.
 
 ## Evidence
 
-Both records are from 2026-12-27 on macOS arm64 with Rust 1.97.1 and Node 22.23.4.
-Builds reused this checkout's own Cargo output. Both used the same four files:
+All records are from 2026-12-27 on macOS arm64 with Rust 1.97.1 and Node 22.23.4.
+Builds reused this checkout's own Cargo output.
+
+### A broken child is not a refusal, at `d22e375`
+
+Before this, a child that crashed could pass a refusal case, because its exit
+status named only the phase. Failures were built into scratch copies of the
+original and the independent host, one per copy, and run with the launcher below:
+
+| Broken program | Cases | Accepted before | Accepted after |
+| --- | ---: | ---: | ---: |
+| Independent host, original or independent guest: a panic in each phase, a dead reader, a stall to its 14-second limit or beyond | 22 | 18 | 0 |
+| Original in both roles: a panic, a dead reader or approval thread | 4 | 2 | 0 |
+| Original as the guest: a reader that dies on a good frame | 3 | 1 | 0 |
+
+One more guest case, a reader that dies on a truncated Welcome, was run only after
+the change and fails as it should. The copies are not kept. The [host's](../stream-host/tests/process.rs)
+and [original's](../../apps/sessionctl/examples/local_stream/client.rs) own tests keep the rule.
+
+The unbroken programs then passed all 20 steps with 3 and with 8 rounds. The
+launcher and guest files are the ones listed below. The other two are new:
+original `96a10550a3757b2e`, independent host `ac9c2ca5c9e0f775`.
+
+This does not cover the independent guest or the launcher's own checks. A guest
+that breaks can still pass as one that did not join.
+
+### Earlier builds
+
+The two records below used the same four files:
 
 | Program | SHA-256 starts with |
 | --- | --- |
