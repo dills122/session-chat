@@ -69,20 +69,78 @@ fn missing_welcome(host: bool) -> io::Result<()> {
     exit(13)
 }
 
-/// As a guest it accepts any input and waits for more, until its setup time ends.
-fn stalled_setup(host: bool) -> io::Result<()> {
+const STUB_INVITATION: [u8; 3] = [0, 1, 7];
+
+/// Both roles of the whole script with one-byte objects and correct refusals.
+/// Gives the exit status, so that the caller can delay one side's exit.
+fn whole_script(host: bool) -> io::Result<i32> {
+    let mut control = control()?;
+    let mut input = io::stdin();
     let mut opt_in = [0; 16];
-    control()?.read_exact(&mut opt_in)?;
-    if !host {
-        // Longer than these cases allow and shorter than the launcher's watchdog.
-        thread::sleep(Duration::from_secs(8));
-    } else if opt_in == *b"local-stream-2-2" {
-        send(&[0xf1, 0, 1, 7])?;
-        io::stdin().read_to_end(&mut Vec::new())?;
-        exit(11)
+    control.read_exact(&mut opt_in)?;
+    if opt_in != *b"local-stream-2-2" {
+        return Ok(10);
     }
-    exit(10)
+    // A frame that is missing, cut or changed is refused.
+    let mut frame_arrives = || {
+        let mut frame = [0; STUB_FRAME.len()];
+        input.read_exact(&mut frame).is_ok() && frame == STUB_FRAME
+    };
+    let closing = [&STUB_FRAME[..], &[0xf4]].concat();
+    let answer = [b'0'; 64];
+    if host {
+        send(&[&[0xf1][..], &STUB_INVITATION].concat())?;
+        if !frame_arrives() {
+            return Ok(11);
+        }
+        send(&[&[0xf3][..], &[7; 32]].concat())?;
+        let mut approval = Vec::new();
+        control.read_to_end(&mut approval)?;
+        if approval != [&[7; 32][..], &answer].concat() {
+            return Ok(11);
+        }
+        send(&STUB_FRAME)?;
+        if !frame_arrives() {
+            return Ok(12);
+        }
+        send(&STUB_FRAME)?;
+        let replied = frame_arrives();
+        send(&closing)?;
+        if !replied || !frame_arrives() {
+            return Ok(14);
+        }
+    } else {
+        let mut invitation = [0; STUB_INVITATION.len()];
+        if control.read_exact(&mut invitation).is_err() || invitation != STUB_INVITATION {
+            return Ok(10);
+        }
+        send(&STUB_FRAME)?;
+        let mut question = Vec::new();
+        control.read_to_end(&mut question)?;
+        if question != [0xf2] {
+            return Ok(13);
+        }
+        send(&[&[0xf2][..], &answer].concat())?;
+        if !frame_arrives() {
+            return Ok(13);
+        }
+        send(&STUB_FRAME)?;
+        if !frame_arrives() {
+            return Ok(14);
+        }
+        send(&STUB_FRAME)?;
+        if !frame_arrives() {
+            return Ok(14);
+        }
+        send(&closing)?;
+    }
+    let ended = input.read(&mut [0])? == 0;
+    Ok(if ended { 0 } else { 14 })
 }
+
+/// Longer than a refusal may take, and no longer than the original host's wait
+/// for approval, which is the shortest one that could end with a refusal status.
+const LATE: Duration = Duration::from_secs(4);
 
 fn stub() -> io::Result<()> {
     let host = env::args().any(|arg| arg == "--child-host");
@@ -123,7 +181,13 @@ fn stub() -> io::Result<()> {
         }
         Some("careless-guest") => careless_guest(host),
         Some("missing-welcome") => missing_welcome(host),
-        Some("stalled-setup") => stalled_setup(host),
+        Some(name @ ("prompt" | "late-host" | "late-guest")) => {
+            let code = whole_script(host)?;
+            if name == if host { "late-host" } else { "late-guest" } {
+                thread::sleep(LATE);
+            }
+            exit(code)
+        }
         _ => Ok(()),
     }
 }
@@ -151,6 +215,23 @@ fn refused(what: &str, (output, elapsed): (Output, Duration), text: &str, within
     assert!(elapsed < Duration::from_secs(within), "{what}: {elapsed:?}");
     println!("process {what} ... ok");
 }
+
+fn passed(what: &str, output: &Output) {
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{what}: {shown}");
+    println!("process {what} ... ok");
+}
+
+const REFUSALS: [&str; 8] = [
+    "no-permission",
+    "damaged-invitation",
+    "truncated-invitation",
+    "damaged-request",
+    "wrong-comparison",
+    "damaged-welcome",
+    "truncated-welcome",
+    "trailing-byte",
+];
 
 fn beats(folder: &Path) -> Vec<(PathBuf, u64)> {
     let mut found: Vec<_> = fs::read_dir(folder)
@@ -213,7 +294,7 @@ fn main() {
     // These end only when their pipes close, which must not happen in time.
     for name in ["waits-ten", "waits-usage"] {
         let run = launch(&[launcher, &copy(name)], "pair");
-        assert!(run.1 >= Duration::from_secs(5), "{name}: closed early");
+        assert!(run.1 >= Duration::from_secs(3), "{name}: closed early");
         refused(name, run, "host role", 8);
     }
     // Exactly 2 without output passes the check, so only the attempt fails.
@@ -238,17 +319,24 @@ fn main() {
         let run = launch_case(&[&copy(name)], "self-control", case);
         refused(name, run, text, 5);
     }
-    let stub = copy("stalled-setup");
+    // Prompt children pass every case. One late exit fails every refusal, and
+    // an ordinary conversation keeps the full time.
+    let run = launch_case(&[&copy("prompt")], "self-control", "all");
+    passed("prompt pair, all cases", &run.0);
     thread::scope(|scope| {
-        for (case, text) in [
-            ("no-permission", "watchdog at opt-in"),
-            ("damaged-invitation", "watchdog at invitation"),
-            ("truncated-invitation", "watchdog at invitation"),
-        ] {
-            let stub = &stub;
+        for name in ["late-host", "late-guest"] {
+            let stub = copy(name);
+            for case in REFUSALS {
+                let stub = stub.clone();
+                scope.spawn(move || {
+                    let run = launch_case(&[&stub], "self-control", case);
+                    refused(&format!("{name}, {case}"), run, "FAILED, watchdog at", 8);
+                });
+            }
             scope.spawn(move || {
-                let run = launch_case(&[stub], "self-control", case);
-                refused(&format!("stalled setup, {case}"), run, text, 8);
+                let run = launch_case(&[&stub], "self-control", "agree");
+                assert!(run.1 >= LATE, "{name}: not late");
+                passed(&format!("{name}, agree"), &run.0);
             });
         }
     });

@@ -17,9 +17,10 @@ use crate::wire::{self, Fault, Refused, Result};
 
 /// Covers launch, every phase and both exits. It can only end a run.
 const LIMIT: Duration = Duration::from_secs(15);
-/// For the role check and the cases where the guest must refuse at once. It ends
-/// well before a guest's own setup time could give the same exit status.
-const QUICK_LIMIT: Duration = Duration::from_secs(5);
+/// For the role check and every refusal, where both children must stop at once. It
+/// ends before a child that only waits could give the same exit status. The
+/// shortest such wait is four seconds, for the original host's approval.
+const QUICK_LIMIT: Duration = Duration::from_secs(3);
 /// The exit status for an argument that a child does not support.
 const USAGE: i32 = 2;
 /// After a failure, time for closed pipes to end the children by themselves.
@@ -78,8 +79,8 @@ impl Case {
     /// From launch to both exits.
     fn limit(self) -> Duration {
         match self {
-            Self::NoPermission | Self::DamagedInvitation | Self::TruncatedInvitation => QUICK_LIMIT,
-            _ => LIMIT,
+            Self::Agree => LIMIT,
+            _ => QUICK_LIMIT,
         }
     }
 
