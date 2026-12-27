@@ -14,7 +14,7 @@ use std::{
 };
 use stream_host::{
     clock::Source,
-    run::{COMMITTED, ENDED, NOT_STARTED, Policy, REFUSED, Step, Streams, run},
+    run::{BROKEN, COMMITTED, ENDED, NOT_STARTED, Policy, REFUSED, Step, Streams, run},
     script::{Closer, Script},
 };
 
@@ -261,9 +261,25 @@ fn nothing_leaves_without_the_exact_opt_in() {
 }
 
 #[test]
-fn a_silent_parent_ends_at_the_laboratory_limit() {
-    let rig = Rig::new(None, Duration::from_millis(200));
-    rig.ends(false, NOT_STARTED);
+fn the_laboratory_limit_is_never_a_refusal_in_any_phase() {
+    let limited = || Rig::new(None, Duration::from_secs(2));
+    // Every pipe stays open, so nothing but the limit can end these waits.
+    std::thread::scope(|scope| {
+        scope.spawn(|| limited().ends(false, BROKEN));
+        scope.spawn(|| {
+            let mut issued = limited();
+            issued.invitation();
+            issued.ends(false, BROKEN);
+        });
+        scope.spawn(|| limited().requested().rig.ends(false, BROKEN));
+        scope.spawn(|| limited().requested().joined().rig.ends(false, BROKEN));
+        scope.spawn(|| {
+            let mut greeted = limited().requested().joined();
+            greeted.say(READY, b"");
+            greeted.hears(&body(0, TEXT, b"synthetic greeting"));
+            greeted.rig.ends(false, BROKEN);
+        });
+    });
 }
 
 #[test]
@@ -350,11 +366,11 @@ fn a_prompt_accepts_only_its_own_exact_answer() {
 
 #[test]
 fn an_answer_without_its_end_is_not_an_answer() {
-    let mut prompted = Rig::new(None, Duration::from_secs(1)).requested();
+    let mut prompted = Rig::normal().requested();
     let answer = prompted.answer();
     prompted.rig.control(&answer);
     // The control pipe stays open, so the host must not go on.
-    prompted.rig.ends(false, REFUSED);
+    prompted.rig.times_out_after(60, REFUSED);
 }
 
 #[test]

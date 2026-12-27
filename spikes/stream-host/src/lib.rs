@@ -3,6 +3,7 @@
 pub mod admission;
 pub mod clock;
 pub mod group;
+pub mod guard;
 pub mod io;
 pub mod pipes;
 pub mod run;

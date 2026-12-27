@@ -225,7 +225,36 @@ fn started_with(position: usize, replacement: Stdio) -> (i32, usize) {
 fn a_silent_parent_is_not_waited_for_beyond_fifteen_seconds() {
     let begun = Instant::now();
     let parent = start(&["--child-host"]);
-    assert_eq!(parent.status(), 10);
+    assert_eq!(parent.status(), 1);
     let taken = begun.elapsed();
     assert!(taken > Duration::from_secs(13) && taken < Duration::from_secs(16));
+}
+
+/// Runs itself again, because the guard ends the whole process.
+#[test]
+fn a_panic_on_any_thread_and_the_watchdog_exit_as_broken_and_silent() {
+    const FAILURE: &str = "STREAM_HOST_TEST_FAILURE";
+    if let Ok(failure) = std::env::var(FAILURE) {
+        let watchdog = if failure == "watchdog" { 100 } else { 60_000 };
+        stream_host::guard::guard(Duration::from_millis(watchdog));
+        match failure.as_str() {
+            "main" => panic!("synthetic"),
+            "worker" => drop(std::thread::spawn(|| panic!("synthetic")).join()),
+            _ => std::thread::sleep(Duration::from_secs(10)),
+        }
+        std::process::exit(0);
+    }
+    for failure in ["main", "worker", "watchdog"] {
+        let ended = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_panic_on_any_thread_and_the_watchdog_exit_as_broken_and_silent",
+                "--nocapture",
+            ])
+            .env(FAILURE, failure)
+            .output()
+            .unwrap();
+        assert_eq!(ended.status.code(), Some(1), "{failure}");
+        assert!(ended.stderr.is_empty(), "{failure}");
+    }
 }

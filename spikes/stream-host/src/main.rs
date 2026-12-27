@@ -3,11 +3,11 @@
 use std::{
     process::exit,
     sync::atomic::{AtomicI32, Ordering},
-    thread,
     time::Duration,
 };
 use stream_host::{
     clock::System,
+    guard::guard,
     pipes,
     run::{CLOSED, NOT_STARTED, Policy, Step, USAGE, run},
     script::Script,
@@ -37,15 +37,7 @@ fn main() {
     let Some(script) = Script::from_arguments(&arguments) else {
         exit(USAGE);
     };
-    // Standard error is an input here, so a panic must print nothing.
-    std::panic::set_hook(Box::new(|_| stop()));
-    let watchdog = thread::Builder::new().spawn(|| {
-        thread::sleep(WATCHDOG);
-        stop()
-    });
-    if watchdog.is_err() {
-        stop();
-    }
+    guard(WATCHDOG);
     let Ok(streams) = pipes::standard() else {
         stop();
     };

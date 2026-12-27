@@ -1,7 +1,7 @@
 //! One run, in the order of the README's phase table.
 
 use crate::{
-    Result,
+    Refused, Result,
     admission::Issued,
     clock::{Clock, Now, Source},
     group::{Candidate, nonzero},
@@ -20,6 +20,9 @@ use zeroize::Zeroizing;
 
 /// Exit statuses, set just before the effect that makes them true.
 pub const CLOSED: i32 = 0;
+/// The program failed or ran out of laboratory time. It is never a refusal,
+/// and the group may already be committed.
+pub const BROKEN: i32 = 1;
 pub const USAGE: i32 = 2;
 pub const NOT_STARTED: i32 = 10;
 pub const REFUSED: i32 = 11;
@@ -56,15 +59,19 @@ pub struct Streams<P, O, C> {
 }
 
 /// Profile time plus the shorter laboratory limit.
-struct Time<S> {
+struct Time<'p, S> {
     clock: Clock<S>,
     started: Instant,
     limit: Duration,
+    phase: &'p AtomicI32,
 }
 
-impl<S: Source> Time<S> {
+impl<S: Source> Time<'_, S> {
     fn before(&mut self, ends: &[u64]) -> Result<Now> {
-        require(self.started.elapsed() < self.limit)?;
+        if self.started.elapsed() >= self.limit {
+            self.phase.store(BROKEN, Ordering::SeqCst);
+            return Err(Refused);
+        }
         let now = self.clock.read()?;
         require(ends.iter().all(|&end| now.before(end)))?;
         Ok(now)
@@ -102,10 +109,11 @@ pub fn run(
         started: Instant::now(),
         clock: Clock::start(source)?,
         limit,
+        phase,
     };
 
     // Local permission, then time, then keys. No peer stream is touched yet.
-    let control = Input::start(streams.control, CONTROL_LIMIT)?;
+    let control = Input::start(streams.control, CONTROL_LIMIT);
     let opt_in = control.exact(OPT_IN.len(), &mut time.live(&[]))?;
     require(opt_in.as_slice() == OPT_IN && control.is_silent())?;
     require(policy.allows(Step::Issue))?;
@@ -113,14 +121,14 @@ pub fn run(
     let expires = invitation.expires();
     let session_end = invitation.session_end();
 
-    let output = Output::start(streams.output)?;
+    let output = Output::start(streams.output);
     let length = quiet(u16::try_from(invitation.bytes().len()))?.to_be_bytes();
     let handoff = tagged(&[0xf1, length[0], length[1]], invitation.bytes());
     phase.store(REFUSED, Ordering::SeqCst);
     output.send(handoff, &mut time.live(&[expires]))?;
 
     // One request.
-    let peer = Input::start(streams.peer, PEER_LIMIT)?;
+    let peer = Input::start(streams.peer, PEER_LIMIT);
     let frame = peer.frame(MAX_REQUEST, &mut time.live(&[expires]))?;
     let request = invitation.verify(&frame, time.before(&[expires])?)?;
     let end = request.end();

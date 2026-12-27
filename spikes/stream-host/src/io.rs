@@ -36,13 +36,14 @@ pub struct Input(Arc<Shared>);
 
 impl Input {
     /// Reads until the end, an error or more than `limit` bytes in total.
-    pub fn start(mut source: impl Read + Send + 'static, limit: usize) -> Result<Self> {
+    /// Panics if the thread cannot start, which is not a refusal.
+    pub fn start(mut source: impl Read + Send + 'static, limit: usize) -> Self {
         let shared = Arc::new(Shared {
             waiting: Mutex::new((Vec::new(), State::Open)),
             changed: Condvar::new(),
         });
         let reader = shared.clone();
-        quiet(thread::Builder::new().spawn(move || {
+        thread::spawn(move || {
             let mut chunk = [0; 4096];
             let mut total = 0usize;
             loop {
@@ -73,8 +74,8 @@ impl Input {
                     return;
                 }
             }
-        }))?;
-        Ok(Self(shared))
+        });
+        Self(shared)
     }
 
     /// Repeats `attempt` on the waiting bytes until it decides or time ends.
@@ -142,18 +143,19 @@ pub struct Output {
 
 impl Output {
     /// The writer is dropped when this value is dropped or a write fails.
-    pub fn start(mut sink: impl Write + Send + 'static) -> Result<Self> {
+    /// Panics if the thread cannot start, which is not a refusal.
+    pub fn start(mut sink: impl Write + Send + 'static) -> Self {
         let (jobs, next) = sync_channel::<Zeroizing<Vec<u8>>>(1);
         let (finished, done) = sync_channel(1);
-        quiet(thread::Builder::new().spawn(move || {
+        thread::spawn(move || {
             for bytes in next {
                 let written = sink.write_all(&bytes).and_then(|()| sink.flush());
                 if written.is_err() || finished.send(()).is_err() {
                     return;
                 }
             }
-        }))?;
-        Ok(Self { jobs, done })
+        });
+        Self { jobs, done }
     }
 
     /// Checks time right before the write and until it completes.
