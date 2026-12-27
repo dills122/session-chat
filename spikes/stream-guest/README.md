@@ -183,13 +183,18 @@ neither built nor run.
 | Item | Value |
 | --- | --- |
 | Guest source | `0f30a7f`, committed before its first run against the host. Unchanged since. |
-| Host | `local_stream` example with the source of `30d9117`, unmodified |
+| First host | `local_stream` example at `30d9117`, unmodified |
+| Current host | The same example at `bf8be41`, merged here without edits |
 | Launcher | `e6b0341`, by a separate author |
 
 - **First attempt passed.** One invitation, approval, checked Welcome, `ready`,
   text each way, both closes and both ends of stream.
-- `--test all` passed 10 of 10: eight refusals between two normal runs.
-- 25 of 25 further fresh pairs passed.
+- **Both hosts passed the same set:** one normal pair, `--test all` with 10 of
+  10 (eight refusals between two normal runs), then one more fresh pair. Each
+  host was run as a build from its author's checkout and as a build from this
+  branch with the commands above. The guest and launcher files were identical
+  throughout.
+- 25 of 25 further fresh pairs passed with the first host.
 - 15 guest tests passed. They use a small test peer written from the same
   documents, with each refusal beside a passing control. They cover the
   published wire examples, foreign pairs with a valid signature, every
