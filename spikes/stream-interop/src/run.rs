@@ -19,13 +19,46 @@ use crate::wire::{self, Fault, Refused, Result};
 const LIMIT: Duration = Duration::from_secs(15);
 /// After a failure, time for closed pipes to end the children by themselves.
 const GRACE: Duration = Duration::from_millis(500);
+/// Covers one start in the opposite role, before any run.
+const ROLE_LIMIT: Duration = Duration::from_secs(5);
+/// The published status for wrong arguments.
+const WRONG_ARGUMENTS: i32 = 2;
+/// The published status of a host that refused before commit.
+const HOST_REFUSED: i32 = 11;
 const POLL: Duration = Duration::from_millis(5);
 
-/// Exit statuses for the two outcomes on which the two guests differ.
+/// How a child says its own run ended. It shows nothing about the other side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum End {
+    Closed,
+    NotStarted,
+    Refused,
+    CommittedWithoutReady,
+    NotJoined,
+    Ended,
+}
+
+/// The published exit statuses of each kind of child.
 #[derive(Clone, Copy)]
-pub struct GuestCodes {
-    pub join_failed: i32,
-    pub ended: i32,
+pub enum Numbering {
+    Host,
+    SeparateGuest,
+    OriginalGuest,
+}
+
+impl Numbering {
+    /// `None` for a number that this kind of child never publishes for a run.
+    fn end(self, code: i32) -> Option<End> {
+        Some(match (self, code) {
+            (_, 0) => End::Closed,
+            (_, 10) => End::NotStarted,
+            (Self::Host, 11) => End::Refused,
+            (Self::Host, 12) => End::CommittedWithoutReady,
+            (Self::SeparateGuest, 11) | (Self::OriginalGuest, 13) => End::NotJoined,
+            (Self::SeparateGuest, 12) | (Self::Host | Self::OriginalGuest, 14) => End::Ended,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -70,19 +103,23 @@ impl Case {
         }
     }
 
-    /// Exit statuses, frames forwarded after approval, and both half-closes.
-    fn expected(self, guest: GuestCodes) -> Outcome {
+    /// The same in every mode: both ends, frames forwarded after approval, and
+    /// both half-closes.
+    fn expected(self) -> Outcome {
+        use End::{Closed, CommittedWithoutReady, Ended, NotJoined, NotStarted, Refused};
         let (host, guest, frames, finished) = match self {
-            Self::Agree => (0, 0, [3, 3], true),
-            Self::NoPermission => (10, 10, [0, 0], false),
-            Self::DamagedInvitation | Self::TruncatedInvitation => (11, 10, [0, 0], false),
-            Self::DamagedRequest | Self::WrongComparison => (11, guest.join_failed, [0, 0], false),
-            Self::DamagedWelcome => (12, guest.join_failed, [1, 0], false),
-            Self::TruncatedWelcome => (12, guest.join_failed, [0, 0], false),
-            Self::TrailingByte => (0, guest.ended, [3, 3], true),
+            Self::Agree => (Closed, Closed, [3, 3], true),
+            Self::NoPermission => (NotStarted, NotStarted, [0, 0], false),
+            Self::DamagedInvitation | Self::TruncatedInvitation => {
+                (Refused, NotStarted, [0, 0], false)
+            }
+            Self::DamagedRequest | Self::WrongComparison => (Refused, NotJoined, [0, 0], false),
+            Self::DamagedWelcome => (CommittedWithoutReady, NotJoined, [1, 0], false),
+            Self::TruncatedWelcome => (CommittedWithoutReady, NotJoined, [0, 0], false),
+            Self::TrailingByte => (Closed, Ended, [3, 3], true),
         };
         Outcome {
-            exits: [Some(host), Some(guest)],
+            ends: [Some(host), Some(guest)],
             frames,
             finished: [finished; 2],
         }
@@ -91,7 +128,7 @@ impl Case {
 
 #[derive(PartialEq, Eq)]
 struct Outcome {
-    exits: [Option<i32>; 2],
+    ends: [Option<End>; 2],
     frames: [usize; 2],
     finished: [bool; 2],
 }
@@ -146,6 +183,14 @@ impl Process {
             output: process.0.stdout.take().ok_or(Refused)?,
         };
         Ok((process, ports))
+    }
+
+    /// The status, once it ends by itself within the limit for a role check.
+    fn code_within(&mut self, start: Instant) -> Option<i32> {
+        while !self.ended() && start.elapsed() < ROLE_LIMIT {
+            thread::sleep(POLL);
+        }
+        self.code()
     }
 
     fn ended(&mut self) -> bool {
@@ -304,7 +349,7 @@ pub fn attempt(
     host: &Path,
     guest: &Path,
     case: Case,
-    codes: GuestCodes,
+    guest_numbering: Numbering,
 ) -> std::result::Result<(), Failure> {
     let start = Instant::now();
     let not_started = |_| Failure {
@@ -343,11 +388,14 @@ pub fn attempt(
     let frames = progress.frames();
     if let Some(finished) = finished {
         let outcome = Outcome {
-            exits,
+            ends: [
+                exits[0].and_then(|code| Numbering::Host.end(code)),
+                exits[1].and_then(|code| guest_numbering.end(code)),
+            ],
             frames,
             finished,
         };
-        if outcome == case.expected(codes) {
+        if outcome == case.expected() {
             return Ok(());
         }
         if !both_ended {
@@ -373,17 +421,101 @@ pub fn refuses_host_role(guest: &Path) -> bool {
     let _ = ports.control.write_all(wire::OPT_IN);
     drop(ports.control);
     drop(ports.input);
+    let start = Instant::now();
+    in_time(start, move || wire::eof(&mut ports.output))
+        && process.code_within(start).is_some_and(|code| code != 0)
+}
+
+/// A separate host must not also be a guest. The original stays silent as a
+/// guest too, and ends with a nonzero status once its pipes close. So the pipes
+/// stay open here, and only the status for wrong arguments counts.
+pub fn refuses_guest_role(host: &Path) -> bool {
+    let Ok((mut process, ports)) = Process::spawn(host, "--child-guest") else {
+        return false;
+    };
+    let Ports {
+        mut control,
+        input: _input,
+        mut output,
+    } = ports;
+    // It may already have ended, so a failed write is not a result.
+    let _ = control.write_all(wire::OPT_IN);
+    let start = Instant::now();
+    in_time(start, move || wire::eof(&mut output))
+        && process.code_within(start) == Some(WRONG_ARGUMENTS)
+}
+
+/// The guest of a reverse run must be the program that can play both roles, or
+/// the result would carry the wrong label. Its one invitation is dropped here.
+pub fn acts_as_host(guest: &Path) -> bool {
+    let Ok((mut process, mut ports)) = Process::spawn(guest, "--child-host") else {
+        return false;
+    };
+    let start = Instant::now();
+    in_time(start, move || {
+        ports.control.write_all(wire::OPT_IN)?;
+        wire::tag(&mut ports.output, wire::INVITE)?;
+        wire::invitation(&mut ports.output)?;
+        drop(ports.control);
+        drop(ports.input);
+        wire::eof(&mut ports.output)
+    }) && process.code_within(start) == Some(HOST_REFUSED)
+}
+
+/// Pipe reads can block, so they get their own thread. Ending the child frees it.
+fn in_time(start: Instant, check: impl FnOnce() -> Result<()> + Send + 'static) -> bool {
     let (sender, receiver) = mpsc::sync_channel(1);
     thread::spawn(move || {
-        let _ = sender.send(wire::eof(&mut ports.output));
+        let _ = sender.send(check());
     });
-    let start = Instant::now();
-    let limit = Duration::from_secs(5);
-    if !matches!(receiver.recv_timeout(limit), Ok(Ok(()))) {
-        return false;
+    let left = ROLE_LIMIT.saturating_sub(start.elapsed());
+    matches!(receiver.recv_timeout(left), Ok(Ok(())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The published statuses, written out so that a change to either the names
+    /// or the numbering shows here.
+    #[test]
+    fn every_case_accepts_exactly_the_published_statuses() {
+        use Numbering::{Host, OriginalGuest, SeparateGuest};
+        for (case, host, separate, original) in [
+            (Case::Agree, 0, 0, 0),
+            (Case::NoPermission, 10, 10, 10),
+            (Case::DamagedInvitation, 11, 10, 10),
+            (Case::TruncatedInvitation, 11, 10, 10),
+            (Case::DamagedRequest, 11, 11, 13),
+            (Case::WrongComparison, 11, 11, 13),
+            (Case::DamagedWelcome, 12, 11, 13),
+            (Case::TruncatedWelcome, 12, 11, 13),
+            (Case::TrailingByte, 0, 12, 14),
+        ] {
+            let ends = case.expected().ends;
+            for (numbering, end, expected) in [
+                (Host, ends[0], host),
+                (SeparateGuest, ends[1], separate),
+                (OriginalGuest, ends[1], original),
+            ] {
+                let accepted: Vec<_> = (0..=255)
+                    .filter(|code| end.is_some() && numbering.end(*code) == end)
+                    .collect();
+                assert_eq!(accepted, [expected], "{}", case.name());
+            }
+        }
     }
-    while !process.ended() && start.elapsed() < limit {
-        thread::sleep(POLL);
+
+    #[test]
+    fn a_status_from_another_numbering_has_no_name() {
+        for (numbering, codes) in [
+            (Numbering::Host, [1, 2, 13]),
+            (Numbering::SeparateGuest, [2, 13, 14]),
+            (Numbering::OriginalGuest, [2, 11, 12]),
+        ] {
+            for code in codes {
+                assert!(numbering.end(code).is_none(), "{code}");
+            }
+        }
     }
-    process.code().is_some_and(|code| code != 0)
 }

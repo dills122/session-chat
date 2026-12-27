@@ -2,9 +2,9 @@
 //! behavior from its own file name, because a child gets no other input.
 use std::{
     env, fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, exit},
     thread,
     time::{Duration, Instant},
 };
@@ -29,6 +29,28 @@ fn stub() -> io::Result<()> {
                 beat.write_all(&[0])?;
                 thread::sleep(Duration::from_millis(20));
             }
+        }
+        // What the original does as a guest: silent until its pipes close.
+        Some("waits") => {
+            io::stdin().read_to_end(&mut Vec::new())?;
+            exit(10)
+        }
+        Some("silent-ten") => exit(10),
+        Some("noisy-two") => {
+            out.write_all(&[0])?;
+            out.flush()?;
+            exit(2)
+        }
+        // As a host, these issue a well-formed invitation of one byte.
+        Some(name @ ("issues" | "issues-zero" | "issues-more")) => {
+            out.write_all(&[0xf1, 0, 1, 7])?;
+            out.flush()?;
+            io::stdin().read_to_end(&mut Vec::new())?;
+            if name == "issues-more" {
+                out.write_all(&[0])?;
+                out.flush()?;
+            }
+            exit(if name == "issues-zero" { 0 } else { 11 })
         }
         _ => Ok(()),
     }
@@ -72,6 +94,32 @@ fn stalled_children_are_ended(folder: &Path, stall: &Path) {
     println!("process both stalled children ended ... ok");
 }
 
+/// The launcher file ends either role with 2 and no output, so it passes as a
+/// host-only file until it has to act as the host.
+fn reverse_checks_both_roles(launcher: &Path, copy: &impl Fn(&str) -> PathBuf) {
+    let host_text = "host file did not refuse the guest role";
+    for (name, within) in [
+        ("waits", 10),
+        ("silent-ten", 5),
+        ("noisy-two", 5),
+        ("exits", 5),
+    ] {
+        let run = launch(&[&copy(name), launcher], "reverse");
+        refused(&format!("reverse host {name}"), run, host_text, within);
+    }
+    let guest_text = "guest file did not act as a host";
+    for name in ["exits", "flood", "issues-zero", "issues-more"] {
+        let run = launch(&[launcher, &copy(name)], "reverse");
+        refused(&format!("reverse guest {name}"), run, guest_text, 5);
+    }
+    // Passing control for both role checks. Only the attempt itself fails.
+    let run = launch(&[launcher, &copy("issues")], "reverse");
+    let text = "reverse agree: FAILED, refused at invitation";
+    refused("reverse roles accepted", run, text, 5);
+    let run = launch(&[launcher, launcher], "reverse");
+    refused("reverse one path twice", run, "told apart", 5);
+}
+
 fn main() {
     if env::args().any(|arg| arg.starts_with("--child-")) {
         let _ = stub();
@@ -108,12 +156,18 @@ fn main() {
     let run = launch(&[&exits, launcher], "pair");
     refused("guest that never starts", run, "pair agree: FAILED", 5);
 
+    reverse_checks_both_roles(launcher, &copy);
+
     let usage = Command::new(LAUNCHER)
         .args(["pair", "relative", "relative"])
         .output()
         .expect("launcher starts");
     assert_eq!(usage.status.code(), Some(2));
     assert!(usage.stdout.is_empty());
+    let one_file = launch(&[launcher], "reverse").0;
+    assert_eq!(one_file.status.code(), Some(2));
+    let shown = String::from_utf8_lossy(&one_file.stderr);
+    assert!(shown.contains("stream-interop reverse HOST GUEST"));
     println!("process usage ... ok");
     stalled.join().expect("stall check");
     fs::remove_dir_all(&folder).expect("cleanup");

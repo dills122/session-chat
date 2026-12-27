@@ -14,20 +14,32 @@ use std::{
     process::ExitCode,
 };
 
-use run::{Case, GuestCodes, attempt, refuses_host_role};
+use run::{Case, Numbering, acts_as_host, attempt, refuses_guest_role, refuses_host_role};
 
 const USAGE: &str = "\
 usage: stream-interop pair HOST GUEST [--test CASE|all]
+       stream-interop reverse HOST GUEST [--test CASE|all]
        stream-interop self-control HOST [--test CASE|all]
 HOST and GUEST are absolute paths to trusted local executables.
 CASE: agree, no-permission, damaged-invitation, truncated-invitation,
       damaged-request, wrong-comparison, damaged-welcome, truncated-welcome,
       trailing-byte";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Any host with a separate guest-only program.
+    Pair,
+    /// A separate host-only program with the original as the guest.
+    Reverse,
+    /// One executable in both roles. Tests the launcher only.
+    SelfControl,
+}
+
 struct Plan {
+    mode: Mode,
     host: PathBuf,
-    /// `None` runs the host executable in both roles.
-    guest: Option<PathBuf>,
+    /// The host file again in a self-control run.
+    guest: PathBuf,
     cases: Vec<Case>,
 }
 
@@ -38,16 +50,17 @@ fn program(path: OsString) -> Option<PathBuf> {
 }
 
 fn plan(mut args: impl Iterator<Item = OsString>) -> Option<Plan> {
-    let pair = match args.next()?.to_str()? {
-        "pair" => true,
-        "self-control" => false,
+    let mode = match args.next()?.to_str()? {
+        "pair" => Mode::Pair,
+        "reverse" => Mode::Reverse,
+        "self-control" => Mode::SelfControl,
         _ => return None,
     };
     let host = program(args.next()?)?;
-    let guest = if pair {
-        Some(program(args.next()?)?)
+    let guest = if mode == Mode::SelfControl {
+        host.clone()
     } else {
-        None
+        program(args.next()?)?
     };
     let cases = match args.next() {
         None => vec![Case::Agree],
@@ -61,7 +74,12 @@ fn plan(mut args: impl Iterator<Item = OsString>) -> Option<Plan> {
         }
         Some(_) => return None,
     };
-    args.next().is_none().then_some(Plan { host, guest, cases })
+    args.next().is_none().then_some(Plan {
+        mode,
+        host,
+        guest,
+        cases,
+    })
 }
 
 /// Also covers one path given twice, links and plain copies.
@@ -89,43 +107,59 @@ fn say(line: &str) -> bool {
     writeln!(io::stdout(), "{line}").is_ok()
 }
 
+/// Why these two files cannot give a result in this mode, if so.
+fn refusal(mode: Mode, host: &Path, guest: &Path) -> Option<&'static str> {
+    if mode == Mode::SelfControl {
+        return None;
+    }
+    if !matches!(same_contents(host, guest), Ok(false)) {
+        return Some("the two files could not be told apart");
+    }
+    if mode == Mode::Pair {
+        return (!refuses_host_role(guest))
+            .then_some("the guest file did not refuse the host role");
+    }
+    if !refuses_guest_role(host) {
+        return Some("the host file did not refuse the guest role");
+    }
+    (!acts_as_host(guest)).then_some("the guest file did not act as a host")
+}
+
 fn main() -> ExitCode {
-    let Some(Plan { host, guest, cases }) = plan(env::args_os().skip(1)) else {
+    let Some(Plan {
+        mode,
+        host,
+        guest,
+        cases,
+    }) = plan(env::args_os().skip(1))
+    else {
         let _ = writeln!(io::stderr(), "{USAGE}");
         return ExitCode::from(2);
     };
-    let (label, codes, meaning) = match &guest {
-        Some(guest) => {
-            if !matches!(same_contents(&host, guest), Ok(false)) {
-                say("pair: FAILED before launch | the two files could not be told apart");
-                return ExitCode::FAILURE;
-            }
-            if !refuses_host_role(guest) {
-                say("pair: FAILED before launch | the guest file did not refuse the host role");
-                return ExitCode::FAILURE;
-            }
-            (
-                "pair",
-                GuestCodes {
-                    join_failed: 11,
-                    ended: 12,
-                },
-                "two different executables; separate authorship is not shown",
-            )
-        }
-        None => (
+    let (label, numbering, meaning) = match mode {
+        Mode::Pair => (
+            "pair",
+            Numbering::SeparateGuest,
+            "two different executables; separate authorship is not shown",
+        ),
+        Mode::Reverse => (
+            "reverse",
+            Numbering::OriginalGuest,
+            "two different executables, host-only file as host; separate authorship is not shown",
+        ),
+        Mode::SelfControl => (
             "self-control",
-            GuestCodes {
-                join_failed: 13,
-                ended: 14,
-            },
+            Numbering::OriginalGuest,
             "ONE executable in both roles; not a two-program result",
         ),
     };
-    let guest = guest.as_deref().unwrap_or(&host);
+    if let Some(reason) = refusal(mode, &host, &guest) {
+        say(&format!("{label}: FAILED before launch | {reason}"));
+        return ExitCode::FAILURE;
+    }
     for case in &cases {
         let name = case.name();
-        match attempt(&host, guest, *case, codes) {
+        match attempt(&host, &guest, *case, numbering) {
             Ok(()) if *case == Case::Agree => say(&format!("{label} {name}: completed")),
             Ok(()) => say(&format!("{label} {name}: refused as expected")),
             Err(failure) => {
