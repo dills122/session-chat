@@ -9,7 +9,8 @@ stays proposed. It is one role only, so it does not close
 [#514](https://github.com/dills122/session-chat/issues/514).
 
 This page is the contract. It was committed before the source, at `7252a01`.
-Only [Build and run](#build-and-run) and [Evidence](#evidence) came later.
+[Build and run](#build-and-run), [Evidence](#evidence) and the
+[dialogue extension](#dialogue-extension) came later.
 
 ## Build and run
 
@@ -187,6 +188,26 @@ Both numbers are ordinary decimal digits, for example `synthetic question 2 of 3
 The profile lets messages cross. This script does not, so the turn rule belongs
 to the laboratory and not to the profile.
 
+Build it outside the original guest's folder, so that both programs stay available:
+
+```sh
+cargo build -j 2 --locked --offline --manifest-path spikes/stream-guest/Cargo.toml --target-dir target/guest-dialogue
+```
+
+The program is `target/guest-dialogue/debug/stream-guest`. **No launcher or host
+supported this script when it was written, so it has not yet run against the real
+host.** On 2026-12-27, on macOS arm64 with Rust 1.97.1, for source `114d784`:
+
+- Seven new tests passed with the original 15. They run the real MLS session over
+  real pipes against the small test host, inside one process. They cover all 16
+  combinations of `N` and closer with exact frame counts, a cut before every host
+  message, other, repeated and extra texts, early input, bytes after `close`, a
+  missing end of input, and the exact invocations.
+- 11 wrong invocations ended with 2, and nine starts without permission or with a bad
+  length ended with 10. None gave any output.
+- `--child-guest` in this program passed one normal pair and `--test all`, 10 of 10,
+  with the unchanged launcher `e6b0341` and host `bf8be41`.
+
 ## Checks
 
 One failure ends the run. There is no retry, resume or second attempt.
@@ -230,7 +251,7 @@ neither built nor run.
 
 | Item | Value |
 | --- | --- |
-| Guest source | `0f30a7f`, committed before its first run against the host. Unchanged since. |
+| Guest source | `0f30a7f`, committed before its first run against the host. The [dialogue extension](#dialogue-extension) is later and has its own results. |
 | First host | `local_stream` example at `30d9117`, unmodified |
 | Current host | The same example at `bf8be41`, merged here without edits |
 | Launcher | `e6b0341`, by a separate author |
@@ -269,8 +290,8 @@ Both sides share the MLS library, so agreement there says little.
 - The guest does not know the host's ready end. It sends `ready` at once.
 - Buffers that this crate owns are cleared on drop where they hold secrets. Library copies,
   swap and a watchdog exit are not covered. **No secure erasure claim.**
-- The script is fixed. Other texts, crossing messages and a guest that closes
-  first are not exercised.
+- Each script is fixed. Other texts and crossing messages are not exercised, and a
+  guest that closes first has met only the small test host.
 - No storage, recovery, durable guest, network or real person comparing values.
 - Windows can report that a stream is a pipe but not that it is anonymous.
   Rust itself creates child pipes there with random names.
