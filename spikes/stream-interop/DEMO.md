@@ -78,19 +78,51 @@ node docs/specs/fixtures/local-stream-v1/check.mjs
 
 | Part | Exact source |
 | --- | --- |
-| Base: the original guest PR candidate, not merged or public, with its role check and CI steps | `30aee02` |
+| Base: the guest pull request #527, not merged, with its role check, CI steps and review fixes | `b4edf34` |
 | Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6`, with status 1 for a broken child from `d22e375` |
 | Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369`, source `114d784` |
 | Launcher program | `8ffa6d4`, with later records up to `64af4bb` |
 | Public examples, net files only | `75f5ae6` |
 | [Independent host](../stream-host/README.md) with its [dialogue](../stream-host/README.md#dialogue-script) | `4c2b751`, source `dc41004`, with [status 1](../stream-host/README.md#exit-status) from `1b62fdc` |
 
-These commit IDs exist only in local branches.
+Apart from that pull request, these commit IDs exist only in local branches.
 
 ## Evidence
 
 All records are from 2026-12-27 on macOS arm64 with Rust 1.97.1 and Node 22.23.4.
 Builds reused this checkout's own Cargo output.
+
+### Broken runs and undelivered faults, at `061fbbc`
+
+This adds the review fixes from `b4edf34` and counts a late refusal by the host or
+the original as broken. Failures were again built into scratch copies, one per
+program file. The same 54 runs used complete builds of `3abc98e` and `061fbbc`,
+each with its own launcher:
+
+| Broken program | Runs | Accepted at `3abc98e` | Accepted at `061fbbc` |
+| --- | ---: | ---: | ---: |
+| Independent host, with either guest | 26 | 4 | 0 |
+| Independent guest, with either host | 18 | 14 | **2** |
+| Original, in both roles or either one | 10 | 2 | 0 |
+
+They cover a panic in each phase, a dead reader or approval thread, an abort by
+signal, a stall, a host refusal after its 14-second limit, a committed host that
+sends no Welcome and a guest that ignores a damaged invitation. All four normal
+combinations passed every case at both commits.
+
+**Still open:** both accepted runs are one fault. If the independent guest's reader
+thread dies while it waits for the Welcome, the guest exits with 11, so
+`damaged-welcome` can still pass without a real refusal. The guest does not yet
+separate that from a refusal. Do not read a pass as proof that it cannot happen.
+
+The unbroken programs then passed all 20 steps with 3 and with 8 rounds:
+
+| Program | SHA-256 starts with |
+| --- | --- |
+| Launcher | `7bf730e399abf5f1` |
+| Original | `afda0c08e27e7c87` |
+| Independent host | `b9d23af8e81a6c08` |
+| Independent guest | `9033ddebc151939a` |
 
 ### A broken child is not a refusal, at `d22e375`
 
@@ -112,8 +144,7 @@ The unbroken programs then passed all 20 steps with 3 and with 8 rounds. The
 launcher and guest files are the ones listed below. The other two are new:
 original `96a10550a3757b2e`, independent host `ac9c2ca5c9e0f775`.
 
-This does not cover the independent guest or the launcher's own checks. A guest
-that breaks can still pass as one that did not join.
+This record does not cover the independent guest or the launcher's own checks.
 
 ### Earlier builds
 
