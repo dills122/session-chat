@@ -5,57 +5,76 @@ together. Laboratory work with synthetic data. Nothing here is adopted or
 published, and [ADR 0040](../../docs/adr/0040-require-a-complete-profile-for-interoperability.md)
 stays proposed.
 
+## Run it
+
+From any folder, with Node, the pinned Rust toolchain and the locked
+dependencies already available:
+
+```sh
+node spikes/stream-interop/demo.mjs
+```
+
+It builds the real programs from this checkout, then runs them through the
+[launcher](README.md) and stops at the first failure. For each combination it does:
+
+1. `--test all`: two normal runs around eight refusal cases
+2. `--test guest-trailing-byte`
+3. One [dialogue](README.md#dialogue-script) with each side closing first
+
+It also gives the launcher two wrong file pairs, which must be refused. Every
+run starts fresh processes and a fresh session.
+
+| Option | Effect |
+| --- | --- |
+| `--rounds N` | Rounds in each dialogue, one digit from 1 to 8. The default is 3. |
+| `--help` | Shows the usage and does nothing else |
+
+| Exit | Meaning |
+| ---: | --- |
+| 0 | Every listed step gave its expected result |
+| 1 | A build or step failed, or a time limit passed |
+| 2 | Wrong options. Nothing was started. |
+
+The command writes only normal Cargo build output. It never fetches: every build
+uses `--locked --offline -j 2`. If a dependency is missing, run the two fetches in the
+[guest's build steps](../stream-guest/README.md#build-and-run) yourself. They use
+the network. Builds may take up to 30 minutes in total and all runs up to five.
+It takes no message text and shows only Cargo's output, the launcher's status
+lines and the SHA-256 of each program. It decides by exit status alone.
+
+To run single cases, build with the commands in the [launcher's
+page](README.md#running-it) and the guest's page, then call the launcher.
+
+The [public examples](../../docs/specs/fixtures/local-stream-v1/README.md) have
+their own offline check. It starts none of these programs:
+
+```sh
+node docs/specs/fixtures/local-stream-v1/check.mjs
+```
+
 ## Status
 
-The goal is four host and guest combinations, each with the original script and
-with several rounds. **Stage 1 has two of the three clients and an earlier launcher.**
+The goal is four host and guest combinations. **Two run today. The other
+two wait for the independent host, so exit 0 does not yet cover all four.**
 
-| Host | Guest | Original script | Dialogue |
+| Host | Guest | Launcher mode | In the command |
 | --- | --- | --- | --- |
-| Original | Original | Original supervisor, launcher `self-control` | Original supervisor only |
-| Original | Independent | Launcher `pair` | Not yet. The launcher cannot start it. |
-| Independent | Original | Not yet. No independent host here. | Not yet |
-| Independent | Independent | Not yet. No independent host here. | Not yet |
+| Original | Original | `self-control`, one program in both roles | Yes |
+| Original | Independent | `pair` | Yes |
+| Independent | Original | `reverse` | Not yet |
+| Independent | Independent | `pair` | Not yet |
 
 | Part | Exact source |
 | --- | --- |
-| Base, with the baseline guest and launcher | `a79cd52` |
+| Base | `a79cd52` |
 | Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6` |
 | Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369` |
-| Independent host, dialogue launcher, public fixtures, final guest | Not included |
+| Launcher with every mode and the dialogue | `1c792e4` |
+| Public examples, net files only | `75f5ae6` |
+| Independent host, final guest | Not included |
 
-Each dialogue contract was committed before its source, and the merges keep
-that history. These commit IDs exist only in local branches.
-
-## Build
-
-Run from the workspace root with the pinned dependencies already available. Each
-program has its own lockfile and output folder. The root workspace does not
-depend on either spike.
-
-```sh
-cargo build -j 2 --locked --offline -p sessionctl --example local_stream
-cargo build -j 2 --locked --offline --manifest-path spikes/stream-guest/Cargo.toml
-cargo build -j 2 --locked --offline --manifest-path spikes/stream-interop/Cargo.toml --target-dir target/stream-interop
-```
-
-## Run
-
-```sh
-HOST="$PWD/target/debug/examples/local_stream"
-GUEST="$PWD/spikes/stream-guest/target/debug/stream-guest"
-LAUNCHER="$PWD/target/stream-interop/debug/stream-interop"
-
-"$HOST" --dialogue 3 host
-"$HOST" --dialogue 3 guest
-"$LAUNCHER" self-control "$HOST" --test all
-"$LAUNCHER" pair "$HOST" "$GUEST" --test all
-```
-
-On Windows the three files end in `.exe`. Each command exits with 0 only if
-every run in it passed. The first two use the original program in both roles, so
-**they are not a two-program dialogue**. `--test all` includes the
-[refusal cases](README.md#test-cases).
+These commit IDs exist only in local branches. The full 64-dialogue record belongs
+to the [launcher's evidence](README.md#evidence), not to this command.
 
 ## Limits
 
