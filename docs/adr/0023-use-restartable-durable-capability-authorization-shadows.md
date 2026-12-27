@@ -130,6 +130,39 @@ first write. It assumes the caller requests staging as soon as it reads Unix
 time. It excludes time before that request, the disk commit after the check, an
 incorrect Unix clock and system sleep that the monotonic clock omits.
 
+### Amendment: derive the approval record at commit
+
+Date: 2026-12-26
+
+The commit stores an approval record beside the new membership. The store used
+to check only its length. A fault in the host could admit the right member and
+keep a record that named another request, method or expiry. Nothing would notice.
+
+The store now derives the record from its own authorization row and requires the
+caller's bytes to be identical. The [record layout and refusals](../specs/INVITER_JOIN_TRANSACTION_V1.md#approval-record)
+are part of the contract.
+
+- **When it decides.** Inside the write transaction, after the lock is held and
+  before the first write. The same comparison at staging only refuses earlier.
+  A row that changes between the two is still caught.
+- **Method.** The stored proof version decides the method byte. This ledger
+  holds only the capability proof. Any other version has no record.
+- **Recovery and reopening.** Exact recovery refuses a result whose record
+  contradicts its row and changes nothing. Opening refuses the store, as it
+  already does for other contradictory rows. That makes the whole store
+  unavailable, but it writes nothing.
+- **Compatibility.** The bytes, schema and public functions do not change.
+  `sessionctl` has written these 73 bytes since before the ledger existed, so
+  its stores still open. An authorized caller that stored anything else is
+  now refused, and so is a store it left behind. No such caller is known.
+- **After expiry.** Compaction can remove the row and keep the result. There is
+  then nothing to compare, and the store opens as before. The missing row
+  authorizes no work.
+
+The record stays history. A correct one shows that the commit agrees with the
+row. It does not show what a person approved, and it cannot detect someone who
+holds the database key and changes both.
+
 ## Consequences
 
 - A restart cannot turn display metadata or identifiers into membership
@@ -160,6 +193,26 @@ or invitation has expired.
 
 Rejected. The staging time has already lost its fraction, so the comparison can
 still be late by less than one second.
+
+### Trust the caller's approval record
+
+Rejected in the amendment. The caller builds it from a value held in memory. A
+mix-up there is the fault the check has to find.
+
+### Let the store write the record and drop the caller's copy
+
+Deferred. It would change public functions and remove the second, separately
+built copy that shows when the caller and the row disagree.
+
+### Share one encoder between the caller and the store
+
+Rejected in the amendment. One mistake would appear on both sides and still
+match. Each side has its own encoder and is tested against the same fixed bytes.
+
+### Open a store whose approval record contradicts its row
+
+Rejected in the amendment. The store could then deliver a Welcome for a result
+it knows is inconsistent.
 
 ### Release the reservation without retaining invitation opening material
 

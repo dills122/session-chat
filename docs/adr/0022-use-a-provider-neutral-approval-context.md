@@ -94,7 +94,8 @@ so equal fields and counters do not show whose entry it is.
 - **Store, on disk.** A handle works only in the open store that made it. One
   invitation generation has at most one waiting row, and a request already seen
   there is refused. At commit the store compares the row with the exact MLS Add.
-  It does not know about reviews and does not check the approval record's bytes.
+  It also [derives the approval record](0023-use-restartable-durable-capability-authorization-shadows.md#amendment-derive-the-approval-record-at-commit)
+  from that row and refuses any other bytes. It does not know about reviews.
 
 This covers secret-capability admission only. It adds no method, wire value or
 schema change, and the stored approval record keeps its exact bytes. Another
@@ -104,8 +105,9 @@ provider needs its own reviewed evidence before it may be approved.
 person looked at the request, compared a code or chose the right review. It
 gives no identity, no authority that outlives the process and no protection
 from a compromised process. A policy, route or vault change is not noticed by
-the review itself. The owner of that change must cancel. The store still does
-not recompute the approval record when it commits membership.
+the review itself. The owner of that change must cancel. The store's check of
+the approval record shows that a commit agrees with its row. It does not show
+which review was answered.
 
 ## Consequences and limits
 

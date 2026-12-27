@@ -161,12 +161,15 @@ fn shadow_for_validated(
 struct MembershipWriteOptions {
     fault: PersistenceFault,
     advance_group_before_write: bool,
+    /// KeyPackage reference in the authorization row, when another one is added.
+    approved_reference: Option<[u8; 32]>,
 }
 
 impl MembershipWriteOptions {
     const NORMAL: Self = Self {
         fault: PersistenceFault::None,
         advance_group_before_write: false,
+        approved_reference: None,
     };
 }
 
@@ -210,6 +213,18 @@ where
     let generation = *invitation.invitation().signature();
     let join_request_id = [request_marker; 16];
     let request_fingerprint = [request_marker.wrapping_add(5); 32];
+    // Always the record of the approved row, so a refusal has another cause.
+    let approval_record = [
+        &[1][..],
+        &invitation_id,
+        &join_request_id,
+        options
+            .approved_reference
+            .as_ref()
+            .unwrap_or(validated.key_package_reference()),
+        &(NOW + 120).to_be_bytes(),
+    ]
+    .concat();
     let group_id = SessionGroupId::new([0xb1; 32]).expect("group id");
     let alice = create_durable_client_with_storage(
         group_id,
@@ -251,7 +266,7 @@ where
                 *group_id.as_bytes(),
                 0,
                 1,
-                vec![0xb6; 32],
+                approval_record,
                 [0xb2; 16],
                 NOW + 180,
                 endpoint,
@@ -714,6 +729,7 @@ fn membership_commit_rejects_an_unrelated_provider_applied_key_package() {
         .expect("invitation issued");
     let invitation_id = *invitation.invitation().invitation_id();
     let admitted = validated_key_package();
+    let approved_reference = Some(*admitted.key_package_reference());
     let unrelated = validated_key_package();
     let pending = storage
         .reserve_authorization(
@@ -737,7 +753,10 @@ fn membership_commit_rejects_an_unrelated_provider_applied_key_package() {
         0x95,
         unrelated,
         membership,
-        MembershipWriteOptions::NORMAL,
+        MembershipWriteOptions {
+            approved_reference,
+            ..MembershipWriteOptions::NORMAL
+        },
         || {},
     ));
     assert_eq!(
@@ -795,6 +814,7 @@ fn membership_commit_rejects_an_intervening_group_transition() {
         MembershipWriteOptions {
             fault: PersistenceFault::None,
             advance_group_before_write: true,
+            approved_reference: None,
         },
         || {},
     ));
@@ -1049,6 +1069,7 @@ fn known_precommit_failure_can_be_finalized_in_the_same_scope() {
         MembershipWriteOptions {
             fault: PersistenceFault::BeforeCommit,
             advance_group_before_write: false,
+            approved_reference: None,
         },
         || {},
     ));
@@ -1101,6 +1122,7 @@ fn ambiguous_postcommit_result_is_committed_in_the_same_scope() {
         MembershipWriteOptions {
             fault: PersistenceFault::AfterCommit,
             advance_group_before_write: false,
+            approved_reference: None,
         },
         || {},
     ));

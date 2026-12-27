@@ -3595,6 +3595,7 @@ dependencies = [
  "aws-lc-rs",
  "libc",
  "mls-rs-core",
+ "proptest",
  "rusqlite",
  "rustix",
  "session-admission",

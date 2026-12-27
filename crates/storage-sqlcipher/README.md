@@ -191,6 +191,33 @@ cargo test -p storage-sqlcipher --all-features --locked --offline
 cargo clippy -p storage-sqlcipher --all-targets --all-features --locked --offline -- -D warnings
 ```
 
+### Approval record
+
+An authorized commit must carry the exact 73-byte
+[approval record](../../docs/specs/INVITER_JOIN_TRANSACTION_V1.md#approval-record).
+The store derives the same bytes from its own authorization row and refuses any
+difference, under the write lock and before the first write. A refused commit
+stores nothing. The invitation stays reserved until exact recovery resolves it.
+
+**Opening can now refuse a store that opened before.** If a committed row and
+its stored record disagree, `open` returns `Rejected` and this check writes
+nothing. Stores written by `sessionctl` are not affected. After the invitation
+expires, compaction can remove the row. The result then opens without this check,
+and the missing row authorizes no work.
+
+`stage_inviter` and `stage_bound_inviter` still treat the record as opaque. They
+cannot be used for an invitation this store issued.
+
+```sh
+cargo test -p storage-sqlcipher --locked --offline --test approval_record -- --nocapture
+APPROVAL_RECORD_MODEL_SEED=20261226 cargo test -p storage-sqlcipher --locked --offline --test approval_record -- --ignored --exact histories::extended_histories --nocapture
+RUSTFLAGS="--cfg session_chat_storage_fault_testing" cargo test -p storage-sqlcipher --locked --offline --test fault_protocol a_changed_approval_row
+```
+
+The ordinary run uses seed `20261226`. The variable changes only the extended
+run. The last command needs the checked build, which CI does not run for this
+target. It shows that a changed row stops the Add before its first write.
+
 ### Commit expiry histories
 
 `tests/unit/commit_history.rs` stages a real MLS Add, moves a controlled clock, runs or
