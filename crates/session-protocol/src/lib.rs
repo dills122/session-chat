@@ -3,6 +3,7 @@
 //! Versioned, bounded wire objects for Session Chat 2.0.
 
 mod invitation;
+pub mod local_stream;
 mod protected_join;
 
 use minicbor::{Decoder, Encoder};
