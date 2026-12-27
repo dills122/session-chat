@@ -4,14 +4,21 @@ Status: local laboratory experiment. Synthetic data only. Not adopted.
 
 This tool starts two separately built programs, a host and a guest, and
 connects them for one run of the proposed
-[local stream profile](../../docs/specs/LOCAL_STREAM_PROFILE_V1.md). The host
-is the unchanged [`local_stream` example](../../apps/sessionctl/README.md#headless-local-stream-lab).
-The guest is any program that follows the control boundary below.
+[local stream profile](../../docs/specs/LOCAL_STREAM_PROFILE_V1.md). One of them
+is usually the unchanged [`local_stream` example](../../apps/sessionctl/README.md#headless-local-stream-lab),
+called the original below. It can play both roles. The other is any program
+that follows the control boundary below for its one role.
 
 The launcher uses the Rust standard library only. It has no cryptography, network,
 store or protocol decoder. It moves bounded bytes and checks exit statuses.
 
 ## What a pass means
+
+| Mode | Host | Guest | Kind of result |
+| --- | --- | --- | --- |
+| `pair` | Original, or a separate host | Separate guest-only program | Two executables |
+| `reverse` | Separate host-only program | Original, which can play both roles | Two executables, roles swapped |
+| `self-control` | Original | The same file | **Control only** |
 
 `pair` passes only if the two files have different contents, the guest file
 refuses the host role, and the run shows the expected phases, frame counts,
@@ -19,11 +26,17 @@ half-closes, EOFs and exit statuses. The launcher cannot read the messages. Each
 program checks the script and reports the result only through its exit status.
 
 **A pass does not show that the programs were written independently.** Different
-files can share source. Record who wrote the guest, from which documents, and
+files can share source. Record who wrote each separate program, from which documents, and
 both build commits and file hashes next to any result. A pass also does not
 establish peer identity, network behavior, recovery, secure erasure or
 production readiness. It rests on the real host's own checks: the launcher
 cannot tell a real client from a program that only imitates the phases.
+
+`reverse` makes the same checks with the roles swapped. It passes only if the
+files differ, the host file refuses the guest role, the guest file really can
+act as a host, and every run matches. `pair` does not check whether its
+host can also be a guest, so its output does not say which host was used. Record
+the host's name and hash.
 
 `self-control` runs one executable in both roles to test the launcher itself. It
 is labeled on every line and is never a two-program result.
@@ -49,6 +62,14 @@ GUEST="$PWD/spikes/stream-guest/target/debug/stream-guest"
 "$LAUNCHER" pair "$HOST" "$GUEST" --test all
 ```
 
+For the other direction, give a host-only program first and the original second:
+
+```sh
+"$LAUNCHER" reverse "$SEPARATE_HOST" "$HOST" --test all
+```
+
+Two separate programs run together with `pair "$SEPARATE_HOST" "$GUEST"`.
+
 On Windows the three files end in `.exe`. To test only the launcher, use
 `"$LAUNCHER" self-control "$HOST" --test all`.
 
@@ -59,7 +80,8 @@ arguments. It stops at the first failure and prints one line per case.
 
 Without `--test`, one normal run (`agree`) takes place. `--test` takes one name, or
 `all`, which starts and ends with a normal run. Every fault is made by the launcher
-between two unmodified programs.
+between two unmodified programs. The cases, their order and the expected results
+are the same in every mode.
 
 | Case | What the launcher changes | Expected result |
 | --- | --- | --- |
@@ -72,6 +94,42 @@ between two unmodified programs.
 | `damaged-welcome` | Changes the last bit of the Welcome frame | Host committed, guest did not join |
 | `truncated-welcome` | Ends the guest's input one byte early | Same |
 | `trailing-byte` | Sends one byte after the host's `close` | Host closed, guest ended abnormally |
+
+### Normalized outcomes
+
+Exit numbers differ between programs, so each mode first translates them into
+the names below. One table then decides every mode. A case that passes in two
+modes therefore had the same row in both. These rows are what
+[#514](https://github.com/dills122/session-chat/issues/514) can compare.
+
+| Case | Host reports | Guest reports | Frames after approval, host / guest | Finished with `f4` |
+| --- | --- | --- | --- | --- |
+| `agree` | closed | closed | 3 / 3 | Both |
+| `no-permission` | not started | not started | 0 / 0 | Neither |
+| `damaged-invitation`, `truncated-invitation` | refused | not started | 0 / 0 | Neither |
+| `damaged-request`, `wrong-comparison` | refused | not joined | 0 / 0 | Neither |
+| `damaged-welcome` | committed without `ready` | not joined | 1 / 0 | Neither |
+| `truncated-welcome` | committed without `ready` | not joined | 0 / 0 | Neither |
+| `trailing-byte` | closed | ended | 3 / 3 | Both |
+
+Frames count only whole frames that were forwarded. The names repeat what a
+child reported about itself. The launcher saw frames, tags, EOFs and exit
+statuses. It did not see an approval, a commit or a membership, and one
+side's status says nothing about the other's state.
+
+**Order.** The launcher itself takes phases 1 to 8 below one after another, so
+their order is observed. From phase 9 each direction has its own order. The
+launcher does not record how the two directions interleave, or which
+child exited first. No such order may be reported.
+
+A comparison needs only the mode, case, row, commits and file hashes. Never add
+frame bytes, lengths, challenges, comparisons, timings or paths.
+
+### A second script
+
+Only the script below exists. A second one would need its own name, frame counts,
+expected rows and agreed way to select it in both programs. It must not
+change the cases or results of this one.
 
 ### Checking the launcher
 
@@ -109,6 +167,18 @@ The host is started with `--child-host` and the guest with `--child-guest`. A
 `pair` guest must end any other argument with a nonzero status and no output.
 The launcher starts it once with `--child-host` and the opt-in to check this. That
 catches the original example, or a rebuilt copy of it, given as the guest.
+
+Before a `reverse` run the launcher starts each file once in the opposite role:
+
+| File | Started with | Must do | Why nothing weaker works |
+| --- | --- | --- | --- |
+| Host | `--child-guest`, valid opt-in, **all pipes kept open** | Exit with exactly 2 within 5 seconds, without output | A real guest also stays silent, and exits with 10 once its pipes close. Silence and a nonzero status would accept the original. |
+| Guest | `--child-host`, valid opt-in | Issue one invitation of a valid length, then refuse with 11 and no more output when its input ends | A guest-only program would otherwise pass `agree` under the wrong label |
+
+A `reverse` host must therefore reject wrong arguments before it reads
+or waits for any pipe. The invitation from the second check is thrown away. Both
+checks catch mistakes and rebuilt copies. They cannot catch a program that is
+written to deceive, and they say nothing about shared source.
 
 ### Phases
 
@@ -153,18 +223,19 @@ Each side then waits for EOF on handle 0 and exits.
 
 ### Exit statuses
 
-| Meaning | Host | `pair` guest | `self-control` guest |
-| --- | ---: | ---: | ---: |
-| Closed cleanly, after both closes and EOF | 0 | 0 | 0 |
-| Stopped before issuing the invitation or sending the request | 10 | 10 | 10 |
-| Host refused before commit | 11 | | |
-| Host committed, but got no valid `ready` | 12 | | |
-| Guest sent its request, but did not join | | 11 | 13 |
-| Joined, then ended any other way | 14 | 12 | 14 |
+| Name | Meaning | Host, every mode | Guest in `pair` | Guest in `reverse` and `self-control` |
+| --- | --- | ---: | ---: | ---: |
+| closed | Closed cleanly, after both closes and EOF | 0 | 0 | 0 |
+| | Wrong arguments. Never valid in a run. | 2 | 2 | |
+| not started | Stopped before issuing the invitation or sending the request | 10 | 10 | 10 |
+| refused | Host refused before commit | 11 | | |
+| committed without `ready` | Host committed, but got no valid `ready` | 12 | | |
+| not joined | Guest sent its request, but did not join | | 11 | 13 |
+| ended | Joined, then ended any other way | 14 | 12 | 14 |
 
-The `pair` column is the independent guest's published contract. The original
-guest shares one numbering with the host. The launcher never accepts one
-guest's numbers in the other mode.
+The `pair` guest column is the independent guest's published contract. The
+original shares one numbering between its two roles. A separate host uses the
+host column. The launcher never accepts one guest's numbers in the other mode.
 
 Any other status fails the run.
 
@@ -173,6 +244,8 @@ Any other status fails the run.
 - One attempt lasts at most 15 seconds from launch, then both children are killed
   and reaped. Each child also needs its own watchdog of at most 15 seconds, because
   the launcher cannot clean up if it is killed itself.
+- Each role check before a run lasts at most five seconds, then the child is
+  killed and reaped.
 - The unchanged host waits four seconds for its approval answer.
 - Any failure ends the attempt at once. Every attempt starts two new processes
   with new pipes. Nothing is retried, resumed or stored.
@@ -187,4 +260,9 @@ Any other status fails the run.
   refuses. The `damaged-request` case checks this: a guest that answers without
   being asked fails it.
 - The refusal cases change bytes blindly. A validly signed foreign pair, and
-  early, queued or withheld approval, are covered by the host's own tests.
+  early, queued or withheld approval, are covered by the original host's own
+  tests. **No launcher case covers them for a separate host.**
+- No case damages a guest message or adds a byte after the guest's `close`, so
+  the host's own late checks and its status 14 are never exercised.
+- The original's status for wrong arguments is not 2. It is started only with
+  its two valid arguments.
