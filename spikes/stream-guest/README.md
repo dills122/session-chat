@@ -140,10 +140,9 @@ No other diagnostic exists. The code names the phase and never the reason.
 
 ## Dialogue extension
 
-**On the local branch `codex/stream-guest-dialogue` only.** This section was
-committed before its source. It adds a longer fixed script to the same guest, for
-laboratory runs with several messages each way. It changes no profile rule, frame,
-control byte or time, and `--child-guest` behaves exactly as before.
+This section was committed before its source, at `2042bd8`. It adds a longer
+fixed script to the same guest, for laboratory runs with several messages each
+way. It changes no profile rule, frame, control byte or time, and `--child-guest` behaves exactly as before.
 
 ```text
 stream-guest --dialogue-guest N CLOSER
