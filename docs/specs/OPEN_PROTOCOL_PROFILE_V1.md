@@ -402,13 +402,11 @@ cannot inspect the unsent Commit or every private GroupSecrets field.
 **G5 remains open.** There are no complete vectors.
 
 One [independent guest](../../spikes/stream-guest/README.md) has completed that
-script with the unchanged host, on macOS only. It shares no Session Chat code
+script with the unchanged host, in a recorded run on macOS. It shares no Session Chat code
 but uses the same MLS library, provider and Ed25519 library. There is no
 independent host, so [#514](https://github.com/dills122/session-chat/issues/514)
 stays open and ADR 0040 stays proposed. To repeat it, follow
-[Build and run](../../spikes/stream-guest/README.md#build-and-run). The guest
-and its launcher are on the local branch `codex/independent-stream-guest` only
-and are not published.
+[Build and run](../../spikes/stream-guest/README.md#build-and-run).
 
 Neither experiment adopts a profile. The gaps above stay open for (1,1) and
 every network.

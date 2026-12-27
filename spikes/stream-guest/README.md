@@ -13,16 +13,14 @@ Only [Build and run](#build-and-run) and [Evidence](#evidence) came later.
 
 ## Build and run
 
-**This guest and its launcher are on the local branch
-`codex/independent-stream-guest` only.** They are not published, so these paths
-do not exist in other checkouts.
-
-Run from the workspace root of that branch, with the pinned dependencies already
-available. No account, credential or network is needed. Each program has its own
-lockfile. The [launcher](../stream-interop/README.md) starts
-both and is the only supported parent.
+Run from the workspace root. Only the two fetches use the network. No account or
+credential is needed. Each program has its own lockfile, and the launcher has no
+dependencies. The [launcher](../stream-interop/README.md) starts both and is the
+only supported parent.
 
 ```sh
+cargo fetch --locked
+cargo fetch --locked --manifest-path spikes/stream-guest/Cargo.toml
 cargo build -j 2 --locked --offline -p sessionctl --example local_stream
 cargo build -j 2 --locked --offline --manifest-path spikes/stream-guest/Cargo.toml
 cargo build -j 2 --locked --offline --manifest-path spikes/stream-interop/Cargo.toml --target-dir target/stream-interop
@@ -178,22 +176,23 @@ never extends a limit.
 ## Evidence
 
 Run on 2026-12-26 on macOS arm64 with Rust 1.97.1. Linux and Windows were
-neither built nor run.
+neither built nor run for this record. The commit IDs name the author's branch
+history. A squashed merge would leave them out of `master`.
 
 | Item | Value |
 | --- | --- |
 | Guest source | `0f30a7f`, committed before its first run against the host. Unchanged since. |
 | First host | `local_stream` example at `30d9117`, unmodified |
-| Current host | The same example at `bf8be41`, merged here without edits |
+| Second host | The same example at `bf8be41`, merged here without edits |
 | Launcher | `e6b0341`, by a separate author |
 
 - **First attempt passed.** One invitation, approval, checked Welcome, `ready`,
   text each way, both closes and both ends of stream.
 - **Both hosts passed the same set:** one normal pair, `--test all` with 10 of
   10 (eight refusals between two normal runs), then one more fresh pair. Each
-  host was run as a build from its author's checkout and as a build from this
-  branch with the commands above. The guest and launcher files were identical
-  throughout.
+  host was run as a build from its author's checkout and as a build from the
+  guest's branch with the build commands above. The guest and launcher files were
+  identical throughout.
 - 25 of 25 further fresh pairs passed with the first host.
 - 15 guest tests passed. They use a small test peer written from the same
   documents, with each refusal beside a passing control. They cover the
