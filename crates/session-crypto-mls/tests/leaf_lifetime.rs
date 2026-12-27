@@ -20,7 +20,7 @@ use mls_rs_crypto_awslc::AwsLcCryptoProvider;
 use session_crypto_mls::{
     DurableClientIdentityRecord, DurableClientIdentityStorage, DurableStorage, IncomingMessage,
     MlsAdapterError, MlsWireMessage, SessionGroupId, SessionMlsClient, SessionMlsConfig,
-    WelcomeMessage, create_client, create_key_package_validator,
+    WelcomeMessage, create_client, create_key_package_validator, create_local_stream_guest,
     create_transient_client_with_storage, load_durable_client_with_storage,
 };
 use std::time::Duration;
@@ -336,6 +336,80 @@ fn backdating_uses_up_the_total() {
             clock - now
         );
     }
+}
+
+#[test]
+fn local_stream_requires_both_exact_endpoints_on_each_side() -> Result<(), MlsAdapterError> {
+    let validator = create_key_package_validator();
+    for (start, duration, accepted) in [
+        (CREATED - 5, HOUR, true),
+        (CREATED - 5, HOUR - 1, false),
+        (CREATED - 4, HOUR - 1, false),
+    ] {
+        let peer = fresh_raw_client(0x36, duration);
+        let package = raw_package(&peer, start);
+        validator.validate_key_package(&package, CREATED)?;
+        assert_eq!(
+            validator
+                .validate_local_stream_key_package(&package, CREATED, CREATED)
+                .is_ok(),
+            accepted
+        );
+        let mut host = raw_group(&peer, start);
+        let guest = create_local_stream_guest(CREATED, CREATED)?;
+        let welcome = raw_add(&mut host, guest.key_package().as_bytes(), CREATED);
+        assert_eq!(
+            guest.check_welcome(welcome)?.join(CREATED).is_ok(),
+            accepted
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn local_stream_refuses_two_recipients_even_when_one_matches() -> Result<(), MlsAdapterError> {
+    let guest = create_local_stream_guest(CREATED, CREATED)?;
+    let other = create_local_stream_guest(CREATED, CREATED)?;
+    let mut host = raw_group(&fresh_raw_client(0x37, HOUR), CREATED - 5);
+    let mut builder = host.commit_builder();
+    for package in [guest.key_package(), other.key_package()] {
+        builder = builder
+            .add_member(MlsMessage::from_bytes(package.as_bytes()).expect("package"))
+            .expect("add");
+    }
+    let output = builder
+        .commit_time(CREATED.into())
+        .build()
+        .expect("two Adds");
+    let welcome = &output.welcome_messages[0];
+    assert_eq!(welcome.welcome_key_package_references().len(), 2);
+    let bytes = welcome.to_bytes().expect("Welcome");
+    assert!(
+        guest
+            .check_welcome(WelcomeMessage::from_bytes(&bytes)?)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn local_stream_rejects_valid_mls_outside_the_message_profile() -> Result<(), MlsAdapterError> {
+    for (length, aad, accepted) in [
+        (1_036, vec![], true),
+        (1_037, vec![], false),
+        (8, vec![1], false),
+    ] {
+        let mut host = raw_group(&fresh_raw_client(0x38, HOUR), CREATED - 5);
+        let guest = create_local_stream_guest(CREATED, CREATED)?;
+        let welcome = raw_add(&mut host, guest.key_package().as_bytes(), CREATED);
+        let mut joined = guest.check_welcome(welcome)?.join(CREATED)?;
+        let message = host
+            .encrypt_application_message(&vec![0; length], aad)
+            .expect("application");
+        let bytes = message.to_bytes().expect("wire");
+        assert_eq!(joined.decrypt(&bytes).is_ok(), accepted);
+    }
+    Ok(())
 }
 
 /// The case that passed before the limit existed. One second is left, so a
