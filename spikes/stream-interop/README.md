@@ -76,7 +76,7 @@ between two unmodified programs.
 A case passes only if its fault was really delivered and is the only reason to stop. A
 guest that accepts the damaged invitation must not be stopped by an early end of
 control. `truncated-welcome` fails if the host ends without sending a Welcome.
-**Every case except `agree` fails unless both children end within 5 seconds of
+**Every case except `agree` fails unless both children end within 3 seconds of
 launch.** A child that misses the fault can wait for more input, and then ends with
 the same status when its own time runs out or the other child gives up.
 
@@ -126,7 +126,7 @@ Before a `pair` run the launcher checks this once. It starts the guest file with
 | Exits with exactly 2 and writes nothing | The run starts |
 | Exits with any other status, even silently | Failed before launch |
 | Writes anything | Failed before launch |
-| Has not ended after 5 seconds | Killed, reaped, failed before launch |
+| Has not ended after 3 seconds | Killed, reaped, failed before launch |
 
 A program that supports the host role waits for its opt-in here, so it runs out of
 time. Closed pipes or a wrong opt-in would not show the difference: a real host
@@ -202,9 +202,10 @@ watchdog as 20, so neither can pass as a refusal.
 - One attempt lasts at most 15 seconds from launch, then both children are killed
   and reaped. Each child also needs its own watchdog of at most 15 seconds, because
   the launcher cannot clean up if it is killed itself.
-- The role check before a `pair` run and every case except `agree` have a limit of 5
-  seconds, which covers the exits too. This is the launcher's own limit. It changes no
-  child's deadline and no profile time.
+- The role check before a `pair` run and every case except `agree` have a limit of 3
+  seconds, which covers the exits too. That is shorter than the unchanged host's wait for
+  approval below. It is the launcher's own limit and changes no child's deadline or
+  profile time.
 - The unchanged host waits four seconds for its approval answer.
 - Any failure ends the attempt at once. Every attempt starts two new processes
   with new pipes. Nothing is retried, resumed or stored.
