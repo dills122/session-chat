@@ -154,7 +154,8 @@ two reports the later state, never the earlier one. No other diagnostic exists.
 The code names the phase and never the reason.
 
 Status 1 covers a panic on any thread, a thread that cannot start, the 14-second
-laboratory limit and the 15-second watchdog, in every phase. None of these is a
+laboratory limit and the 15-second watchdog, in every phase. A refusal that comes
+only after that limit counts as broken too. None of these is a
 refusal, and a launcher must never count one as an expected result. The host may
 already have committed. A profile time that runs out is still a refusal and keeps
 its phase status. So does a pipe that fails or ends early, because the other end

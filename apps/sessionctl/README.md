@@ -34,8 +34,8 @@ One failure ends the attempt. Run again to start fresh.
 A child that refuses exits with the status of its phase, from 10 to 14. A child
 that breaks exits with 1 instead: a panic on its main work, a reader or approval
 thread that dies, or the 15-second limit. That is never an expected refusal, and
-it does not say whether the host had committed. The four-second approval limit is
-a refusal.
+it does not say whether the host had committed. A result that comes after the
+15-second limit counts as broken too. The four-second approval limit is a refusal.
 
 ```sh
 cargo test -j 2 --locked --offline -p sessionctl --example local_stream
