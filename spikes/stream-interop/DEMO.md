@@ -85,8 +85,27 @@ node docs/specs/fixtures/local-stream-v1/check.mjs
 | Public examples, net files only | `75f5ae6` |
 | [Independent host](../stream-host/README.md) with its [dialogue](../stream-host/README.md#dialogue-script) | `4c2b751`, source `dc41004` |
 
-These commit IDs exist only in local branches. The full 64-dialogue record belongs
-to the [launcher's evidence](README.md#evidence), not to this command.
+These commit IDs exist only in local branches.
+
+## Evidence
+
+Run on 2026-12-27 on macOS arm64 with Rust 1.97.1 and Node 22.23.4, from a clean
+checkout of `635184e`. Builds reused this checkout's own Cargo output.
+
+| Program | SHA-256 starts with |
+| --- | --- |
+| Launcher | `b6fe02f314e76746` |
+| Original | `9d4a1b4a1dd53152` |
+| Independent host | `b042d4b7e5fb608b` |
+| Independent guest | `67021c44c402c958` |
+
+The command passed all 20 steps with 3, 1 and 8 rounds, one run each. All four
+combinations therefore ran six dialogues here, **24 in total**, beside the original
+script's cases. The three runs used the same four files.
+
+The full set of 64 dialogues is a **separate** record in the [launcher's
+evidence](README.md#dialogue). It used other builds of the same program sources and
+was not repeated here.
 
 ## Limits
 
