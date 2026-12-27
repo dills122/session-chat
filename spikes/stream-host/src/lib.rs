@@ -4,6 +4,7 @@ pub mod admission;
 pub mod clock;
 pub mod group;
 pub mod io;
+pub mod pipes;
 pub mod run;
 pub mod talk;
 mod tls;
