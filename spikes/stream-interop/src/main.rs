@@ -14,9 +14,7 @@ use std::{
     process::ExitCode,
 };
 
-use run::{
-    Case, Numbering, Script, accepts_host_role, attempt, refuses_guest_role, refuses_host_role,
-};
+use run::{Case, Numbering, Script, accepts_host_role, attempt, refuses_role};
 
 const USAGE: &str = "\
 usage: stream-interop pair HOST GUEST [RUN]
@@ -135,10 +133,10 @@ fn refusal(mode: Mode, script: Script, host: &Path, guest: &Path) -> Option<&'st
         return Some("the two files could not be told apart");
     }
     if mode == Mode::Pair {
-        return (!refuses_host_role(guest, script))
+        return (!refuses_role(guest, script, "host"))
             .then_some("the guest file did not refuse the host role");
     }
-    if !refuses_guest_role(host, script) {
+    if !refuses_role(host, script, "guest") {
         return Some("the host file did not refuse the guest role");
     }
     (!accepts_host_role(guest, script)).then_some("the guest file did not accept the host role")

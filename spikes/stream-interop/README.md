@@ -207,23 +207,27 @@ three handles is a terminal, and must never write diagnostics there or to handle
 
 ### Arguments
 
-The host is started with `--child-host` and the guest with `--child-guest`. A
-`pair` guest must end any other argument with a nonzero status and no output.
-The launcher starts it once with `--child-host` and the opt-in to check this. That
-catches the original example, or a rebuilt copy of it, given as the guest.
+The host is started with `--child-host` and the guest with `--child-guest`, or
+with the matching [dialogue](#dialogue-script) arguments. Before a run the launcher
+also starts a file in the role that it should, or should not, know. These starts use the same
+script as the run. **They send no opt-in**, so no program has permission to create
+an invitation or a key:
 
-Before a `reverse` run the launcher starts each file once in the opposite role.
-**It sends no opt-in**, so neither start has permission to do anything:
+| Mode | File | Role | Pipes | Must end within 5 seconds, without output, with |
+| --- | --- | --- | --- | --- |
+| `pair` | Guest | Host | Kept open | Exactly 2, wrong arguments |
+| `reverse` | Host | Guest | Kept open | Exactly 2, wrong arguments |
+| `reverse` | Guest | Host | Closed at once | Exactly 10, not started: it knows the role but got no permission |
 
-| File | Started with | Must do | Why nothing weaker works |
-| --- | --- | --- | --- |
-| Host | `--child-guest`, **all pipes kept open** | Exit with exactly 2 within 5 seconds, without output | A real guest also stays silent, and exits with 10 once its pipes close. Silence and a nonzero status would accept the original. |
-| Guest | `--child-host`, all pipes closed at once | Exit with exactly 10 within 5 seconds, without output | 10 means that it knows the role but got no permission. A guest-only program exits with 2, and would otherwise pass `agree` under the wrong label. |
+A program with one role must therefore reject wrong arguments before it reads or
+waits for any pipe. Silence and any nonzero status would not be enough. A program
+that knows the role can also end that way, for example with 10 once its pipes
+close. The last row stops a guest-only program from passing `agree` as the original.
 
-A `reverse` host must therefore reject wrong arguments before it reads
-or waits for any pipe. No invitation or key is created. Both checks catch
-mistakes and rebuilt copies. They cannot catch a program that is
-written to deceive, and they say nothing about shared source.
+**Scope.** These checks catch a file given in the wrong place, the original, and
+a rebuilt copy of a program with both roles. They do not catch a program that
+pretends, such as one that hides a role behind another argument or status 2. They
+say nothing about shared source. `self-control` has no role check.
 
 ### Phases
 
@@ -296,12 +300,6 @@ Any other status fails the run.
   with new pipes. Nothing is retried, resumed or stored.
 
 ### Limitations
-
-- **The role check in `pair` is weaker than those in `reverse`.** It sends the
-  opt-in, closes the pipes and accepts any silent, nonzero exit. A strict host can
-  refuse closed pipes the same way. The separate host does so with status 10, passes
-  the check as a guest and then fails the run. A strict program with both roles
-  could pass. Confirm by hand that a `pair` guest ends `--child-host` with 2.
 
 - Output names only the case, the last stage, frame counts and exit statuses. It
   never includes lengths, paths, tags, challenges, comparisons or frame contents.

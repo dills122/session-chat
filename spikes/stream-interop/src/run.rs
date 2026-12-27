@@ -462,29 +462,16 @@ pub fn attempt(
     })
 }
 
-/// A separate guest must not also be a host. This catches the original example
-/// or a rebuilt copy of it. It says nothing about shared source.
-pub fn refuses_host_role(guest: &Path, script: Script) -> bool {
-    let Ok((mut process, mut ports)) = Process::spawn(guest, script, "host") else {
+/// Whether a file that should play only the other role refuses this one. It gets
+/// no opt-in, and its pipes stay open until this returns. A program that knows
+/// the role can end silently too, with another status or once its pipes close,
+/// so only the status for wrong arguments counts. This shows nothing about
+/// shared source or about a program that pretends.
+pub fn refuses_role(program: &Path, script: Script, role: &str) -> bool {
+    let start = Instant::now();
+    let Ok((mut process, ports)) = Process::spawn(program, script, role) else {
         return false;
     };
-    // It may already have ended, so a failed write is not a result.
-    let _ = ports.control.write_all(wire::OPT_IN);
-    drop(ports.control);
-    drop(ports.input);
-    let start = Instant::now();
-    ends_silently(&mut process, ports.output, start).is_some_and(|code| code != 0)
-}
-
-/// A separate host must not also be a guest. The original stays silent as a
-/// guest too, and ends with a nonzero status once its pipes close. So the pipes
-/// stay open here, and only the status for wrong arguments counts.
-pub fn refuses_guest_role(host: &Path, script: Script) -> bool {
-    let start = Instant::now();
-    let Ok((mut process, ports)) = Process::spawn(host, script, "guest") else {
-        return false;
-    };
-    // No opt-in. Both stay open until this returns.
     let _open = (ports.control, ports.input);
     ends_silently(&mut process, ports.output, start) == Some(WRONG_ARGUMENTS)
 }

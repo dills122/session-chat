@@ -5,11 +5,34 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output, exit},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
 
 const LAUNCHER: &str = env!("CARGO_BIN_EXE_stream-interop");
+
+const STUBS: [&str; 19] = [
+    "exits",
+    "flood",
+    "stall",
+    "waits",
+    "silent-ten",
+    "silent-two",
+    "noisy-two",
+    "noisy-ten",
+    "tells",
+    "tells-pair",
+    "talks",
+    "talks-only-host",
+    "talks-only-guest",
+    "talks-strict",
+    "talks-short-host",
+    "talks-short-guest",
+    "talks-long-host",
+    "talks-long-guest",
+    "talks-unfinished",
+];
 
 fn stub() -> io::Result<()> {
     let program = env::current_exe()?;
@@ -44,7 +67,7 @@ fn stub() -> io::Result<()> {
         }
         // Records whether its role check sent any permission, then fails that
         // check, so that no run with a real opt-in follows.
-        Some("tells") => {
+        Some("tells" | "tells-pair") => {
             let size = control_pipe()?.read(&mut [0])?;
             fs::File::create(program.with_file_name(format!("told-{size}")))?;
             exit(3)
@@ -57,9 +80,19 @@ fn stub() -> io::Result<()> {
             else {
                 exit(2)
             };
+            let host = role == "--dialogue-host";
+            if name
+                == if host {
+                    "talks-only-guest"
+                } else {
+                    "talks-only-host"
+                }
+            {
+                exit(2)
+            }
             let frames = rounds.parse::<usize>().map_err(io::Error::other)? + 2;
             // Without permission, or without a peer, it has not started.
-            exit(imitate(name, role == "--dialogue-host", frames).map_or(10, |()| 0))
+            exit(imitate(name, host, frames).map_or(10, |()| 0))
         }
         _ => Ok(()),
     }
@@ -69,13 +102,21 @@ fn stub() -> io::Result<()> {
 /// Each variant claims a clean end whatever it left out.
 fn imitate(name: &str, host: bool, frames: usize) -> io::Result<()> {
     const FRAME: [u8; 5] = [0, 0, 0, 1, 7];
-    let (mut peer, mut out) = (io::stdin().lock(), io::stdout().lock());
+    let (mut peer, mut out) = (io::stdin(), io::stdout().lock());
     let mut control = control_pipe()?;
     control.read_exact(&mut [0; 16])?;
     if host {
+        let (sender, first) = mpsc::channel();
+        thread::spawn(move || sender.send(io::stdin().read_exact(&mut [0; 1])));
+        // Like a careful real host: a peer that is already gone means no start.
+        let early = first.recv_timeout(Duration::from_millis(300));
+        if name == "talks-strict" && early.is_ok() {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
         out.write_all(&[0xf1, 0, 1, 7])?;
         out.flush()?;
-        peer.read_exact(&mut [0; 5])?;
+        first.recv().map_err(io::Error::other)??;
+        peer.read_exact(&mut [0; 4])?;
         out.write_all(&[0xf3])?;
         out.write_all(&[0; 32])?;
         out.flush()?;
@@ -158,7 +199,11 @@ fn stalled_children_are_ended(folder: &Path, stall: &Path) {
 
 /// The launcher file ends either role with 2 and no output, so it passes as a
 /// host-only file until it has to act as the host.
-fn reverse_checks_both_roles(folder: &Path, launcher: &Path, copy: &impl Fn(&str) -> PathBuf) {
+fn reverse_checks_both_roles(
+    folder: &Path,
+    launcher: &Path,
+    copy: &(impl Fn(&str) -> PathBuf + Sync),
+) {
     let host_text = "host file did not refuse the guest role";
     for (name, within) in [
         ("waits", 10),
@@ -192,7 +237,73 @@ fn reverse_checks_both_roles(folder: &Path, launcher: &Path, copy: &impl Fn(&str
     refused("reverse one path twice", run, "told apart", 5);
 }
 
-fn dialogues_need_every_frame(launcher: &Path, copy: &impl Fn(&str) -> PathBuf) {
+fn pair_checks_the_guest(folder: &Path, launcher: &Path, copy: &(impl Fn(&str) -> PathBuf + Sync)) {
+    let text = "guest file did not refuse the host role";
+    for (name, within) in [("waits", 10), ("silent-ten", 5), ("noisy-two", 5)] {
+        let run = launch(&[launcher, &copy(name)], "pair");
+        refused(&format!("pair guest {name}"), run, text, within);
+    }
+    let run = launch(&[launcher, &copy("tells-pair")], "pair");
+    refused("pair guest check without opt-in", run, text, 10);
+    assert!(!folder.join("told-1").exists(), "a role check sent a byte");
+    let run = launch(&[launcher, &copy("silent-two")], "pair");
+    refused(
+        "pair role accepted",
+        run,
+        "pair agree: FAILED, refused at",
+        5,
+    );
+}
+
+/// Children that complete every phase, so only the role checks can refuse.
+fn labels_need_the_right_roles(folder: &Path, copy: &(impl Fn(&str) -> PathBuf + Sync)) {
+    // The same program with other contents, as a rebuilt copy would be.
+    let folder = folder.join("rebuilt");
+    fs::create_dir(&folder).expect("folder");
+    for name in [
+        "talks",
+        "talks-only-host",
+        "talks-only-guest",
+        "talks-strict",
+    ] {
+        let path = folder.join(copy(name).file_name().expect("name"));
+        fs::copy(copy(name), &path).expect("copy");
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .expect("open");
+        file.write_all(&[0]).expect("append");
+    }
+    let rebuilt = |name: &str| folder.join(copy(name).file_name().expect("name"));
+    let script = ["--dialogue", "1", "guest"];
+    let guest_text = "guest file did not refuse the host role";
+    let host_text = "host file did not refuse the guest role";
+    for (mode, host, guest, refusal) in [
+        ("pair", "talks", "talks-only-guest", None),
+        ("pair", "talks-only-host", "talks-only-guest", None),
+        ("reverse", "talks-only-host", "talks", None),
+        ("pair", "talks", "talks-strict", Some(guest_text)),
+        ("pair", "talks", "talks-only-host", Some(guest_text)),
+        ("reverse", "talks-strict", "talks", Some(host_text)),
+        ("reverse", "talks-only-guest", "talks", Some(host_text)),
+    ] {
+        let what = format!("{mode} {host} with {guest}");
+        let run = launch_with(&[&rebuilt(host), &copy(guest)], mode, &script);
+        if let Some(text) = refusal {
+            refused(&what, run, text, 10);
+        } else {
+            let shown = String::from_utf8_lossy(&run.0.stdout);
+            assert_eq!(run.0.status.code(), Some(0), "{what}: {shown}");
+            assert!(
+                shown.contains("passed 1 of 1 | two different"),
+                "{what}: {shown}"
+            );
+            println!("process {what} completes ... ok");
+        }
+    }
+}
+
+fn dialogues_need_every_frame(launcher: &Path, copy: &(impl Fn(&str) -> PathBuf + Sync)) {
     let talks = copy("talks");
     // Passing controls, at both ends of the range and with both closers.
     for script in [["--dialogue", "1", "host"], ["--dialogue", "8", "guest"]] {
@@ -241,7 +352,7 @@ fn dialogues_need_every_frame(launcher: &Path, copy: &impl Fn(&str) -> PathBuf) 
         "dialogue pair with a dual role guest",
         run,
         "did not refuse the host role",
-        5,
+        10,
     );
 
     for bad in [
@@ -275,14 +386,12 @@ fn main() {
     }
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{}", std::process::id()));
     fs::create_dir_all(&folder).expect("folder");
-    let copy = |name: &str| {
-        let path = folder.join(format!("{name}{}", env::consts::EXE_SUFFIX));
-        // Never rewrite a file that has run. macOS may then refuse to start it.
-        if !path.exists() {
-            fs::copy(env::current_exe().expect("self"), &path).expect("copy");
-        }
-        path
-    };
+    // Prepared before any of them runs. macOS may refuse to start a file that
+    // was rewritten after it ran.
+    let copy = |name: &str| folder.join(format!("{name}{}", env::consts::EXE_SUFFIX));
+    for name in STUBS {
+        fs::copy(env::current_exe().expect("self"), copy(name)).expect("copy");
+    }
     let (exits, flood, stall) = (copy("exits"), copy("flood"), copy("stall"));
     let launcher = Path::new(LAUNCHER);
     // The watchdog takes 15 seconds, so let the quick checks run beside it.
@@ -307,8 +416,13 @@ fn main() {
     let run = launch(&[&exits, launcher], "pair");
     refused("guest that never starts", run, "pair agree: FAILED", 5);
 
-    reverse_checks_both_roles(&folder, launcher, &copy);
-    dialogues_need_every_frame(launcher, &copy);
+    // Several of these wait for a time limit, so they run side by side.
+    thread::scope(|scope| {
+        scope.spawn(|| reverse_checks_both_roles(&folder, launcher, &copy));
+        scope.spawn(|| pair_checks_the_guest(&folder, launcher, &copy));
+        scope.spawn(|| labels_need_the_right_roles(&folder, &copy));
+        scope.spawn(|| dialogues_need_every_frame(launcher, &copy));
+    });
 
     let usage = Command::new(LAUNCHER)
         .args(["pair", "relative", "relative"])
