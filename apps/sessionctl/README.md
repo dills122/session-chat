@@ -89,6 +89,12 @@ If a launcher gives the children different closers, the closes can cross,
 which the profile allows, or both sides can wait until the 15 second limit.
 The children cannot report that mistake to each other.
 
+The `cargo test` command above also checks dialogues of 1, 4 and 8 rounds with
+each closer in fresh processes. It covers denied policy, a mismatched approval,
+a damaged Welcome, an early stop, each missing closing reply, a trailing byte
+and children started with different scripts. To list or run only these cases,
+add `-- dialogue --list` or `-- dialogue`.
+
 ## Interactive terminal chat
 
 Use the same revision on both machines. Build once before starting the host.

@@ -11,7 +11,10 @@ use std::{
 use session_protocol::local_stream::Frame;
 use zeroize::Zeroizing;
 
-use super::{LIMIT, Result, Status, pipes, require};
+use super::{
+    LIMIT, Result, Status, pipes, require,
+    script::{Role, Script},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
@@ -34,6 +37,15 @@ enum Case {
     Withhold,
     #[cfg(test)]
     Trailing,
+    /// The guest direction ends after `ready` and one answer.
+    #[cfg(test)]
+    EarlyStop,
+    /// The closer never receives the other side's `close`.
+    #[cfg(test)]
+    MissingClose,
+    /// The children were started with different scripts.
+    #[cfg(test)]
+    Disagree,
 }
 
 struct Process(Child);
@@ -45,11 +57,11 @@ struct Ports {
 }
 
 impl Process {
-    fn spawn(role: &str) -> Result<(Self, Ports)> {
+    fn spawn(args: &[String]) -> Result<(Self, Ports)> {
         let (reader, control) = io::pipe()?;
         let mut process = Self(
             Command::new(env::current_exe()?)
-                .arg(role)
+                .args(args)
                 .env_clear()
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -98,7 +110,20 @@ fn silent(host: &mut ChildStdout, guest: &mut ChildStdout) -> Result<(Direction,
     Ok((none(), none()))
 }
 
-fn relay(mut out: ChildStdout, mut peer: ChildStdin, host: bool, case: Case) -> Result<Direction> {
+fn relay(
+    mut out: ChildStdout,
+    mut peer: ChildStdin,
+    host: bool,
+    case: Case,
+    script: Script,
+) -> Result<Direction> {
+    let rounds = usize::from(script.rounds());
+    #[cfg(test)]
+    let cut = match case {
+        Case::EarlyStop if !host => Some(2),
+        Case::MissingClose if host != script.host_closes() => Some(rounds + 1),
+        _ => None,
+    };
     let mut count = 0;
     loop {
         let mut tag = [0];
@@ -121,9 +146,9 @@ fn relay(mut out: ChildStdout, mut peer: ChildStdin, host: bool, case: Case) -> 
             });
         }
         let _ = case;
-        // This script permits one Welcome and two host messages, or three
-        // guest messages after the request. Never buffer an unbounded stream.
-        require(count < 3)?;
+        // The host sends a Welcome, its texts and a close. After the request
+        // the guest sends ready, its texts and a close. Never relay more.
+        require(count < rounds + 2)?;
         let frame = if host && count == 0 {
             Frame::Welcome
         } else {
@@ -132,8 +157,19 @@ fn relay(mut out: ChildStdout, mut peer: ChildStdin, host: bool, case: Case) -> 
         let payload = pipes::payload(&mut out, frame, tag[0])?;
         #[cfg(test)]
         let payload = damage(payload, host && count == 0 && case == Case::BadWelcome)?;
-        peer.write_all(&frame.encode(&payload)?)?;
+        let bytes = frame.encode(&payload)?;
         count += 1;
+        #[cfg(test)]
+        if cut == Some(count) {
+            // Stop reading first, so the sender's next write cannot succeed.
+            drop(out);
+            peer.write_all(&bytes)?;
+            return Ok(Direction {
+                count,
+                finished: false,
+            });
+        }
+        peer.write_all(&bytes)?;
     }
 }
 
@@ -145,7 +181,12 @@ fn damage(mut value: Vec<u8>, corrupt: bool) -> Result<Vec<u8>> {
     Ok(value)
 }
 
-fn coordinate(mut host: Ports, mut guest: Ports, case: Case) -> Result<(Direction, Direction)> {
+fn coordinate(
+    mut host: Ports,
+    mut guest: Ports,
+    case: Case,
+    [host_script, guest_script]: [Script; 2],
+) -> Result<(Direction, Direction)> {
     #[cfg(test)]
     if case == Case::NoPermission {
         host.control.write_all(&[0; 16])?;
@@ -223,15 +264,18 @@ fn coordinate(mut host: Ports, mut guest: Ports, case: Case) -> Result<(Directio
     drop(host.control);
 
     // Independently drain even when one direction is blocked writing.
-    let from_guest = thread::spawn(move || relay(guest.output, host.input, false, case));
-    let from_host = relay(host.output, guest.input, true, case);
+    let from_guest =
+        thread::spawn(move || relay(guest.output, host.input, false, case, guest_script));
+    let from_host = relay(host.output, guest.input, true, case, host_script);
     let guest = from_guest.join().map_err(|_| "relay")??;
     Ok((from_host?, guest))
 }
 
-fn check(case: Case) -> Result<()> {
+fn check(case: Case, scripts: [Script; 2]) -> Result<()> {
+    let [host_script, guest_script] = scripts;
+    let full = usize::from(host_script.rounds()) + 2;
     let (expected, counts, finishes) = match case {
-        Case::Agree => ((Status::Closed, Status::Closed), (3, 3), (true, true)),
+        Case::Agree => ((Status::Closed, Status::Closed), (full, full), (true, true)),
         #[cfg(test)]
         Case::NoPermission => (
             (Status::NotStarted, Status::NotStarted),
@@ -257,12 +301,26 @@ fn check(case: Case) -> Result<()> {
             (false, false),
         ),
         #[cfg(test)]
-        Case::Trailing => ((Status::Closed, Status::Ended), (3, 3), (true, true)),
+        Case::Trailing => ((Status::Closed, Status::Ended), (full, full), (true, true)),
+        #[cfg(test)]
+        Case::EarlyStop => ((Status::Ended, Status::Ended), (3, 2), (false, false)),
+        #[cfg(test)]
+        Case::MissingClose => {
+            let host = host_script.host_closes();
+            let sent = |closer| if closer { full } else { full - 1 };
+            (
+                (Status::Ended, Status::Ended),
+                (sent(host), sent(!host)),
+                (host, !host),
+            )
+        }
+        #[cfg(test)]
+        Case::Disagree => ((Status::Ended, Status::Ended), (2, 1), (false, false)),
     };
     let start = Instant::now();
-    let (mut host, host_ports) = Process::spawn("--child-host")?;
-    let (mut guest, guest_ports) = Process::spawn("--child-guest")?;
-    let relay = thread::spawn(move || coordinate(host_ports, guest_ports, case));
+    let (mut host, host_ports) = Process::spawn(&host_script.child(Role::Host))?;
+    let (mut guest, guest_ports) = Process::spawn(&guest_script.child(Role::Guest))?;
+    let relay = thread::spawn(move || coordinate(host_ports, guest_ports, case, scripts));
     loop {
         require(start.elapsed() < LIMIT)?;
         if let (Some(h), Some(g)) = (host.0.try_wait()?, guest.0.try_wait()?)
@@ -280,24 +338,107 @@ fn check(case: Case) -> Result<()> {
 }
 
 #[cfg(not(test))]
-pub fn demonstrate() -> Result<()> {
-    check(Case::Agree)
+pub fn demonstrate(script: Script) -> Result<()> {
+    check(Case::Agree, [script; 2])
 }
 
 #[cfg(test)]
 pub fn tests(selection: &super::selection::Selection<'_>) -> Result<()> {
-    for (name, case) in [
-        ("local_stream::conversation", Case::Agree),
-        ("local_stream::denied_policy", Case::NoPermission),
-        ("local_stream::foreign_profile", Case::ForeignProfile),
-        ("local_stream::damaged_request", Case::BadRequest),
-        ("local_stream::approval_mismatch", Case::Mismatch),
-        ("local_stream::approval_early_byte", Case::EarlyByte),
-        ("local_stream::approval_queued", Case::Queued),
-        ("local_stream::approval_timeout", Case::Withhold),
-        ("local_stream::damaged_welcome", Case::BadWelcome),
-        ("local_stream::trailing_byte", Case::Trailing),
-        ("local_stream::fresh_conversation", Case::Agree),
+    let original = [Script::Original; 2];
+    let one = |rounds, host_closes| Script::Dialogue {
+        rounds,
+        host_closes,
+    };
+    let both = |rounds, host_closes| [one(rounds, host_closes); 2];
+    for (name, case, scripts) in [
+        ("local_stream::conversation", Case::Agree, original),
+        ("local_stream::denied_policy", Case::NoPermission, original),
+        (
+            "local_stream::foreign_profile",
+            Case::ForeignProfile,
+            original,
+        ),
+        ("local_stream::damaged_request", Case::BadRequest, original),
+        ("local_stream::approval_mismatch", Case::Mismatch, original),
+        (
+            "local_stream::approval_early_byte",
+            Case::EarlyByte,
+            original,
+        ),
+        ("local_stream::approval_queued", Case::Queued, original),
+        ("local_stream::approval_timeout", Case::Withhold, original),
+        ("local_stream::damaged_welcome", Case::BadWelcome, original),
+        ("local_stream::trailing_byte", Case::Trailing, original),
+        ("local_stream::dialogue_1_host", Case::Agree, both(1, true)),
+        (
+            "local_stream::dialogue_1_guest",
+            Case::Agree,
+            both(1, false),
+        ),
+        ("local_stream::dialogue_4_host", Case::Agree, both(4, true)),
+        (
+            "local_stream::dialogue_4_guest",
+            Case::Agree,
+            both(4, false),
+        ),
+        ("local_stream::dialogue_8_host", Case::Agree, both(8, true)),
+        (
+            "local_stream::dialogue_8_guest",
+            Case::Agree,
+            both(8, false),
+        ),
+        // The new flags carry no permission and skip no approval.
+        (
+            "local_stream::dialogue_denied_policy",
+            Case::NoPermission,
+            both(3, true),
+        ),
+        (
+            "local_stream::dialogue_approval_mismatch",
+            Case::Mismatch,
+            both(3, false),
+        ),
+        (
+            "local_stream::dialogue_damaged_welcome",
+            Case::BadWelcome,
+            both(3, true),
+        ),
+        (
+            "local_stream::dialogue_early_stop",
+            Case::EarlyStop,
+            both(3, true),
+        ),
+        (
+            "local_stream::dialogue_no_guest_close",
+            Case::MissingClose,
+            both(3, true),
+        ),
+        (
+            "local_stream::dialogue_no_host_close",
+            Case::MissingClose,
+            both(3, false),
+        ),
+        (
+            "local_stream::dialogue_trailing_byte",
+            Case::Trailing,
+            both(3, false),
+        ),
+        (
+            "local_stream::dialogue_other_count",
+            Case::Disagree,
+            [one(3, true), one(2, true)],
+        ),
+        (
+            "local_stream::dialogue_original_guest",
+            Case::Disagree,
+            [one(1, true), Script::Original],
+        ),
+        (
+            "local_stream::dialogue_original_host",
+            Case::Disagree,
+            [Script::Original, one(1, true)],
+        ),
+        ("local_stream::fresh_conversation", Case::Agree, original),
     ] {
         if !selection.includes(name) {
             continue;
@@ -306,7 +447,7 @@ pub fn tests(selection: &super::selection::Selection<'_>) -> Result<()> {
             println!("{name}: test");
         } else {
             print!("test {name} ... ");
-            check(case)?;
+            check(case, scripts)?;
             println!("ok");
         }
     }
