@@ -32,7 +32,9 @@ impl Talk {
         }
     }
 
+    /// After the guest's `close`, only our own `close` is left to send.
     pub fn text(&mut self, text: &str) -> Result<Vec<u8>> {
+        require(!self.peer_closed)?;
         self.send(Message::Text(text.into()))
     }
 

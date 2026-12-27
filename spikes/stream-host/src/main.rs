@@ -10,6 +10,7 @@ use stream_host::{
     clock::System,
     pipes,
     run::{CLOSED, NOT_STARTED, Policy, Step, USAGE, run},
+    script::Script,
 };
 
 const LIMIT: Duration = Duration::from_secs(14);
@@ -32,11 +33,10 @@ fn stop() -> ! {
 }
 
 fn main() {
-    let mut arguments = std::env::args_os().skip(1);
-    let role = arguments.next();
-    if role.is_none_or(|role| role != "--child-host") || arguments.next().is_some() {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    let Some(script) = Script::from_arguments(&arguments) else {
         exit(USAGE);
-    }
+    };
     // Standard error is an input here, so a panic must print nothing.
     std::panic::set_hook(Box::new(|_| stop()));
     let watchdog = thread::Builder::new().spawn(|| {
@@ -49,7 +49,14 @@ fn main() {
     let Ok(streams) = pipes::standard() else {
         stop();
     };
-    match run(streams, System::new(), &mut Laboratory, &PHASE, LIMIT) {
+    match run(
+        streams,
+        System::new(),
+        script,
+        &mut Laboratory,
+        &PHASE,
+        LIMIT,
+    ) {
         Ok(()) => exit(CLOSED),
         Err(_) => stop(),
     }

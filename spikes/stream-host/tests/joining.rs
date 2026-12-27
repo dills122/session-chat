@@ -371,6 +371,16 @@ fn the_whole_conversation_runs_in_order() {
 }
 
 #[test]
+fn after_the_guests_close_only_our_close_is_left() {
+    let (mut talk, mut peer) = joined();
+    assert!(accepts(&mut talk, &peer.say(READY, b"", END)));
+    assert!(accepts(&mut talk, &peer.say(CLOSE, b"", END)));
+    assert!(talk.text("late").is_err());
+    let close = talk.close().unwrap();
+    assert_eq!(peer.hear(&close, END), body(0, CLOSE, b""));
+}
+
+#[test]
 fn nothing_is_sent_or_accepted_before_ready() {
     let (mut talk, mut peer) = joined();
     assert!(talk.text("early").is_err());

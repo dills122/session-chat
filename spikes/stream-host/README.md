@@ -9,7 +9,8 @@ stays proposed and [#514](https://github.com/dills122/session-chat/issues/514)
 stays open.
 
 This page is the contract. It was committed before the source, at `e57738e`.
-Only [Build and run](#build-and-run) and [Evidence](#evidence) came later.
+The [dialogue script](#dialogue-script) was added at `08fc5cc`, before its own
+source. [Build and run](#build-and-run) and [Evidence](#evidence) also came later.
 
 ## Build and run
 
@@ -26,7 +27,11 @@ HOST="$PWD/spikes/stream-host/target/debug/stream-host"
 GUEST="$PWD/spikes/stream-guest/target/debug/stream-guest"
 "$LAUNCHER" pair "$HOST" "$GUEST"
 "$LAUNCHER" pair "$HOST" "$GUEST" --test all
+"$LAUNCHER" pair "$HOST" "$GUEST" --dialogue 3 guest
 ```
+
+The last line needs a launcher and guest that know the dialogue script. The ones
+on this branch do not.
 
 Check the host alone:
 
@@ -80,8 +85,8 @@ guest therefore shares those two parts as well.
 stream-host --child-host
 ```
 
-Exactly that one argument. Any other role, argument or count exits with 2, reads
-nothing and writes nothing. All three standard streams must be anonymous pipes
+Exactly that one argument, or the [dialogue](#dialogue-script) form. Any other
+role, argument or count exits with 2, reads nothing and writes nothing. All three standard streams must be anonymous pipes
 from a trusted parent. Standard error is a **read-only input**. Nothing is ever
 printed, including on refusal or panic. The host reads no environment
 variable, opens no store and starts no network.
@@ -104,6 +109,33 @@ variable, opens no store and starts no network.
 | 14 | Reads `close`, then the actual end of input | | in: guest number 2 |
 
 `f1`, `f3` and `f4` belong to the laboratory launcher and are not in the profile.
+
+### Dialogue script
+
+An optional second script, defined with the
+[existing client](../../apps/sessionctl/README.md) and the launcher at `fc3f30c`.
+It is a laboratory option, not a wire or profile change. `--child-host` keeps
+the script above.
+
+```text
+stream-host --dialogue-host N CLOSER
+```
+
+`N` is one digit from `1` to `8` and `CLOSER` is `host` or `guest`. Any other
+value, order, count or role, including `--dialogue-guest`, exits with 2, reads
+nothing and writes nothing. Steps 1 to 10, every check, all times and the exit
+statuses stay the same. Then:
+
+| Step | Sender | Exact message |
+| --- | --- | --- |
+| Round `i`, from 1 to `N` | Host | text `synthetic question i of N` |
+| Round `i`, from 1 to `N` | Guest | text `synthetic answer i of N` |
+| Close | `CLOSER` | `close`, right after sending or accepting answer `N` |
+| Close | The other side | `close`, after receiving the first one |
+
+The host sends `f4` straight after its own `close` in both cases, then needs the
+guest's `close`, if it has not come yet, and the actual end of input. The first
+message with another kind, text or number ends the run with 14.
 
 ### Exit status
 
@@ -169,7 +201,7 @@ neither built nor run.
 
 | Item | Value |
 | --- | --- |
-| Host source | `1a2cbf3`, committed before its first run against any other program. Unchanged since. |
+| Host source | `1a2cbf3`, committed before its first run against any other program |
 | Host file | SHA-256 `98c509eac5e48f7b4b011b29303d1d0f297909a9893faae5baa122b29aaca9ec`, debug build |
 | Guest | [`stream-guest`](../stream-guest/README.md), source as at `110cdb5`, unmodified |
 | Launcher | [`stream-interop`](../stream-interop/README.md), source as at `110cdb5`, unmodified, `pair` mode |
@@ -196,13 +228,35 @@ client's source. They share the MLS library and provider, so agreement there say
 little about MLS. This is one script on one computer and does not complete the
 profile's [evidence list](../../docs/specs/LOCAL_STREAM_PROFILE_V1.md#evidence-before-any-claim).
 
+### Dialogue runs
+
+A later build with the same date, computer and toolchain. The results above
+belong to the first build and were not carried over.
+
+| Item | Value |
+| --- | --- |
+| Host source | `dc41004`, committed before its first dialogue pairing. Contract `08fc5cc`. |
+| Host file | SHA-256 `404229e86ca0cf5e5ee2d29fdfe4612a9786321d5fb2a37b6965df1ed25f5f77`, plain `cargo build` |
+| Guest file | SHA-256 `355328332b2e2ebd68553a388d64951369e94edef2873e1dca98e9bf7b62c8bf`, the independent guest's dialogue build, supplied already built. Its source commit was not checked here. |
+| Launcher | Built from `1c792e4` |
+
+- **First attempt passed**, with three rounds and the host closing. Rounds 1, 3 and
+  8 then passed with the guest closing, and 1 and 8 with the host closing.
+- The original script still passes `--test all`, 10 of 10, with these two files.
+- The first guest build has no dialogue. Paired with it, the run fails.
+- 64 host tests passed. The six new ones cover all eight lengths with each closer,
+  a wrong, repeated, skipped, extra or missing answer, crossing closes, and the
+  exact arguments. The broken variants above were not run again.
+
 ### Not shown by these runs
 
 - The existing client's guest has not run against this host.
 - `peer.is_silent` and the matching control check see only bytes that have already
   arrived. A byte in flight at that moment is caught later, or not before commit.
-- The script is fixed. Longer or crossing conversations are tested only against
-  the test guest, inside one process.
+- Both scripts are fixed and strictly alternate. Crossing closes and long
+  conversations are tested only against the test guest, inside one process.
+- The remaining dialogue lengths and all launcher faults during a dialogue were
+  not run here.
 - Buffers that this crate owns are cleared on drop where they hold secrets. Growing
   buffers, library copies, swap and a watchdog exit are not covered.
 - A weak leaf key is refused by a library call that no test reaches.

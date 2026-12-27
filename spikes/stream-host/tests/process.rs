@@ -75,7 +75,7 @@ impl Parent {
 }
 
 #[test]
-fn only_the_host_argument_is_accepted() {
+fn only_the_documented_arguments_are_accepted() {
     for arguments in [
         &[][..],
         &["--child-guest"],
@@ -85,6 +85,23 @@ fn only_the_host_argument_is_accepted() {
         &["--CHILD-HOST"],
         &["--help"],
         &[""],
+        &["--dialogue-guest", "1", "host"],
+        &["--dialogue", "1", "host"],
+        &["--dialogue-host"],
+        &["--dialogue-host", "1"],
+        &["--dialogue-host", "host", "1"],
+        &["--dialogue-host", "1", "host", "x"],
+        &["--child-host", "--dialogue-host", "1", "host"],
+        &["--dialogue-host", "0", "host"],
+        &["--dialogue-host", "9", "host"],
+        &["--dialogue-host", "10", "host"],
+        &["--dialogue-host", "01", "host"],
+        &["--dialogue-host", "+1", "host"],
+        &["--dialogue-host", "1 ", "host"],
+        &["--dialogue-host", "\u{0661}", "host"],
+        &["--dialogue-host", "1", "Host"],
+        &["--dialogue-host", "1", "parent"],
+        &["--dialogue-host=1", "host"],
     ] {
         let mut parent = start(arguments);
         // A correct opt-in must not help.
@@ -94,6 +111,22 @@ fn only_the_host_argument_is_accepted() {
             .unwrap()
             .write_all(b"local-stream-2-2");
         assert_eq!(parent.status(), 2, "{arguments:?}");
+    }
+}
+
+#[test]
+fn each_valid_dialogue_argument_list_starts_the_host() {
+    for rounds in ["1", "2", "3", "4", "5", "6", "7", "8"] {
+        for closer in ["host", "guest"] {
+            let mut parent = start(&["--dialogue-host", rounds, closer]);
+            let control = parent.control.as_mut().unwrap();
+            control.write_all(b"local-stream-2-2").unwrap();
+            assert_eq!(parent.read(), [0xf1], "{rounds} {closer}");
+            let length = u16::from_be_bytes(parent.read());
+            parent.take(length.into());
+            parent.to_host = None;
+            assert_eq!(parent.status(), 11);
+        }
     }
 }
 
