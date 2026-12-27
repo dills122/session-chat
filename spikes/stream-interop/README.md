@@ -1,0 +1,133 @@
+# Two-executable launcher for the local stream lab
+
+Status: local laboratory experiment. Synthetic data only. Not adopted.
+
+This tool starts two separately built programs, a host and a guest, and
+connects them for one run of the proposed
+[local stream profile](../../docs/specs/LOCAL_STREAM_PROFILE_V1.md). The host
+is the unchanged [`local_stream` example](../../apps/sessionctl/README.md#headless-local-stream-lab).
+The guest is any program that follows the control boundary below.
+
+The launcher uses the Rust standard library only. It has no cryptography, network,
+store or protocol decoder. It moves bounded bytes and checks exit statuses.
+
+## What a pass means
+
+`pair` passes only if the two files have different contents, the guest file
+refuses the host role, and both processes finish the exact script with the
+expected phases, frame counts, half-closes, EOFs and exit statuses.
+
+**A pass does not show that the programs were written independently.** Different
+files can share source. Record who wrote the guest, from which documents, and
+both build commits and file hashes next to any result. A pass also does not
+establish peer identity, network behavior, recovery, secure erasure or
+production readiness. It rests on the real host's own checks: the launcher
+cannot tell a real client from a program that only imitates the phases.
+
+`self-control` runs one executable in both roles to test the launcher itself. It
+is labeled on every line and is never a two-program result.
+
+## Control boundary
+
+The launcher is trusted. It is the only reviewer, the private channel for the
+invitation and comparison, and the owner of every pipe. Anyone with the same
+operating system privileges can read or change a run.
+
+Each program is started by absolute path with exactly one argument, an empty
+environment, and three anonymous pipes:
+
+| Child handle | Direction | Carries |
+| --- | --- | --- |
+| 0, standard input | Launcher to child | Frames from the peer, and nothing else |
+| 1, standard output | Child to launcher | Private controls and outgoing frames, in the fixed order below |
+| 2, standard error | Launcher to child, **read-only for the child** | Private controls only |
+
+Handle 2 is an input. A child must read it as a pipe, must refuse if any of the
+three handles is a terminal, and must never write diagnostics there or to handle
+1. Its exit status is its only report.
+
+### Arguments
+
+The host is started with `--child-host` and the guest with `--child-guest`. A
+`pair` guest must end any other argument with a nonzero status and no output.
+The launcher starts it once with `--child-host` and the opt-in to check this. That
+catches the original example, or a rebuilt copy of it, given as the guest.
+
+### Phases
+
+Tags are single bytes. A frame is a 4-byte big-endian length and that many bytes.
+No valid length is above 65,536, so a frame always starts with `00` and never
+looks like a tag.
+
+| # | Path | Bytes |
+| ---: | --- | --- |
+| 1 | Launcher to each child, handle 2 | 16-byte opt-in, ASCII `local-stream-2-2`. Anything else means no permission. |
+| 2 | Host, handle 1 | `f1`, 2-byte big-endian length 1–512, signed invitation |
+| 3 | Launcher to guest, handle 2 | The same 2-byte length and invitation, without `f1` |
+| 4 | Guest, handle 1, to host, handle 0 | One request frame, 1–32,768 bytes |
+| 5 | Host, handle 1 | `f3`, 32-byte challenge. This opens the host's one prompt. |
+| 6 | Launcher to guest, handle 2 | `f2`, then EOF. The guest must see both before it answers. |
+| 7 | Guest, handle 1 | `f2`, 64 lowercase hex digits: its own full KeyPackage reference |
+| 8 | Launcher to host, handle 2 | The 32-byte challenge, those 64 digits, then EOF |
+| 9 | Host, handle 1, to guest, handle 0 | One Welcome frame, 1–65,536 bytes |
+| 10 | Both directions at once | Message frames, 1–4,096 bytes each |
+| 11 | Each child, handle 1 | `f4` straight after its `close` frame, then nothing more |
+
+At `f4` the launcher closes the other child's handle 0, which gives it a real
+EOF. It then requires EOF on the sender's handle 1. The other direction stays open.
+
+The launcher removes every tag. It forwards a frame only after checking its
+length, reading it whole and counting it: one request, then at most three frames
+in each direction. The host's comparison is taken only from phase 7 on the guest's
+own pipe, after phase 5, and only if it has the exact shape. No forwarded frame and
+no host output can become part of that answer except the host's own challenge.
+
+### Script after the Welcome
+
+| # | Sender | Message |
+| ---: | --- | --- |
+| 1 | Guest | `ready` |
+| 2 | Host | text `synthetic greeting` |
+| 3 | Guest | text `synthetic reply` |
+| 4 | Host | `close`, then `f4` |
+| 5 | Guest | `close`, then `f4` |
+
+Each side then waits for EOF on handle 0 and exits.
+
+### Exit statuses
+
+| Meaning | Host | `pair` guest | `self-control` guest |
+| --- | ---: | ---: | ---: |
+| Closed cleanly, after both closes and EOF | 0 | 0 | 0 |
+| Stopped before issuing the invitation or sending the request | 10 | 10 | 10 |
+| Host refused before commit | 11 | | |
+| Host committed, but got no valid `ready` | 12 | | |
+| Guest sent its request, but did not join | | 11 | 13 |
+| Joined, then ended any other way | 14 | 12 | 14 |
+
+The `pair` column is the independent guest's published contract. The original
+guest shares one numbering with the host. The launcher never accepts one
+guest's numbers in the other mode.
+
+Any other status fails the run.
+
+### Limits
+
+- One attempt lasts at most 15 seconds from launch, then both children are killed
+  and reaped. Each child also needs its own watchdog of at most 15 seconds, because
+  the launcher cannot clean up if it is killed itself.
+- The unchanged host waits four seconds for its approval answer.
+- Any failure ends the attempt at once. Every attempt starts two new processes
+  with new pipes. Nothing is retried, resumed or stored.
+
+### Limitations
+
+- Output names only the case, the last stage, frame counts and exit statuses. It
+  never includes lengths, paths, tags, challenges, comparisons or frame contents.
+- Private bytes pass through ordinary launcher memory, which is not wiped.
+- The file check happens before launch and trusts local files not to change.
+- The launcher sees a comparison that is sent too early only when the run also
+  refuses. The `damaged-request` case checks this: a guest that answers without
+  being asked fails it.
+- The refusal cases change bytes blindly. A validly signed foreign pair, and
+  early, queued or withheld approval, are covered by the host's own tests.
