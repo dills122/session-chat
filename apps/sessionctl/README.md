@@ -37,9 +37,10 @@ cargo test -j 2 --locked --offline -p sessionctl --example local_stream
 
 The process checks bracket refusal cases with successful runs. They cover
 denied policy, a signed (1,1) invitation, a damaged request, wrong, early,
-queued and withheld approval,
-a damaged Welcome after commit and a trailing byte after close. The lab
-exercises one script and one implementation. It makes no interoperability,
+queued and withheld approval, a damaged Welcome after commit and a trailing
+byte after close. This one script expects one text each and a host-initiated
+close. It does not exercise arbitrary conversations or crossing text and
+close frames. The lab makes no interoperability,
 delivery, identity, secure erasure or production claim. No network, named
 endpoint or store participates. The distributed terminal remains unchanged.
 
