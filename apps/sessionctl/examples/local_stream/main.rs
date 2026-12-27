@@ -3,6 +3,7 @@
 
 mod client;
 mod pipes;
+mod script;
 #[cfg(test)]
 mod selection;
 mod supervisor;
@@ -10,6 +11,7 @@ mod supervisor;
 use std::{env, error::Error, process::ExitCode, time::Duration};
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
+use script::{Role, parse};
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -42,30 +44,33 @@ fn main() -> ExitCode {
     // Raw diagnostics (including panics) never enter a pipe or the transcript.
     std::panic::set_hook(Box::new(|_| {}));
     let args: Vec<_> = env::args_os().skip(1).collect();
-    match args.as_slice() {
-        [role] if role == "--child-host" => client::run(true),
-        [role] if role == "--child-guest" => client::run(false),
+    match parse(&args) {
+        Some((Role::Host, script)) => client::run(true, script),
+        Some((Role::Guest, script)) => client::run(false, script),
         #[cfg(test)]
         _ => match selection::Selection::parse(&args) {
             Some(selection) if supervisor::tests(&selection).is_ok() => ExitCode::SUCCESS,
             _ => ExitCode::FAILURE,
         },
         #[cfg(not(test))]
-        [] => demonstrate(),
+        Some((Role::Supervisor, script)) => demonstrate(script),
         #[cfg(not(test))]
-        _ => ExitCode::FAILURE,
+        None => ExitCode::FAILURE,
     }
 }
 
 #[cfg(not(test))]
-fn demonstrate() -> ExitCode {
+fn demonstrate(script: script::Script) -> ExitCode {
     use std::io::{self, Write};
-    let result = supervisor::demonstrate();
-    let status = if result.is_ok() {
+    let result = supervisor::demonstrate(script);
+    let mut status = String::from(if result.is_ok() {
         "local_stream (2,2) synthetic lab test | peer identity unverified on both sides | signed invitation, HPKE, approval, MLS Add, Welcome, ready, text both ways, both closed with EOF"
     } else {
         "local_stream lab test failed | peer identity unverified on both sides"
-    };
+    });
+    if let script::Script::Dialogue { rounds, .. } = script {
+        status += &format!(" | rounds: {rounds}, closer: {}", script.closer());
+    }
     if writeln!(io::stdout(), "{status}").is_ok() && result.is_ok() {
         ExitCode::SUCCESS
     } else {

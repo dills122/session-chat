@@ -44,6 +44,57 @@ close frames. The lab makes no interoperability,
 delivery, identity, secure erasure or production claim. No network, named
 endpoint or store participates. The distributed terminal remains unchanged.
 
+### Dialogue script
+
+Dialogue mode sends several texts through the same proposed profile. Give a
+round count from 1 to 8 and the side that starts the close.
+
+```sh
+cargo run -j 2 --locked --offline -p sessionctl --example local_stream -- --dialogue 3 guest
+```
+
+This is version 1 of the lab's launcher interface, not a wire or profile
+version. A launcher starts each child with exactly one of these argument lists:
+
+```text
+--dialogue-host N CLOSER
+--dialogue-guest N CLOSER
+```
+
+`N` is one ASCII digit from `1` to `8`. `CLOSER` is `host` or `guest`. Any
+other value, order, prefix, suffix or extra argument is refused before the
+child reads a pipe. Both children need the same two values. Arguments never
+carry secrets. The opt-in, invitation, comparison, approval, half-close
+signal, frames and time limits are the same as in the original script.
+`--child-host` and `--child-guest` still run that original script.
+
+| Step | Sender | Exact message |
+| --- | --- | --- |
+| Start | Guest | `ready` |
+| Round `i`, from 1 to `N` | Host | text `synthetic question i of N` |
+| Round `i`, from 1 to `N` | Guest | text `synthetic answer i of N` |
+| Close | `CLOSER` | `close`, right after sending or accepting answer `N` |
+| Close | The other side | `close`, after receiving the first one |
+
+Replace `i` and `N` with ordinary decimal numbers. The first text of three is
+`synthetic question 1 of 3`, with no quotation marks or line ending. Each side
+sends the half-close signal after its own `close` and then needs actual EOF.
+After the Welcome, the host sends `N + 1` frames and the guest `N + 2`. The
+parent refuses any more.
+
+Each client checks the kind, text and order of every message and ends the run
+on the first difference. A missing answer, `close` or EOF is never a success.
+Rounds strictly alternate, so this script does not exercise crossing texts.
+If a launcher gives the children different closers, the closes can cross,
+which the profile allows, or both sides can wait until the 15 second limit.
+The children cannot report that mistake to each other.
+
+The `cargo test` command above also checks dialogues of 1, 4 and 8 rounds with
+each closer in fresh processes. It covers denied policy, a mismatched approval,
+a damaged Welcome, an early stop, each missing closing reply, a trailing byte
+and children started with different scripts. To list or run only these cases,
+add `-- dialogue --list` or `-- dialogue`.
+
 ## Interactive terminal chat
 
 Use the same revision on both machines. Build once before starting the host.

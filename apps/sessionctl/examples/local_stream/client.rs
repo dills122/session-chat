@@ -24,7 +24,7 @@ use session_protocol::{
 };
 use zeroize::Zeroizing;
 
-use super::{LIMIT, Result, Status, pipes, random, require};
+use super::{LIMIT, Result, Status, pipes, random, require, script::Script};
 
 fn unix() -> Option<u64> {
     Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs())
@@ -37,12 +37,13 @@ struct Lab {
     origin: Instant,
     clock: Clock,
     status: Status,
+    script: Script,
 }
 
-pub fn run(host: bool) -> ExitCode {
+pub fn run(host: bool, script: Script) -> ExitCode {
     let (tx, rx) = mpsc::sync_channel(1);
     thread::spawn(move || {
-        let status = launch(host).unwrap_or(Status::NotStarted);
+        let status = launch(host, script).unwrap_or(Status::NotStarted);
         let _ = tx.send(status);
     });
     match rx.recv_timeout(LIMIT) {
@@ -51,7 +52,7 @@ pub fn run(host: bool) -> ExitCode {
     }
 }
 
-fn launch(host: bool) -> Result<Status> {
+fn launch(host: bool, script: Script) -> Result<Status> {
     let mut control = pipes::control()?;
     let policy = pipes::exact(&mut control)?;
     require(&policy == pipes::OPT_IN)?;
@@ -60,6 +61,7 @@ fn launch(host: bool) -> Result<Status> {
         origin: Instant::now(),
         clock: Clock::new(unix(), Duration::ZERO)?,
         status: Status::NotStarted,
+        script,
     };
     let result = if host {
         lab.host(control)
@@ -267,6 +269,7 @@ impl Lab {
         end: u64,
         host: bool,
     ) -> Result<()> {
+        let script = self.script;
         let mut chat = Chat {
             lab: self,
             group,
@@ -280,16 +283,21 @@ impl Lab {
             chat.send(Message::Ready)?;
         }
         chat.lab.status = Status::Ended;
-        let greeting = Message::Text("synthetic greeting");
-        let reply = Message::Text("synthetic reply");
-        if host {
-            chat.send(greeting)?;
-            chat.expect(reply)?;
+        for round in 1..=script.rounds() {
+            let question = script.question(round);
+            let answer = script.answer(round);
+            if host {
+                chat.send(Message::Text(&question))?;
+                chat.expect(Message::Text(&answer))?;
+            } else {
+                chat.expect(Message::Text(&question))?;
+                chat.send(Message::Text(&answer))?;
+            }
+        }
+        if host == script.host_closes() {
             chat.send(Message::Close)?;
             chat.expect(Message::Close)?;
         } else {
-            chat.expect(greeting)?;
-            chat.send(reply)?;
             chat.expect(Message::Close)?;
             chat.send(Message::Close)?;
         }

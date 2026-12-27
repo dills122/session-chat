@@ -1,6 +1,15 @@
 //! Test-only selection for the harness-free example. Child stdout is binary.
 use std::ffi::OsString;
 
+// A private role must never fall through to a test run on its binary pipes.
+const ROLES: [&str; 5] = [
+    "--child-host",
+    "--child-guest",
+    "--dialogue-host",
+    "--dialogue-guest",
+    "--dialogue",
+];
+
 #[derive(Default)]
 pub struct Selection<'a> {
     filters: Vec<&'a str>,
@@ -14,7 +23,8 @@ impl<'a> Selection<'a> {
     pub fn parse(args: &'a [OsString]) -> Option<Self> {
         if args
             .iter()
-            .any(|arg| arg == "--child-host" || arg == "--child-guest")
+            .filter_map(|arg| arg.to_str())
+            .any(|arg| ROLES.contains(&arg))
         {
             return None;
         }
