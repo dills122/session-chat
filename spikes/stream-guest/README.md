@@ -139,6 +139,54 @@ when it was written.
 
 No other diagnostic exists. The code names the phase and never the reason.
 
+## Dialogue extension
+
+**On the local branch `codex/stream-guest-dialogue` only.** This section was
+committed before its source. It adds a longer fixed script to the same guest, for
+laboratory runs with several messages each way. It changes no profile rule, frame,
+control byte or time, and `--child-guest` behaves exactly as before.
+
+```text
+stream-guest --dialogue-guest N CLOSER
+```
+
+Exactly these three arguments. `N` is one digit from `1` to `8`. `CLOSER` is
+the word `host` or `guest`. Signs, leading zeros, spaces, other case, prefixes,
+suffixes and extra arguments exit with 2 before any input. So does
+`--dialogue-host`, because **this program has no host role**. Neither argument is
+secret, and the opt-in, invitation and comparison still use the control pipe only.
+
+[Phases](#phases) 1 to 9 and the [exit statuses](#exit-status) are unchanged. Then
+for each `i` from 1 to `N`, in order:
+
+| Sender | Text, exact and with no quotation marks or line end |
+| --- | --- |
+| Host | `synthetic question i of N` |
+| Guest | `synthetic answer i of N` |
+
+Both numbers are ordinary decimal digits, for example `synthetic question 2 of 3`.
+
+| Closer | After answer `N` |
+| --- | --- |
+| `host` | The guest waits for the host's `close`, answers `close`, half-closes with `f4`, then waits for the end of input. |
+| `guest` | The guest sends `close` and `f4` at once, then waits for the host's `close` and the end of input. |
+
+- **Counts after the Welcome** are the same for both closers: `N + 2` frames from the
+  guest and `N + 1` from the host. The guest reads no further frame.
+- **Each message must match** in kind, text and position. An early `close`, another
+  text, a repeat, an extra text, a missing `close`, a cut frame or bytes after
+  `close` end the run with 12. A shorter conversation never exits with 0.
+- **Turns.** The host has nothing to send until it has the guest's `ready` or
+  answer. Host bytes, or an end of input, already waiting just before the guest
+  sends `ready`, an answer or its own first `close` end the run. As with other early
+  input, this catches only what can be seen.
+- **Time.** The guest's own `close` starts the 5-second wait for the host's `close` and the
+  end of input. The session end and the one 15-second watchdog still cover
+  the whole run. No message extends them.
+
+The profile lets messages cross. This script does not, so the turn rule belongs
+to the laboratory and not to the profile.
+
 ## Checks
 
 One failure ends the run. There is no retry, resume or second attempt.
