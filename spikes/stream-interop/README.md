@@ -14,8 +14,9 @@ store or protocol decoder. It moves bounded bytes and checks exit statuses.
 ## What a pass means
 
 `pair` passes only if the two files have different contents, the guest file
-refuses the host role, and both processes finish the exact script with the
-expected phases, frame counts, half-closes, EOFs and exit statuses.
+refuses the host role, and the run shows the expected phases, frame counts,
+half-closes, EOFs and exit statuses. The launcher cannot read the messages. Each
+program checks the script and reports the result only through its exit status.
 
 **A pass does not show that the programs were written independently.** Different
 files can share source. Record who wrote the guest, from which documents, and
@@ -26,6 +27,62 @@ cannot tell a real client from a program that only imitates the phases.
 
 `self-control` runs one executable in both roles to test the launcher itself. It
 is labeled on every line and is never a two-program result.
+
+## Running it
+
+From the workspace root, build the unchanged host and the launcher. The launcher
+output goes under the ignored root `target/` folder.
+
+```sh
+cargo build --example local_stream --locked --offline -j 2 -p sessionctl
+cargo build --manifest-path spikes/stream-interop/Cargo.toml --target-dir target/stream-interop --locked --offline
+```
+
+Build the guest from its own folder. Then connect the two programs. Paths must be
+absolute, and nothing is searched for or built by the launcher.
+
+```sh
+LAUNCHER="$PWD/target/stream-interop/debug/stream-interop"
+HOST="$PWD/target/debug/examples/local_stream"
+GUEST="$PWD/spikes/stream-guest/target/debug/stream-guest"
+"$LAUNCHER" pair "$HOST" "$GUEST"
+"$LAUNCHER" pair "$HOST" "$GUEST" --test all
+```
+
+On Windows the three files end in `.exe`. To test only the launcher, use
+`"$LAUNCHER" self-control "$HOST" --test all`.
+
+The launcher exits with 0 if every case matched, 1 on any failure and 2 for wrong
+arguments. It stops at the first failure and prints one line per case.
+
+### Test cases
+
+Without `--test`, one normal run (`agree`) takes place. `--test` takes one name, or
+`all`, which starts and ends with a normal run. Every fault is made by the launcher
+between two unmodified programs.
+
+| Case | What the launcher changes | Expected result |
+| --- | --- | --- |
+| `agree` | Nothing | Both close cleanly |
+| `no-permission` | Sends zero bytes instead of the opt-in | Both stop before any output |
+| `damaged-invitation` | Changes the last bit of the invitation | Guest stops before any output, host refuses |
+| `truncated-invitation` | Ends the control pipe one byte early | Same |
+| `damaged-request` | Changes the last bit of the request | Host refuses without a prompt, guest gives no comparison |
+| `wrong-comparison` | Changes the first digit | Host refuses, no Welcome |
+| `damaged-welcome` | Changes the last bit of the Welcome frame | Host committed, guest did not join |
+| `truncated-welcome` | Ends the guest's input one byte early | Same |
+| `trailing-byte` | Sends one byte after the host's `close` | Host closed, guest ended abnormally |
+
+### Checking the launcher
+
+```sh
+cargo clippy --manifest-path spikes/stream-interop/Cargo.toml --target-dir target/stream-interop --locked --offline --all-targets -- -D warnings
+cargo test --manifest-path spikes/stream-interop/Cargo.toml --target-dir target/stream-interop --locked --offline
+```
+
+The tests cover frame limits, forwarding, control removal, and children that exit
+early, write too much, stall or accept the wrong role. They need no host or guest.
+The root workspace and its automated checks do not include this crate.
 
 ## Control boundary
 
