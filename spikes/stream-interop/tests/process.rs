@@ -49,8 +49,59 @@ fn stub() -> io::Result<()> {
             fs::File::create(program.with_file_name(format!("told-{size}")))?;
             exit(3)
         }
+        // Knows only the dialogue. Any other argument is wrong for it.
+        Some(name) if name.starts_with("talks") => {
+            let args: Vec<_> = env::args().skip(1).collect();
+            let [role, rounds @ ("1" | "8"), "host" | "guest"] =
+                args.iter().map(String::as_str).collect::<Vec<_>>()[..]
+            else {
+                exit(2)
+            };
+            let frames = rounds.parse::<usize>().map_err(io::Error::other)? + 2;
+            // Without permission, or without a peer, it has not started.
+            exit(imitate(name, role == "--dialogue-host", frames).map_or(10, |()| 0))
+        }
         _ => Ok(()),
     }
+}
+
+/// Imitates every phase with one-byte frames. It proves nothing about clients.
+/// Each variant claims a clean end whatever it left out.
+fn imitate(name: &str, host: bool, frames: usize) -> io::Result<()> {
+    const FRAME: [u8; 5] = [0, 0, 0, 1, 7];
+    let (mut peer, mut out) = (io::stdin().lock(), io::stdout().lock());
+    let mut control = control_pipe()?;
+    control.read_exact(&mut [0; 16])?;
+    if host {
+        out.write_all(&[0xf1, 0, 1, 7])?;
+        out.flush()?;
+        peer.read_exact(&mut [0; 5])?;
+        out.write_all(&[0xf3])?;
+        out.write_all(&[0; 32])?;
+        out.flush()?;
+        control.read_exact(&mut [0; 96])?;
+    } else {
+        control.read_exact(&mut [0; 3])?;
+        out.write_all(&FRAME)?;
+        out.flush()?;
+        control.read_exact(&mut [0; 1])?;
+        out.write_all(&[0xf2])?;
+        out.write_all(&[b'a'; 64])?;
+    }
+    let count = match (name, host) {
+        ("talks-short-host", true) | ("talks-short-guest", false) => frames - 1,
+        ("talks-long-host", true) | ("talks-long-guest", false) => frames + 1,
+        _ => frames,
+    };
+    out.write_all(&FRAME.repeat(count))?;
+    if name != "talks-unfinished" {
+        out.write_all(&[0xf4])?;
+    }
+    out.flush()?;
+    if name != "talks-unfinished" {
+        peer.read_to_end(&mut Vec::new())?;
+    }
+    Ok(())
 }
 
 /// Standard error is an input for a child.
@@ -63,8 +114,13 @@ fn control_pipe() -> io::Result<fs::File> {
 }
 
 fn launch(args: &[&Path], mode: &str) -> (Output, Duration) {
+    launch_with(args, mode, &[])
+}
+
+fn launch_with(args: &[&Path], mode: &str, script: &[&str]) -> (Output, Duration) {
     let start = Instant::now();
-    let output = Command::new(LAUNCHER).arg(mode).args(args).output();
+    let mut launcher = Command::new(LAUNCHER);
+    let output = launcher.arg(mode).args(args).args(script).output();
     (output.expect("launcher starts"), start.elapsed())
 }
 
@@ -136,8 +192,84 @@ fn reverse_checks_both_roles(folder: &Path, launcher: &Path, copy: &impl Fn(&str
     refused("reverse one path twice", run, "told apart", 5);
 }
 
+fn dialogues_need_every_frame(launcher: &Path, copy: &impl Fn(&str) -> PathBuf) {
+    let talks = copy("talks");
+    // Passing controls, at both ends of the range and with both closers.
+    for script in [["--dialogue", "1", "host"], ["--dialogue", "8", "guest"]] {
+        let (output, _) = launch_with(&[&talks], "self-control", &script);
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(0), "{shown}");
+        let line = format!(
+            "self-control dialogue {} {}: completed",
+            script[1], script[2]
+        );
+        assert!(shown.starts_with(&line), "{shown}");
+        assert!(shown.contains("passed 1 of 1 | ONE executable"), "{shown}");
+    }
+    println!("process dialogue completes ... ok");
+    let script = ["--dialogue", "8", "guest"];
+    // Every child here reports a clean end or a phase it never reached.
+    for (name, text) in [
+        (
+            "talks-short-host",
+            "unexpected result at messages | exit host 0 guest 0 | frames host 9 guest 10",
+        ),
+        (
+            "talks-short-guest",
+            "unexpected result at messages | exit host 0 guest 0 | frames host 10 guest 9",
+        ),
+        ("talks-long-host", "refused at messages"),
+        ("talks-long-guest", "refused at messages"),
+        ("talks-unfinished", "at messages"),
+    ] {
+        let run = launch_with(&[&copy(name)], "self-control", &script);
+        refused(&format!("dialogue {name}"), run, text, 5);
+    }
+    // The role checks use the dialogue arguments, which are all that this knows.
+    let run = launch_with(&[launcher, &talks], "reverse", &script);
+    let text = "reverse dialogue 8 guest: FAILED, refused at invitation";
+    refused("dialogue role checks", run, text, 5);
+    let run = launch(&[launcher, &talks], "reverse");
+    refused(
+        "no dialogue without its flag",
+        run,
+        "accept the host role",
+        5,
+    );
+    let run = launch_with(&[launcher, &talks], "pair", &script);
+    refused(
+        "dialogue pair with a dual role guest",
+        run,
+        "did not refuse the host role",
+        5,
+    );
+
+    for bad in [
+        &["--dialogue"][..],
+        &["--dialogue", "3"],
+        &["--dialogue", "0", "host"],
+        &["--dialogue", "9", "host"],
+        &["--dialogue", "03", "host"],
+        &["--dialogue", "+3", "host"],
+        &["--dialogue", "3 ", "host"],
+        &["--dialogue", "3", "Host"],
+        &["--dialogue", "3", "both"],
+        &["--dialogue", "host", "3"],
+        &["--dialogue", "3", "host", "x"],
+        &["--dialogue", "3", "host", "--test", "all"],
+        &["--test", "agree", "--dialogue", "3", "host"],
+        &["--dialogue=3", "host"],
+        &["--test", "dialogue"],
+    ] {
+        let (output, _) = launch_with(&[&talks], "self-control", bad);
+        assert_eq!(output.status.code(), Some(2), "{bad:?}");
+        assert!(output.stdout.is_empty(), "{bad:?}");
+    }
+    println!("process dialogue usage ... ok");
+}
+
 fn main() {
-    if env::args().any(|arg| arg.starts_with("--child-")) {
+    if env::args().any(|arg| arg.starts_with("--child-") || arg.starts_with("--dialogue-")) {
         let _ = stub();
         return;
     }
@@ -176,6 +308,7 @@ fn main() {
     refused("guest that never starts", run, "pair agree: FAILED", 5);
 
     reverse_checks_both_roles(&folder, launcher, &copy);
+    dialogues_need_every_frame(launcher, &copy);
 
     let usage = Command::new(LAUNCHER)
         .args(["pair", "relative", "relative"])

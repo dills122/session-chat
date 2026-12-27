@@ -17,8 +17,15 @@ pub const REQUEST_LIMIT: usize = 32 * 1024;
 pub const WELCOME_LIMIT: usize = 64 * 1024;
 pub const MESSAGE_LIMIT: usize = 4 * 1024;
 const INVITATION_LIMIT: usize = 512;
-/// The script needs a Welcome and two messages, or three guest messages.
-const FRAME_LIMIT: usize = 3;
+
+/// Bounds on what one direction may forward after approval.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    /// The largest first frame. Every later one is a message.
+    pub first: usize,
+    /// The number of frames.
+    pub frames: usize,
+}
 
 #[derive(Debug)]
 pub struct Refused;
@@ -124,7 +131,7 @@ pub enum Fault {
 pub fn relay(
     mut from: impl Read,
     mut to: impl Write,
-    first_limit: usize,
+    limits: Limits,
     frames: &AtomicUsize,
     fault: Fault,
     finished: &Sender<()>,
@@ -145,9 +152,9 @@ pub fn relay(
             return Ok(true);
         }
         let count = frames.load(Ordering::Relaxed);
-        require(count < FRAME_LIMIT)?;
+        require(count < limits.frames)?;
         let limit = if count == 0 {
-            first_limit
+            limits.first
         } else {
             MESSAGE_LIMIT
         };
@@ -177,10 +184,11 @@ mod tests {
         bytes
     }
 
-    fn run(input: &[u8], first_limit: usize) -> (Result<bool>, Vec<u8>, usize) {
+    fn run(input: &[u8], first: usize) -> (Result<bool>, Vec<u8>, usize) {
         let (mut output, frames) = (Vec::new(), AtomicUsize::new(0));
         let done = std::sync::mpsc::channel().0;
-        let result = relay(input, &mut output, first_limit, &frames, Fault::None, &done);
+        let limits = Limits { first, frames: 3 };
+        let result = relay(input, &mut output, limits, &frames, Fault::None, &done);
         (result, output, frames.into_inner())
     }
 

@@ -7,20 +7,24 @@ mod wire;
 
 use std::{
     env,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::File,
     io::{self, BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::ExitCode,
 };
 
-use run::{Case, Numbering, accepts_host_role, attempt, refuses_guest_role, refuses_host_role};
+use run::{
+    Case, Numbering, Script, accepts_host_role, attempt, refuses_guest_role, refuses_host_role,
+};
 
 const USAGE: &str = "\
-usage: stream-interop pair HOST GUEST [--test CASE|all]
-       stream-interop reverse HOST GUEST [--test CASE|all]
-       stream-interop self-control HOST [--test CASE|all]
+usage: stream-interop pair HOST GUEST [RUN]
+       stream-interop reverse HOST GUEST [RUN]
+       stream-interop self-control HOST [RUN]
 HOST and GUEST are absolute paths to trusted local executables.
+RUN: --test CASE, --test all, or --dialogue N CLOSER
+N: one digit from 1 to 8. CLOSER: host or guest.
 CASE: agree, no-permission, damaged-invitation, truncated-invitation,
       damaged-request, wrong-comparison, damaged-welcome, truncated-welcome,
       trailing-byte, guest-trailing-byte (not part of all)";
@@ -41,6 +45,7 @@ struct Plan {
     /// The host file again in a self-control run.
     guest: PathBuf,
     cases: Vec<Case>,
+    script: Script,
 }
 
 /// No search path. The caller names the exact file.
@@ -62,6 +67,7 @@ fn plan(mut args: impl Iterator<Item = OsString>) -> Option<Plan> {
     } else {
         program(args.next()?)?
     };
+    let mut script = Script::Original;
     let cases = match args.next() {
         None => vec![Case::Agree],
         Some(flag) if flag == "--test" => {
@@ -73,6 +79,10 @@ fn plan(mut args: impl Iterator<Item = OsString>) -> Option<Plan> {
                 vec![known.find(|case| name == case.name())?]
             }
         }
+        Some(flag) if flag == "--dialogue" => {
+            script = dialogue(&args.next()?, &args.next()?)?;
+            vec![Case::Agree]
+        }
         Some(_) => return None,
     };
     args.next().is_none().then_some(Plan {
@@ -80,7 +90,15 @@ fn plan(mut args: impl Iterator<Item = OsString>) -> Option<Plan> {
         host,
         guest,
         cases,
+        script,
     })
+}
+
+/// Only the exact published spelling of both values.
+fn dialogue(rounds: &OsStr, closer: &OsStr) -> Option<Script> {
+    let rounds = (1..=8).find(|value: &u8| rounds == value.to_string().as_str())?;
+    let closer = ["host", "guest"].into_iter().find(|role| closer == *role)?;
+    Some(Script::Dialogue { rounds, closer })
 }
 
 /// Also covers one path given twice, links and plain copies.
@@ -109,7 +127,7 @@ fn say(line: &str) -> bool {
 }
 
 /// Why these two files cannot give a result in this mode, if so.
-fn refusal(mode: Mode, host: &Path, guest: &Path) -> Option<&'static str> {
+fn refusal(mode: Mode, script: Script, host: &Path, guest: &Path) -> Option<&'static str> {
     if mode == Mode::SelfControl {
         return None;
     }
@@ -117,13 +135,13 @@ fn refusal(mode: Mode, host: &Path, guest: &Path) -> Option<&'static str> {
         return Some("the two files could not be told apart");
     }
     if mode == Mode::Pair {
-        return (!refuses_host_role(guest))
+        return (!refuses_host_role(guest, script))
             .then_some("the guest file did not refuse the host role");
     }
-    if !refuses_guest_role(host) {
+    if !refuses_guest_role(host, script) {
         return Some("the host file did not refuse the guest role");
     }
-    (!accepts_host_role(guest)).then_some("the guest file did not accept the host role")
+    (!accepts_host_role(guest, script)).then_some("the guest file did not accept the host role")
 }
 
 fn main() -> ExitCode {
@@ -132,6 +150,7 @@ fn main() -> ExitCode {
         host,
         guest,
         cases,
+        script,
     }) = plan(env::args_os().skip(1))
     else {
         let _ = writeln!(io::stderr(), "{USAGE}");
@@ -154,13 +173,13 @@ fn main() -> ExitCode {
             "ONE executable in both roles; not a two-program result",
         ),
     };
-    if let Some(reason) = refusal(mode, &host, &guest) {
+    if let Some(reason) = refusal(mode, script, &host, &guest) {
         say(&format!("{label}: FAILED before launch | {reason}"));
         return ExitCode::FAILURE;
     }
     for case in &cases {
-        let name = case.name();
-        match attempt(&host, &guest, *case, numbering) {
+        let name = script.name(*case);
+        match attempt(&host, &guest, *case, script, numbering) {
             Ok(()) if *case == Case::Agree => say(&format!("{label} {name}: completed")),
             Ok(()) => say(&format!("{label} {name}: refused as expected")),
             Err(failure) => {

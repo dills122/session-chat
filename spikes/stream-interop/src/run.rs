@@ -61,6 +61,47 @@ impl Numbering {
     }
 }
 
+/// What both children say after the Welcome. The launcher never reads it.
+#[derive(Clone, Copy)]
+pub enum Script {
+    Original,
+    /// One digit from 1 to 8, and the role that closes first.
+    Dialogue {
+        rounds: u8,
+        closer: &'static str,
+    },
+}
+
+impl Script {
+    /// Both children always get their arguments from the same value.
+    fn arguments(self, role: &str) -> Vec<String> {
+        match self {
+            Self::Original => vec![format!("--child-{role}")],
+            Self::Dialogue { rounds, closer } => vec![
+                format!("--dialogue-{role}"),
+                rounds.to_string(),
+                closer.into(),
+            ],
+        }
+    }
+
+    /// Whole frames in each direction after approval, in a complete run. The
+    /// host's count includes the Welcome, the guest's includes `ready`.
+    fn frames(self) -> usize {
+        match self {
+            Self::Original => 3,
+            Self::Dialogue { rounds, .. } => usize::from(rounds) + 2,
+        }
+    }
+
+    pub fn name(self, case: Case) -> String {
+        match self {
+            Self::Original => case.name().into(),
+            Self::Dialogue { rounds, closer } => format!("dialogue {rounds} {closer}"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Case {
     Agree,
@@ -108,10 +149,11 @@ impl Case {
 
     /// The same in every mode: both ends, frames forwarded after approval, and
     /// both half-closes.
-    fn expected(self) -> Outcome {
+    fn expected(self, script: Script) -> Outcome {
         use End::{Closed, CommittedWithoutReady, Ended, NotJoined, NotStarted, Refused};
+        let all = [script.frames(); 2];
         let (host, guest, frames, finished) = match self {
-            Self::Agree => (Closed, Closed, [3, 3], true),
+            Self::Agree => (Closed, Closed, all, true),
             Self::NoPermission => (NotStarted, NotStarted, [0, 0], false),
             Self::DamagedInvitation | Self::TruncatedInvitation => {
                 (Refused, NotStarted, [0, 0], false)
@@ -119,8 +161,8 @@ impl Case {
             Self::DamagedRequest | Self::WrongComparison => (Refused, NotJoined, [0, 0], false),
             Self::DamagedWelcome => (CommittedWithoutReady, NotJoined, [1, 0], false),
             Self::TruncatedWelcome => (CommittedWithoutReady, NotJoined, [0, 0], false),
-            Self::TrailingByte => (Closed, Ended, [3, 3], true),
-            Self::GuestTrailingByte => (Ended, Closed, [3, 3], true),
+            Self::TrailingByte => (Closed, Ended, all, true),
+            Self::GuestTrailingByte => (Ended, Closed, all, true),
         };
         Outcome {
             ends: [Some(host), Some(guest)],
@@ -170,11 +212,11 @@ struct Ports {
 }
 
 impl Process {
-    fn spawn(program: &Path, role: &str) -> Result<(Self, Ports)> {
+    fn spawn(program: &Path, script: Script, role: &str) -> Result<(Self, Ports)> {
         let (reader, control) = io::pipe()?;
         let mut process = Self(
             Command::new(program)
-                .arg(role)
+                .args(script.arguments(role))
                 .env_clear()
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -247,6 +289,7 @@ fn coordinate(
     mut host: Ports,
     mut guest: Ports,
     case: Case,
+    script: Script,
     progress: &Arc<Progress>,
 ) -> Result<[bool; 2]> {
     progress.at("opt-in");
@@ -328,7 +371,10 @@ fn coordinate(
         wire::relay(
             guest.output,
             host.input,
-            wire::MESSAGE_LIMIT,
+            wire::Limits {
+                first: wire::MESSAGE_LIMIT,
+                frames: script.frames(),
+            },
             &shared.frames[1],
             guest_fault,
             &guest_done,
@@ -337,7 +383,10 @@ fn coordinate(
     let from_host = wire::relay(
         host.output,
         guest.input,
-        wire::WELCOME_LIMIT,
+        wire::Limits {
+            first: wire::WELCOME_LIMIT,
+            frames: script.frames(),
+        },
         &progress.frames[0],
         fault,
         &host_done,
@@ -350,6 +399,7 @@ pub fn attempt(
     host: &Path,
     guest: &Path,
     case: Case,
+    script: Script,
     guest_numbering: Numbering,
 ) -> std::result::Result<(), Failure> {
     let start = Instant::now();
@@ -359,14 +409,14 @@ pub fn attempt(
         exits: [None; 2],
         frames: [0; 2],
     };
-    let (mut host, host_ports) = Process::spawn(host, "--child-host").map_err(not_started)?;
-    let (mut guest, guest_ports) = Process::spawn(guest, "--child-guest").map_err(not_started)?;
+    let (mut host, host_ports) = Process::spawn(host, script, "host").map_err(not_started)?;
+    let (mut guest, guest_ports) = Process::spawn(guest, script, "guest").map_err(not_started)?;
 
     let progress = Arc::new(Progress::default());
     let shared = Arc::clone(&progress);
     let (sender, receiver) = mpsc::sync_channel(1);
     thread::spawn(move || {
-        let _ = sender.send(coordinate(host_ports, guest_ports, case, &shared));
+        let _ = sender.send(coordinate(host_ports, guest_ports, case, script, &shared));
     });
     let left = LIMIT.saturating_sub(start.elapsed());
     let (finished, mut reason) = match receiver.recv_timeout(left) {
@@ -396,7 +446,7 @@ pub fn attempt(
             frames,
             finished,
         };
-        if outcome == case.expected() {
+        if outcome == case.expected(script) {
             return Ok(());
         }
         if !both_ended {
@@ -414,8 +464,8 @@ pub fn attempt(
 
 /// A separate guest must not also be a host. This catches the original example
 /// or a rebuilt copy of it. It says nothing about shared source.
-pub fn refuses_host_role(guest: &Path) -> bool {
-    let Ok((mut process, mut ports)) = Process::spawn(guest, "--child-host") else {
+pub fn refuses_host_role(guest: &Path, script: Script) -> bool {
+    let Ok((mut process, mut ports)) = Process::spawn(guest, script, "host") else {
         return false;
     };
     // It may already have ended, so a failed write is not a result.
@@ -429,9 +479,9 @@ pub fn refuses_host_role(guest: &Path) -> bool {
 /// A separate host must not also be a guest. The original stays silent as a
 /// guest too, and ends with a nonzero status once its pipes close. So the pipes
 /// stay open here, and only the status for wrong arguments counts.
-pub fn refuses_guest_role(host: &Path) -> bool {
+pub fn refuses_guest_role(host: &Path, script: Script) -> bool {
     let start = Instant::now();
-    let Ok((mut process, ports)) = Process::spawn(host, "--child-guest") else {
+    let Ok((mut process, ports)) = Process::spawn(host, script, "guest") else {
         return false;
     };
     // No opt-in. Both stay open until this returns.
@@ -442,9 +492,9 @@ pub fn refuses_guest_role(host: &Path) -> bool {
 /// The guest of a reverse run must be the program that can play both roles, or
 /// the result would carry the wrong label. It gets no permission here, so it
 /// can only say that it knows the role.
-pub fn accepts_host_role(guest: &Path) -> bool {
+pub fn accepts_host_role(guest: &Path, script: Script) -> bool {
     let start = Instant::now();
-    let Ok((mut process, ports)) = Process::spawn(guest, "--child-host") else {
+    let Ok((mut process, ports)) = Process::spawn(guest, script, "host") else {
         return false;
     };
     drop((ports.control, ports.input));
@@ -489,7 +539,7 @@ mod tests {
             (Case::TrailingByte, 0, 12, 14),
             (Case::GuestTrailingByte, 14, 0, 0),
         ] {
-            let ends = case.expected().ends;
+            let ends = case.expected(Script::Original).ends;
             for (numbering, end, expected) in [
                 (Host, ends[0], host),
                 (SeparateGuest, ends[1], separate),
@@ -499,6 +549,24 @@ mod tests {
                     .filter(|code| end.is_some() && numbering.end(*code) == end)
                     .collect();
                 assert_eq!(accepted, [expected], "{}", case.name());
+            }
+        }
+    }
+
+    #[test]
+    fn a_dialogue_needs_two_frames_more_than_its_rounds() {
+        assert_eq!(Script::Original.arguments("host"), ["--child-host"]);
+        assert_eq!(Case::Agree.expected(Script::Original).frames, [3, 3]);
+        for rounds in 1..=8 {
+            for closer in ["host", "guest"] {
+                let script = Script::Dialogue { rounds, closer };
+                let count = usize::from(rounds) + 2;
+                assert_eq!(Case::Agree.expected(script).frames, [count, count]);
+                for role in ["host", "guest"] {
+                    let flag = format!("--dialogue-{role}");
+                    let expected = [flag, rounds.to_string(), closer.to_string()];
+                    assert_eq!(script.arguments(role), expected);
+                }
             }
         }
     }
