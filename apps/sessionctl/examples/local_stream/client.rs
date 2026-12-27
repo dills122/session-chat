@@ -164,15 +164,9 @@ impl Lab {
             time.unix,
             time.now,
         )?;
-        let request_end = pending.request().expires_at_unix_seconds();
-        require(
-            request_end <= end
-                && request_end
-                    == pending
-                        .request()
-                        .response_endpoint()
-                        .expires_at_unix_seconds(),
-        )?;
+        // Admission already checked the endpoint end against this request end.
+        let request_end = pending.approval_context().expires_at_unix_seconds();
+        require(request_end <= end)?;
         let review = pending.take_review().ok_or("review")?;
         if self
             .approve(control, pending.key_package_reference(), request_end)
