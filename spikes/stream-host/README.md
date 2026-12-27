@@ -81,8 +81,8 @@ guest therefore shares those two parts as well.
 stream-host --child-host
 ```
 
-Exactly that one argument. Any other role, argument or count exits with 2, reads
-nothing and writes nothing. All three standard streams must be anonymous pipes
+Exactly that one argument, or the [dialogue](#dialogue-script) form. Any other
+role, argument or count exits with 2, reads nothing and writes nothing. All three standard streams must be anonymous pipes
 from a trusted parent. Standard error is a **read-only input**. Nothing is ever
 printed, including on refusal or panic. The host reads no environment
 variable, opens no store and starts no network.
@@ -105,6 +105,33 @@ variable, opens no store and starts no network.
 | 14 | Reads `close`, then the actual end of input | | in: guest number 2 |
 
 `f1`, `f3` and `f4` belong to the laboratory launcher and are not in the profile.
+
+### Dialogue script
+
+An optional second script, defined with the
+[existing client](../../apps/sessionctl/README.md) and the launcher at `fc3f30c`.
+It is a laboratory option, not a wire or profile change. `--child-host` keeps
+the script above.
+
+```text
+stream-host --dialogue-host N CLOSER
+```
+
+`N` is one digit from `1` to `8` and `CLOSER` is `host` or `guest`. Any other
+value, order, count or role, including `--dialogue-guest`, exits with 2, reads
+nothing and writes nothing. Steps 1 to 10, every check, all times and the exit
+statuses stay the same. Then:
+
+| Step | Sender | Exact message |
+| --- | --- | --- |
+| Round `i`, from 1 to `N` | Host | text `synthetic question i of N` |
+| Round `i`, from 1 to `N` | Guest | text `synthetic answer i of N` |
+| Close | `CLOSER` | `close`, right after sending or accepting answer `N` |
+| Close | The other side | `close`, after receiving the first one |
+
+The host sends `f4` straight after its own `close` in both cases, then needs the
+guest's `close`, if it has not come yet, and the actual end of input. The first
+message with another kind, text or number ends the run with 14.
 
 ### Exit status
 
