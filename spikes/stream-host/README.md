@@ -142,15 +142,23 @@ message with another kind, text or number ends the run with 14.
 | Code | Meaning | Membership |
 | ---: | --- | --- |
 | 0 | Closed. Exact script, both `close` messages, then end of input. | Committed |
+| 1 | Broken. The program failed or ran out of laboratory time, so it decided nothing. | Unknown |
 | 2 | Wrong invocation | None |
 | 10 | Not started. Ended before the first invitation byte. | None |
 | 11 | Refused. Ended after that and before commit. | None |
 | 12 | Committed, but no valid `ready` | Committed |
 | 14 | Ended. `ready` accepted, then any other end. | Committed |
 
-The status changes just before the matching effect. A crash or watchdog between
-the two reports the later state, never the earlier one. No other diagnostic
-exists. The code names the phase and never the reason.
+The status changes just before the matching effect, so a refusal between the
+two reports the later state, never the earlier one. No other diagnostic exists.
+The code names the phase and never the reason.
+
+Status 1 covers a panic on any thread, a thread that cannot start, the 14-second
+laboratory limit and the 15-second watchdog, in every phase. None of these is a
+refusal, and a launcher must never count one as an expected result. The host may
+already have committed. A profile time that runs out is still a refusal and keeps
+its phase status. So does a pipe that fails or ends early, because the other end
+can cause that.
 
 ## Rules this host applies
 
