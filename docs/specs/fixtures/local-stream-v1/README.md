@@ -34,8 +34,9 @@ run it yet.
 
 It first compares the whole file with one approved SHA-256 fingerprint, then runs
 the ordinary structure, signature, order and time checks. Any changed value
-fails, so a reviewed change of the examples must update the fingerprint too. It handles
-public values only. It cannot tell where a key came from or whether a
+fails, so a reviewed change of the examples must update the fingerprint too. The
+fingerprint covers the parsed values. Line endings and spacing outside them do not
+matter, so a Windows checkout needs no special setting. The check handles public values only. It cannot tell where a key came from or whether a
 private key was kept. The descriptions above record how each value was made.
 
 ## What the file holds

@@ -89,8 +89,8 @@ These commit IDs exist only in local branches.
 
 ## Evidence
 
-Run on 2026-12-27 on macOS arm64 with Rust 1.97.1 and Node 22.23.4, from a clean
-checkout of `635184e`. Builds reused this checkout's own Cargo output.
+Both records are from 2026-12-27 on macOS arm64 with Rust 1.97.1 and Node 22.23.4.
+Builds reused this checkout's own Cargo output. Both used the same four files:
 
 | Program | SHA-256 starts with |
 | --- | --- |
@@ -99,13 +99,29 @@ checkout of `635184e`. Builds reused this checkout's own Cargo output.
 | Independent host | `b042d4b7e5fb608b` |
 | Independent guest | `67021c44c402c958` |
 
-The command passed all 20 steps with 3, 1 and 8 rounds, one run each. All four
-combinations therefore ran six dialogues here, **24 in total**, beside the original
-script's cases. The three runs used the same four files.
+### All eight lengths, at `1134cd5`
 
-The full set of 64 dialogues is a **separate** record in the [launcher's
-evidence](README.md#dialogue). It used other builds of the same program sources and
-was not repeated here.
+From a clean checkout, one run each, in this order:
+
+```sh
+for n in 1 2 3 4 5 6 7 8; do node spikes/stream-interop/demo.mjs --rounds "$n" || break; done
+```
+
+Each run passed all 20 steps, in 19 to 28 seconds with dependencies already built.
+Every combination completed all eight lengths with each closer: **64 of 64
+dialogues**, 16 of them in the one-program control. Beside them, all 32 sets of
+ten cases passed and all 32 wrong file pairs were refused.
+
+### First integrated runs, at `635184e`
+
+The command passed all 20 steps with 3, 1 and 8 rounds, one run each, which is
+24 dialogues.
+
+### What these do not show
+
+The launcher's [own record](README.md#dialogue) of 64 dialogues is separate. It used
+other builds of the same program sources. No fault was made during a dialogue, no texts
+crossed, and Linux and Windows were not run.
 
 ## Limits
 
