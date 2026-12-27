@@ -78,7 +78,7 @@ node docs/specs/fixtures/local-stream-v1/check.mjs
 
 | Part | Exact source |
 | --- | --- |
-| Base: the guest pull request #527 with its review fixes, not merged | `2d7cfb5` |
+| Base: the guest pull request #527 with its review fixes, not merged | `76d1398` |
 | Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6`, with status 1 for a broken child or late result from `d22e375` and `061fbbc` |
 | Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369`, source `114d784`. Status 20 comes with the base. |
 | Launcher program | `8ffa6d4`, with the fault delivery and refusal limit from the base and later records up to `64af4bb` |
@@ -117,6 +117,13 @@ refused before a run.
 
 The launcher's own tests cover the new cutoff with a child that has already ended and a
 limit that has passed. The broken programs below were not run with this launcher.
+
+**Later test change.** `76d1398` changes only the launcher's process tests, so the
+four programs and these results stay as they are. The tests now write every stub file
+before they start any child, because a CI run on Linux could not start some of them.
+They also start both late stubs directly, to show the system's error if that fails.
+The cause is likely but not confirmed. The changed tests pass on macOS, where the
+failure was never seen, and were not run on Linux here.
 
 ### Reader fix and broken programs, at `449ed28`
 
