@@ -136,11 +136,15 @@ when it was written.
 | 10 | Not started. Refused before any peer output. |
 | 11 | Join failed. **The host may have committed.** |
 | 12 | Ended. Joined, then any other end. |
-| 20 | No result. The run crashed or reached the 15-second watchdog. **The host may have committed.** |
+| 20 | No result. The run crashed, lost or could not start one of its threads, or reached the 15-second watchdog. **The host may have committed.** |
 
 Codes 10 to 12 mean that the guest itself refused. They name the phase and never the
 reason. A crash or a stall is a fault and not a refusal, so 20 names no phase. No
 other diagnostic exists.
+
+Each input pipe has its own reader thread. The end of a pipe, a read error and bad
+bytes are real input and give a phase code. A reader that stops without reporting
+one of them is a fault. So is any result that arrives after the watchdog's limit.
 
 ## Checks
 
