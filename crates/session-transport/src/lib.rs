@@ -72,7 +72,9 @@ pub use supervisor::{
 use std::{collections::BTreeMap, error::Error};
 
 use aws_lc_rs::{constant_time, digest, rand};
-use session_protocol::{DepositCapability, LocalWelcomeDepositEndpoint, OpaqueEnvelope};
+use session_protocol::{
+    DepositCapability, LocalWelcomeDepositEndpoint, OpaqueEnvelope, TransportProfile,
+};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
@@ -327,7 +329,8 @@ impl LocalMemoryWelcomeTransport {
         envelope: OpaqueEnvelope,
         now_unix_seconds: u64,
     ) -> Result<DeliveryId, LocalTransportError> {
-        if endpoint.transport_instance_id() != &self.transport_instance_id
+        if endpoint.transport_profile() != TransportProfile::LocalMemory
+            || endpoint.transport_instance_id() != &self.transport_instance_id
             || endpoint.expires_at_unix_seconds() <= now_unix_seconds
             || envelope.expires_at_unix_seconds() <= now_unix_seconds
             || envelope.expires_at_unix_seconds() > endpoint.expires_at_unix_seconds()

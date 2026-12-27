@@ -1,4 +1,4 @@
-use session_protocol::{LocalWelcomeDepositEndpoint, OpaqueEnvelope};
+use session_protocol::{LocalWelcomeDepositEndpoint, OpaqueEnvelope, TransportProfile};
 use session_transport::{
     DeliveryId, EnvelopeTransport, LocalMailboxPolicy, LocalMemoryWelcomeTransport,
     LocalTransportError, LocalWelcomeAcknowledgementCapability, LocalWelcomeReceiveCapability,
@@ -32,6 +32,33 @@ where
         >,
 {
     transport.deposit(endpoint, envelope, NOW)
+}
+
+#[test]
+fn stream_profile_cannot_occupy_a_memory_mailbox_with_the_same_secret() {
+    let mut transport = test_transport(1);
+    let (deposit, receive, acknowledge) = transport
+        .create_welcome_mailbox(NOW + 120, NOW)
+        .unwrap()
+        .into_parts();
+    // Change only the transport after the canonical array, version and object type.
+    let mut bytes = zeroize::Zeroizing::new(deposit.encode_canonical().unwrap());
+    assert_eq!(bytes[3], TransportProfile::LocalMemory as u8);
+    bytes[3] = TransportProfile::LocalStream as u8;
+    let stream = LocalWelcomeDepositEndpoint::decode_local_stream(&bytes).unwrap();
+    assert!(matches!(
+        deposit_through_contract(&mut transport, &stream, envelope(1, 2, NOW + 60)),
+        Err(LocalTransportError::Rejected)
+    ));
+    assert!(transport.receive(&receive, NOW).unwrap().is_none());
+
+    let welcome = envelope(3, 4, NOW + 60);
+    let id = transport.deposit(&deposit, welcome.clone(), NOW).unwrap();
+    let received = transport.receive(&receive, NOW).unwrap().unwrap();
+    assert_eq!(received.delivery_id(), &id);
+    assert_eq!(received.envelope(), &welcome);
+    transport.acknowledge(&acknowledge, id, NOW).unwrap();
+    assert!(transport.receive(&receive, NOW).unwrap().is_none());
 }
 
 #[test]
