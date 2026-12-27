@@ -197,6 +197,10 @@ history. A squashed merge would leave them out of `master`.
   identical throughout.
 - On 2026-12-27 the same guest and launcher sources also passed `--test all`, 10
   of 10, on the same system with the host at `2d87e11`.
+- Those runs used a weaker [role check](../stream-interop/README.md#arguments), which
+  also accepted a host that refused silently. The unchanged guest passes the stricter
+  check in `cecb880`, and `--test all` with it, 10 of 10. The original host, a copy
+  and a separate build of it each fail that check when given as the guest.
 - 25 of 25 further fresh pairs passed with the first host.
 - 15 guest tests passed. They use a small test peer written from the same
   documents, with each refusal beside a passing control. They cover the
