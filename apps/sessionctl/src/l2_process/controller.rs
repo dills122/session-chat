@@ -662,6 +662,13 @@ fn run_controller(
         _ => {}
     }
 
+    // Optional comparison for silent negative probes only. The writer has
+    // been reaped and the verifier has not started. No SQLite open or IPC.
+    let before_verifier = if config.probe.is_retry_conflict() && validate_root(root).is_ok() {
+        database_digest(root).ok()
+    } else {
+        None
+    };
     write_owned_file(&root.join(VERIFIER_KEY_NAME), key.as_slice(), true)?;
     let mut verifier = ManagedChild::spawn(executable, "verifier", root, false)?;
     let status = match verifier.wait(CHILD_WAIT) {
@@ -669,7 +676,11 @@ fn run_controller(
         Err(error) => {
             verifier.terminate_and_reap()?;
             if config.probe.is_retry_conflict() && error == ManagedChild::WAIT_TIMEOUT {
-                return Err(retry_verifier_timeout(root, &mut verifier.stdout));
+                return Err(retry_verifier_timeout(
+                    root,
+                    &mut verifier.stdout,
+                    before_verifier,
+                ));
             }
             return Err(error);
         }
@@ -745,6 +756,7 @@ fn run_controller(
 pub(super) fn retry_verifier_timeout(
     root: &Path,
     stdout: &mut resources::PipeReader,
+    before_verifier: Option<[u8; 32]>,
 ) -> SessionCtlError {
     let present = |name| match fs::symlink_metadata(root.join(name)) {
         Ok(metadata) if metadata.is_file() => Some(true),
@@ -756,18 +768,39 @@ pub(super) fn retry_verifier_timeout(
         present(VERIFIER_CASE_FIXTURE_NAME),
         present(VERIFIER_KEY_NAME),
     ) {
-        (Some(true), Some(true)) => stage("L2 retry verifier startup timeout"),
-        (Some(false), Some(true)) => stage("L2 retry verifier input timeout"),
-        (Some(false), Some(false)) => match stdout.collect(PIPE_DRAIN_WAIT) {
-            Ok(bytes) if bytes.is_empty() => stage("L2 retry verifier timeout before output"),
-            Ok(_) => stage("L2 retry verifier timeout after output"),
-            Err(_) => unknown,
+        (Some(true), Some(true)) => return stage("L2 retry verifier startup timeout"),
+        (Some(false), Some(true)) => return stage("L2 retry verifier input timeout"),
+        (Some(false), Some(false)) => {}
+        _ => return unknown,
+    }
+    match stdout.collect(PIPE_DRAIN_WAIT) {
+        Ok(bytes) if bytes.is_empty() => {}
+        Ok(_) => return stage("L2 retry verifier timeout after output"),
+        Err(_) => return unknown,
+    }
+
+    // These observations cannot prove which statement ran or committed.
+    let silent = stage("L2 retry verifier timeout before output");
+    let Some(before) = before_verifier else {
+        return silent;
+    };
+    if validate_root(root).is_err() {
+        return silent;
+    }
+    match present("case.sqlite3-journal") {
+        Some(true) => stage("L2 retry verifier timeout before output (journal present)"),
+        Some(false) => match database_digest(root) {
+            Ok(after) if after == before => {
+                stage("L2 retry verifier timeout before output (database bytes unchanged)")
+            }
+            Ok(_) => stage("L2 retry verifier timeout before output (database bytes changed)"),
+            Err(_) => silent,
         },
-        _ => unknown,
+        None => silent,
     }
 }
 
-fn parse_retry_conflict_evidence(
+pub(super) fn parse_retry_conflict_evidence(
     bytes: &[u8],
     expected: OracleState,
 ) -> Result<(), SessionCtlError> {
