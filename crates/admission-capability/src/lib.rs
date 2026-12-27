@@ -16,7 +16,7 @@ use session_crypto_mls::{
     TransientCommittedAddition, TransientStorage, ValidatedKeyPackage, WelcomeMessage,
     create_key_package_validator,
 };
-use session_protocol::{CapabilityJoinRequest, LocalWelcomeDepositEndpoint, TransportProfile};
+use session_protocol::{LocalWelcomeDepositEndpoint, TransportProfile};
 use thiserror::Error;
 
 /// Backward-compatible name for the shared description of an answer. It names no
@@ -608,6 +608,15 @@ pub enum CapabilityApprovalOutcome {
 }
 
 /// Exact automated admission plus inviter-owned invitation reservation awaiting approval.
+///
+/// A reviewer can inspect the approval context but cannot borrow the deposit right.
+///
+/// ```compile_fail,E0599
+/// # use admission_capability::PendingCapabilityApproval;
+/// fn review(pending: &PendingCapabilityApproval) {
+///     let _endpoint = pending.request().response_endpoint();
+/// }
+/// ```
 #[must_use]
 pub struct PendingCapabilityApproval {
     verified: VerifiedCapabilityAdmission,
@@ -616,13 +625,6 @@ pub struct PendingCapabilityApproval {
 }
 
 impl PendingCapabilityApproval {
-    /// Borrow the exact authenticated request, including its checked package and end.
-    /// Keep it private. Only the guest supplies the independent comparison.
-    #[must_use]
-    pub const fn request(&self) -> &CapabilityJoinRequest {
-        self.verified.opened.request()
-    }
-
     /// Returns the exact invitation identifier awaiting approval.
     #[must_use]
     pub const fn invitation_id(&self) -> &[u8; IDENTIFIER_BYTES] {

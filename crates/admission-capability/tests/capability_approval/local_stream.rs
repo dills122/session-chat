@@ -157,9 +157,8 @@ fn local_stream_only_commits_the_reviewed_candidate_before_the_end() {
                 NOW + 2,
             )
             .unwrap();
-        assert!(pending.request().key_package() == guest.key_package().as_bytes());
         assert!(pending.key_package_reference() == guest.validated().key_package_reference());
-        assert_eq!(pending.request().expires_at_unix_seconds(), end);
+        assert_eq!(pending.approval_context().expires_at_unix_seconds(), end);
         let review = pending.take_review().unwrap();
         assert!(pending.take_review().is_none());
         let result = match step {

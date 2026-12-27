@@ -14,7 +14,6 @@ use zeroize::Zeroizing;
 use super::{LIMIT, Result, Status, pipes, require};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(test, derive(Debug))]
 enum Case {
     Agree,
     #[cfg(test)]
@@ -230,14 +229,36 @@ fn coordinate(mut host: Ports, mut guest: Ports, case: Case) -> Result<(Directio
     Ok((from_host?, guest))
 }
 
-fn check(
-    case: Case,
-    expected: (Status, Status),
-    counts: (usize, usize),
-    finishes: (bool, bool),
-) -> Result<()> {
-    #[cfg(test)]
-    eprint!("local_stream {case:?} ... ");
+fn check(case: Case) -> Result<()> {
+    let (expected, counts, finishes) = match case {
+        Case::Agree => ((Status::Closed, Status::Closed), (3, 3), (true, true)),
+        #[cfg(test)]
+        Case::NoPermission => (
+            (Status::NotStarted, Status::NotStarted),
+            (0, 0),
+            (false, false),
+        ),
+        #[cfg(test)]
+        Case::ForeignProfile => (
+            (Status::Refused, Status::NotStarted),
+            (0, 0),
+            (false, false),
+        ),
+        #[cfg(test)]
+        Case::BadRequest | Case::Mismatch | Case::EarlyByte | Case::Queued | Case::Withhold => (
+            (Status::Refused, Status::JoinFailed),
+            (0, 0),
+            (false, false),
+        ),
+        #[cfg(test)]
+        Case::BadWelcome => (
+            (Status::CommittedWithoutReady, Status::JoinFailed),
+            (1, 0),
+            (false, false),
+        ),
+        #[cfg(test)]
+        Case::Trailing => ((Status::Closed, Status::Ended), (3, 3), (true, true)),
+    };
     let start = Instant::now();
     let (mut host, host_ports) = Process::spawn("--child-host")?;
     let (mut guest, guest_ports) = Process::spawn("--child-guest")?;
@@ -252,65 +273,42 @@ fn check(
             require(
                 (out.count, back.count) == counts && (out.finished, back.finished) == finishes,
             )?;
-            #[cfg(test)]
-            eprintln!("ok");
             return Ok(());
         }
         thread::sleep(Duration::from_millis(5));
     }
 }
 
+#[cfg(not(test))]
 pub fn demonstrate() -> Result<()> {
-    let success = || {
-        check(
-            Case::Agree,
-            (Status::Closed, Status::Closed),
-            (3, 3),
-            (true, true),
-        )
-    };
-    success()?;
-    #[cfg(test)]
-    {
-        check(
-            Case::NoPermission,
-            (Status::NotStarted, Status::NotStarted),
-            (0, 0),
-            (false, false),
-        )?;
-        check(
-            Case::ForeignProfile,
-            (Status::Refused, Status::NotStarted),
-            (0, 0),
-            (false, false),
-        )?;
-        for case in [
-            Case::BadRequest,
-            Case::Mismatch,
-            Case::EarlyByte,
-            Case::Queued,
-            Case::Withhold,
-        ] {
-            check(
-                case,
-                (Status::Refused, Status::JoinFailed),
-                (0, 0),
-                (false, false),
-            )?;
+    check(Case::Agree)
+}
+
+#[cfg(test)]
+pub fn tests(selection: &super::selection::Selection<'_>) -> Result<()> {
+    for (name, case) in [
+        ("local_stream::conversation", Case::Agree),
+        ("local_stream::denied_policy", Case::NoPermission),
+        ("local_stream::foreign_profile", Case::ForeignProfile),
+        ("local_stream::damaged_request", Case::BadRequest),
+        ("local_stream::approval_mismatch", Case::Mismatch),
+        ("local_stream::approval_early_byte", Case::EarlyByte),
+        ("local_stream::approval_queued", Case::Queued),
+        ("local_stream::approval_timeout", Case::Withhold),
+        ("local_stream::damaged_welcome", Case::BadWelcome),
+        ("local_stream::trailing_byte", Case::Trailing),
+        ("local_stream::fresh_conversation", Case::Agree),
+    ] {
+        if !selection.includes(name) {
+            continue;
         }
-        check(
-            Case::BadWelcome,
-            (Status::CommittedWithoutReady, Status::JoinFailed),
-            (1, 0),
-            (false, false),
-        )?;
-        check(
-            Case::Trailing,
-            (Status::Closed, Status::Ended),
-            (3, 3),
-            (true, true),
-        )?;
-        success()?;
+        if selection.list {
+            println!("{name}: test");
+        } else {
+            print!("test {name} ... ");
+            check(case)?;
+            println!("ok");
+        }
     }
     Ok(())
 }

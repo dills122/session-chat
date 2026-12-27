@@ -3,9 +3,11 @@
 
 mod client;
 mod pipes;
+#[cfg(test)]
+mod selection;
 mod supervisor;
 
-use std::{env, error::Error, io, process::ExitCode, time::Duration};
+use std::{env, error::Error, process::ExitCode, time::Duration};
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 
@@ -39,19 +41,25 @@ enum Status {
 fn main() -> ExitCode {
     // Raw diagnostics (including panics) never enter a pipe or the transcript.
     std::panic::set_hook(Box::new(|_| {}));
-    let mut args = env::args_os().skip(1);
-    let arg = args.next();
-    if args.next().is_some() {
-        return ExitCode::FAILURE;
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [role] if role == "--child-host" => client::run(true),
+        [role] if role == "--child-guest" => client::run(false),
+        #[cfg(test)]
+        _ => match selection::Selection::parse(&args) {
+            Some(selection) if supervisor::tests(&selection).is_ok() => ExitCode::SUCCESS,
+            _ => ExitCode::FAILURE,
+        },
+        #[cfg(not(test))]
+        [] => demonstrate(),
+        #[cfg(not(test))]
+        _ => ExitCode::FAILURE,
     }
-    match arg.as_deref().and_then(|s| s.to_str()) {
-        Some("--child-host") => return client::run(true),
-        Some("--child-guest") => return client::run(false),
-        None if arg.is_none() => (),
-        _ => return ExitCode::FAILURE,
-    }
+}
 
-    use io::Write;
+#[cfg(not(test))]
+fn demonstrate() -> ExitCode {
+    use std::io::{self, Write};
     let result = supervisor::demonstrate();
     let status = if result.is_ok() {
         "local_stream (2,2) synthetic lab test | peer identity unverified on both sides | signed invitation, HPKE, approval, MLS Add, Welcome, ready, text both ways, both closed with EOF"
