@@ -1,17 +1,76 @@
 //! Runs the real launcher against children that misbehave. The stub picks its
 //! behavior from its own file name, because a child gets no other input.
 use std::{
-    env, fs,
+    env,
+    fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output, exit},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
 
 const LAUNCHER: &str = env!("CARGO_BIN_EXE_stream-interop");
 
+/// The control pipe, which a child inherits as its standard error.
+fn control() -> io::Result<File> {
+    #[cfg(unix)]
+    let owned = std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?;
+    #[cfg(windows)]
+    let owned = std::os::windows::io::AsHandle::as_handle(&io::stderr()).try_clone_to_owned()?;
+    Ok(File::from(owned))
+}
+
+fn send(bytes: &[u8]) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    out.write_all(bytes)?;
+    out.flush()
+}
+
+const STUB_FRAME: [u8; 5] = [0, 0, 0, 1, 7];
+
+/// Both roles with one-byte objects. As a guest it accepts any invitation, and
+/// stops only if its control pipe has already ended.
+fn careless_guest(host: bool) -> io::Result<()> {
+    let mut control = control()?;
+    control.read_exact(&mut [0; 16])?;
+    if host {
+        send(&[0xf1, 0, 1, 7])?;
+        io::stdin().read_to_end(&mut Vec::new())?;
+        exit(11)
+    }
+    control.read_exact(&mut [0; 3])?;
+    let (sender, more) = mpsc::channel();
+    thread::spawn(move || sender.send(control.read(&mut [0])));
+    if more.recv_timeout(Duration::from_millis(500)).is_ok() {
+        exit(10)
+    }
+    send(&STUB_FRAME)?;
+    exit(11)
+}
+
+/// Both roles with one-byte objects. As a host it commits, then sends no Welcome.
+fn missing_welcome(host: bool) -> io::Result<()> {
+    let mut control = control()?;
+    control.read_exact(&mut [0; 16])?;
+    if host {
+        send(&[0xf1, 0, 1, 7])?;
+        io::stdin().read_exact(&mut [0; STUB_FRAME.len()])?;
+        send(&[&[0xf3][..], &[7; 32]].concat())?;
+        control.read_to_end(&mut Vec::new())?;
+        exit(12)
+    }
+    control.read_exact(&mut [0; 3])?;
+    send(&STUB_FRAME)?;
+    control.read_to_end(&mut Vec::new())?;
+    send(&[&[0xf2][..], &[b'0'; 64]].concat())?;
+    io::stdin().read_to_end(&mut Vec::new())?;
+    exit(13)
+}
+
 fn stub() -> io::Result<()> {
+    let host = env::args().any(|arg| arg == "--child-host");
     let program = env::current_exe()?;
     let mut out = io::stdout().lock();
     match program.file_stem().and_then(|name| name.to_str()) {
@@ -47,13 +106,23 @@ fn stub() -> io::Result<()> {
             io::stdin().read_to_end(&mut Vec::new())?;
             exit(2)
         }
+        Some("careless-guest") => careless_guest(host),
+        Some("missing-welcome") => missing_welcome(host),
         _ => Ok(()),
     }
 }
 
 fn launch(args: &[&Path], mode: &str) -> (Output, Duration) {
+    launch_case(args, mode, "agree")
+}
+
+fn launch_case(args: &[&Path], mode: &str, case: &str) -> (Output, Duration) {
     let start = Instant::now();
-    let output = Command::new(LAUNCHER).arg(mode).args(args).output();
+    let output = Command::new(LAUNCHER)
+        .arg(mode)
+        .args(args)
+        .args(["--test", case])
+        .output();
     (output.expect("launcher starts"), start.elapsed())
 }
 
@@ -136,6 +205,23 @@ fn main() {
     refused("exact usage refusal", run, "pair agree: FAILED", 5);
     let run = launch(&[&exits, launcher], "pair");
     refused("guest that never starts", run, "pair agree: FAILED", 5);
+
+    // Each fault must be delivered, and must be the only reason to stop.
+    for (name, case, text) in [
+        (
+            "careless-guest",
+            "damaged-invitation",
+            "refused at invitation",
+        ),
+        (
+            "missing-welcome",
+            "truncated-welcome",
+            "refused at messages",
+        ),
+    ] {
+        let run = launch_case(&[&copy(name)], "self-control", case);
+        refused(name, run, text, 5);
+    }
 
     let usage = Command::new(LAUNCHER)
         .args(["pair", "relative", "relative"])

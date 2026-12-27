@@ -234,7 +234,11 @@ fn coordinate(
     };
     guest.control.write_all(&invitation)?;
     if refuse_invitation {
-        drop(guest.control);
+        // Only a missing byte needs the early end. After a damaged invitation
+        // it would also stop a guest that did not notice the damage.
+        if case == Case::TruncatedInvitation {
+            drop(guest.control);
+        }
         wire::eof(&mut guest.output)?;
         drop(host.input);
         return silent(&mut host.output, &mut guest.output);
