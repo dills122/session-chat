@@ -17,8 +17,9 @@ use crate::wire::{self, Fault, Refused, Result};
 
 /// Covers launch, every phase and both exits. It can only end a run.
 const LIMIT: Duration = Duration::from_secs(15);
-/// The role check before a `pair` run has its own limit.
-const ROLE_LIMIT: Duration = Duration::from_secs(5);
+/// For the role check and the cases where the guest must refuse at once. It ends
+/// well before a guest's own setup time could give the same exit status.
+const QUICK_LIMIT: Duration = Duration::from_secs(5);
 /// The exit status for an argument that a child does not support.
 const USAGE: i32 = 2;
 /// After a failure, time for closed pipes to end the children by themselves.
@@ -71,6 +72,14 @@ impl Case {
             Self::DamagedWelcome => "damaged-welcome",
             Self::TruncatedWelcome => "truncated-welcome",
             Self::TrailingByte => "trailing-byte",
+        }
+    }
+
+    /// From launch to both exits.
+    fn limit(self) -> Duration {
+        match self {
+            Self::NoPermission | Self::DamagedInvitation | Self::TruncatedInvitation => QUICK_LIMIT,
+            _ => LIMIT,
         }
     }
 
@@ -330,7 +339,8 @@ pub fn attempt(
     thread::spawn(move || {
         let _ = sender.send(coordinate(host_ports, guest_ports, case, &shared));
     });
-    let left = LIMIT.saturating_sub(start.elapsed());
+    let limit = case.limit();
+    let left = limit.saturating_sub(start.elapsed());
     let (finished, mut reason) = match receiver.recv_timeout(left) {
         Ok(Ok(finished)) => (Some(finished), "unexpected result"),
         Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => (None, "refused"),
@@ -339,8 +349,8 @@ pub fn attempt(
     let stage = progress.stage();
     // Every launcher pipe is closed now, unless the watchdog fired.
     let end = match finished {
-        Some(_) => LIMIT,
-        None => LIMIT.min(start.elapsed() + GRACE),
+        Some(_) => limit,
+        None => limit.min(start.elapsed() + GRACE),
     };
     let mut both_ended = host.ended() && guest.ended();
     while !both_ended && start.elapsed() < end {
@@ -391,11 +401,11 @@ pub fn rejects_host_role(guest: &Path) -> bool {
     thread::spawn(move || {
         let _ = sender.send(wire::eof(&mut output));
     });
-    let left = ROLE_LIMIT.saturating_sub(start.elapsed());
+    let left = QUICK_LIMIT.saturating_sub(start.elapsed());
     if !matches!(receiver.recv_timeout(left), Ok(Ok(()))) {
         return false;
     }
-    while !process.ended() && start.elapsed() < ROLE_LIMIT {
+    while !process.ended() && start.elapsed() < QUICK_LIMIT {
         thread::sleep(POLL);
     }
     process.code() == Some(USAGE)

@@ -69,6 +69,21 @@ fn missing_welcome(host: bool) -> io::Result<()> {
     exit(13)
 }
 
+/// As a guest it accepts any input and waits for more, until its setup time ends.
+fn stalled_setup(host: bool) -> io::Result<()> {
+    let mut opt_in = [0; 16];
+    control()?.read_exact(&mut opt_in)?;
+    if !host {
+        // Longer than these cases allow and shorter than the launcher's watchdog.
+        thread::sleep(Duration::from_secs(8));
+    } else if opt_in == *b"local-stream-2-2" {
+        send(&[0xf1, 0, 1, 7])?;
+        io::stdin().read_to_end(&mut Vec::new())?;
+        exit(11)
+    }
+    exit(10)
+}
+
 fn stub() -> io::Result<()> {
     let host = env::args().any(|arg| arg == "--child-host");
     let program = env::current_exe()?;
@@ -108,6 +123,7 @@ fn stub() -> io::Result<()> {
         }
         Some("careless-guest") => careless_guest(host),
         Some("missing-welcome") => missing_welcome(host),
+        Some("stalled-setup") => stalled_setup(host),
         _ => Ok(()),
     }
 }
@@ -222,6 +238,20 @@ fn main() {
         let run = launch_case(&[&copy(name)], "self-control", case);
         refused(name, run, text, 5);
     }
+    let stub = copy("stalled-setup");
+    thread::scope(|scope| {
+        for (case, text) in [
+            ("no-permission", "watchdog at opt-in"),
+            ("damaged-invitation", "watchdog at invitation"),
+            ("truncated-invitation", "watchdog at invitation"),
+        ] {
+            let stub = &stub;
+            scope.spawn(move || {
+                let run = launch_case(&[stub], "self-control", case);
+                refused(&format!("stalled setup, {case}"), run, text, 8);
+            });
+        }
+    });
 
     let usage = Command::new(LAUNCHER)
         .args(["pair", "relative", "relative"])
