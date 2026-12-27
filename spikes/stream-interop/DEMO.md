@@ -78,7 +78,7 @@ node docs/specs/fixtures/local-stream-v1/check.mjs
 
 | Part | Exact source |
 | --- | --- |
-| Base: the guest pull request #527 with its review fixes, not merged | `799084e` |
+| Base: the guest pull request #527 with its review fixes, not merged | `2d7cfb5` |
 | Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6`, with status 1 for a broken child or late result from `d22e375` and `061fbbc` |
 | Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369`, source `114d784`. Status 20 comes with the base. |
 | Launcher program | `8ffa6d4`, with the fault delivery and refusal limit from the base and later records up to `64af4bb` |
@@ -93,11 +93,37 @@ All records are from 2026-12-27 on macOS arm64 with Rust 1.97.1 and Node 22.23.4
 Builds reused this checkout's own Cargo output. The first record is the current one.
 Each later one belongs to its own commit and builds.
 
-### Current record, at `449ed28`
+### Current record, at `2bf9eaa`
+
+This adds `2d7cfb5`, in which the launcher reads the clock after it sees each exit. An
+exit seen at or after a limit now always fails, in every role check, case and dialogue.
+Before, one seen just after the limit could still count. Only the launcher changed.
+All eight runs used the same four files:
+
+| Program | SHA-256 starts with |
+| --- | --- |
+| Launcher | `bc58a2629e1dd1b2` |
+| Original | `afda0c08e27e7c87` |
+| Independent host | `e85850c9f5a9cb97` |
+| Independent guest | `de259ed5a1ad074c` |
+
+**Successful conversations.** From one clean checkout, one run of the command for each
+length from 1 to 8 passed all 20 steps: **64 of 64 dialogues**, 16 of them in the
+one-program control.
+
+**Expected refusals.** In those same runs, all 288 refusal cases ended as expected
+within the 3-second limit, 32 of them without permission. All 32 wrong file pairs were
+refused before a run.
+
+The launcher's own tests cover the new cutoff with a child that has already ended and a
+limit that has passed. The broken programs below were not run with this launcher.
+
+### Reader fix and broken programs, at `449ed28`
 
 This adds `799084e`, in which the independent guest reports a lost reader thread as
 status 20. All runs below used these four files, or scratch copies of the same sources
-with one failure built in:
+with one failure built in. The host has the same source as the current one, but a later
+build linked it again and changed its hash:
 
 | Program | SHA-256 starts with |
 | --- | --- |
