@@ -408,8 +408,10 @@ not hide metadata, prove an operator's behavior or identify the host.
 The [local stream profile](specs/LOCAL_STREAM_PROFILE_V1.md) would let two
 headless clients on one computer test the full exchange with synthetic data.
 The opt-in in-memory example uses one implementation for both roles. A
-[second guest](../spikes/stream-guest/README.md) shares no Session Chat code
-with it.
+[second guest](../spikes/stream-guest/README.md) and a
+[second host](../spikes/stream-host/README.md) share no Session Chat code
+with it. All three use the same MLS library and provider, so a fault there can
+stay invisible in every pairing.
 The profile has these assumptions and limits:
 
 - **Trust the local launcher.** It owns the anonymous pipes, keeps the

@@ -17,8 +17,15 @@ pub const REQUEST_LIMIT: usize = 32 * 1024;
 pub const WELCOME_LIMIT: usize = 64 * 1024;
 pub const MESSAGE_LIMIT: usize = 4 * 1024;
 const INVITATION_LIMIT: usize = 512;
-/// The script needs a Welcome and two messages, or three guest messages.
-const FRAME_LIMIT: usize = 3;
+
+/// Bounds on what one direction may forward after approval.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    /// The largest first frame. Every later one is a message.
+    pub first: usize,
+    /// The number of frames.
+    pub frames: usize,
+}
 
 #[derive(Debug)]
 pub struct Refused;
@@ -110,12 +117,12 @@ pub fn damage(bytes: &mut [u8]) {
     }
 }
 
-/// Test only: what to do to the host's outgoing frames.
+/// Test only: what to do to one side's outgoing frames.
 pub enum Fault {
     None,
     DamageWelcome,
     TruncateWelcome,
-    /// Send one byte after the host's close, once the guest has also finished.
+    /// Send one byte after this side's close, once the other has also finished.
     TrailingByte(Receiver<()>),
 }
 
@@ -124,10 +131,10 @@ pub enum Fault {
 pub fn relay(
     mut from: impl Read,
     mut to: impl Write,
-    first_limit: usize,
+    limits: Limits,
     frames: &AtomicUsize,
     fault: Fault,
-    finished: Option<Sender<()>>,
+    finished: &Sender<()>,
 ) -> Result<bool> {
     loop {
         let Some(first) = next(&mut from)? else {
@@ -136,12 +143,10 @@ pub fn relay(
             return Ok(false);
         };
         if first == FINISH {
-            if let Some(finished) = finished {
-                // Nobody listens unless a test is waiting for this moment.
-                let _ = finished.send(());
-            }
-            if let Fault::TrailingByte(guest_finished) = &fault {
-                guest_finished.recv().map_err(|_| Refused)?;
+            // Nobody listens unless a test is waiting for this moment.
+            let _ = finished.send(());
+            if let Fault::TrailingByte(other_finished) = &fault {
+                other_finished.recv().map_err(|_| Refused)?;
                 to.write_all(&[0])?;
             }
             drop(to);
@@ -149,9 +154,9 @@ pub fn relay(
             return Ok(true);
         }
         let count = frames.load(Ordering::Relaxed);
-        require(count < FRAME_LIMIT)?;
+        require(count < limits.frames)?;
         let limit = if count == 0 {
-            first_limit
+            limits.first
         } else {
             MESSAGE_LIMIT
         };
@@ -181,9 +186,11 @@ mod tests {
         bytes
     }
 
-    fn run(input: &[u8], first_limit: usize) -> (Result<bool>, Vec<u8>, usize) {
+    fn run(input: &[u8], first: usize) -> (Result<bool>, Vec<u8>, usize) {
         let (mut output, frames) = (Vec::new(), AtomicUsize::new(0));
-        let result = relay(input, &mut output, first_limit, &frames, Fault::None, None);
+        let done = std::sync::mpsc::channel().0;
+        let limits = Limits { first, frames: 3 };
+        let result = relay(input, &mut output, limits, &frames, Fault::None, &done);
         (result, output, frames.into_inner())
     }
 
@@ -269,7 +276,12 @@ mod tests {
         let cut = |input: &[u8]| {
             let (mut output, frames) = (Vec::new(), AtomicUsize::new(0));
             let fault = Fault::TruncateWelcome;
-            let result = relay(input, &mut output, WELCOME_LIMIT, &frames, fault, None);
+            let done = std::sync::mpsc::channel().0;
+            let limits = Limits {
+                first: WELCOME_LIMIT,
+                frames: 3,
+            };
+            let result = relay(input, &mut output, limits, &frames, fault, &done);
             (result.ok(), output, frames.into_inner())
         };
         assert_eq!(

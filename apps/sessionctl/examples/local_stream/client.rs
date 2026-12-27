@@ -24,7 +24,7 @@ use session_protocol::{
 };
 use zeroize::Zeroizing;
 
-use super::{LIMIT, Result, Status, pipes, random, require};
+use super::{LIMIT, Result, Status, pipes, random, require, script::Script};
 
 fn unix() -> Option<u64> {
     Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs())
@@ -37,21 +37,28 @@ struct Lab {
     origin: Instant,
     clock: Clock,
     status: Status,
+    script: Script,
 }
 
-pub fn run(host: bool) -> ExitCode {
+pub fn run(host: bool, script: Script) -> ExitCode {
+    let started = Instant::now();
     let (tx, rx) = mpsc::sync_channel(1);
     thread::spawn(move || {
-        let status = launch(host).unwrap_or(Status::NotStarted);
+        let status = launch(host, script).unwrap_or(Status::NotStarted);
         let _ = tx.send(status);
     });
-    match rx.recv_timeout(LIMIT) {
-        Ok(status) => ExitCode::from(status as u8),
-        Err(_) => ExitCode::FAILURE,
+    ExitCode::from(outcome(&rx, started) as u8)
+}
+
+/// The worker's own result, if it came in time.
+fn outcome(worker: &Receiver<Status>, started: Instant) -> Status {
+    match worker.recv_timeout(LIMIT) {
+        Ok(status) if started.elapsed() < LIMIT => status,
+        _ => Status::Broken,
     }
 }
 
-fn launch(host: bool) -> Result<Status> {
+fn launch(host: bool, script: Script) -> Result<Status> {
     let mut control = pipes::control()?;
     let policy = pipes::exact(&mut control)?;
     require(&policy == pipes::OPT_IN)?;
@@ -60,6 +67,7 @@ fn launch(host: bool) -> Result<Status> {
         origin: Instant::now(),
         clock: Clock::new(unix(), Duration::ZERO)?,
         status: Status::NotStarted,
+        script,
     };
     let result = if host {
         lab.host(control)
@@ -79,8 +87,12 @@ impl Lab {
         let elapsed = Instant::now()
             .checked_duration_since(self.origin)
             .ok_or("clock")?;
+        if elapsed >= LIMIT {
+            self.status = Status::Broken;
+            return Err("limit".into());
+        }
         let reading = self.clock.read(unix(), elapsed)?;
-        require(elapsed < LIMIT && reading.now < end)?;
+        require(reading.now < end)?;
         Ok(reading)
     }
 
@@ -93,7 +105,11 @@ impl Lab {
                     return result;
                 }
                 Err(RecvTimeoutError::Timeout) => (),
-                Err(RecvTimeoutError::Disconnected) => return Err("input".into()),
+                Err(RecvTimeoutError::Disconnected) => {
+                    // The worker died without a result, so nothing was refused.
+                    self.status = Status::Broken;
+                    return Err("input".into());
+                }
             }
         }
     }
@@ -267,6 +283,7 @@ impl Lab {
         end: u64,
         host: bool,
     ) -> Result<()> {
+        let script = self.script;
         let mut chat = Chat {
             lab: self,
             group,
@@ -280,16 +297,21 @@ impl Lab {
             chat.send(Message::Ready)?;
         }
         chat.lab.status = Status::Ended;
-        let greeting = Message::Text("synthetic greeting");
-        let reply = Message::Text("synthetic reply");
-        if host {
-            chat.send(greeting)?;
-            chat.expect(reply)?;
+        for round in 1..=script.rounds() {
+            let question = script.question(round);
+            let answer = script.answer(round);
+            if host {
+                chat.send(Message::Text(&question))?;
+                chat.expect(Message::Text(&answer))?;
+            } else {
+                chat.expect(Message::Text(&question))?;
+                chat.send(Message::Text(&answer))?;
+            }
+        }
+        if host == script.host_closes() {
             chat.send(Message::Close)?;
             chat.expect(Message::Close)?;
         } else {
-            chat.expect(greeting)?;
-            chat.send(reply)?;
             chat.expect(Message::Close)?;
             chat.send(Message::Close)?;
         }
@@ -376,4 +398,53 @@ impl<C: SessionMlsConfig> Chat<'_, C> {
         let message = self.messages.receive(&body, self.lab.live(deadline)?)?;
         require(message == expected)
     }
+}
+
+/// A dead worker or the time limit is never the refusal of the current phase.
+#[cfg(test)]
+pub fn broken_is_not_refused() -> Result<()> {
+    for status in [
+        Status::NotStarted,
+        Status::Refused,
+        Status::CommittedWithoutReady,
+        Status::JoinFailed,
+        Status::Ended,
+    ] {
+        let lab = |origin| -> Result<_> {
+            Ok(Lab {
+                policy: *pipes::OPT_IN,
+                origin,
+                clock: Clock::new(unix(), Duration::ZERO)?,
+                status,
+                script: Script::Original,
+            })
+        };
+        let (tx, dead) = mpsc::sync_channel::<Result<()>>(1);
+        let worker = thread::spawn(move || {
+            let _tx = tx;
+            panic!("synthetic")
+        });
+        require(worker.join().is_err())?;
+        let mut stopped = lab(Instant::now())?;
+        require(stopped.wait(&dead, u64::MAX).is_err() && stopped.status == Status::Broken)?;
+
+        let past = Instant::now().checked_sub(LIMIT).ok_or("clock")?;
+        let mut late = lab(past)?;
+        require(late.live(u64::MAX).is_err() && late.status == Status::Broken)?;
+
+        // A worker that reports a bad pipe, and an end in the profile, still refuse.
+        let (tx, bad) = mpsc::sync_channel::<Result<()>>(1);
+        tx.send(Err("synthetic".into()))?;
+        let mut refused = lab(Instant::now())?;
+        require(refused.wait(&bad, u64::MAX).is_err() && refused.status == status)?;
+        require(refused.live(0).is_err() && refused.status == status)?;
+
+        // A result counts only if it came before the time limit.
+        for (started, expected) in [(Instant::now(), status), (past, Status::Broken)] {
+            let (tx, result) = mpsc::sync_channel(1);
+            tx.send(status).map_err(|_| "result")?;
+            require(outcome(&result, started) == expected)?;
+        }
+    }
+    Ok(())
 }

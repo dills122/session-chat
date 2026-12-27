@@ -10,6 +10,12 @@ and use synthetic data. It covers no network, relay, mailbox or account, and
 it is not the Private transport. It answers [gaps G1–G4 and G6](OPEN_PROTOCOL_PROFILE_V1.md#gaps)
 for this case only and sets the [evidence](#evidence-before-any-claim) for G5.
 
+To write a client from this page, start with [the pair](#the-pair) and read
+in order. The [synthetic examples](fixtures/local-stream-v1/README.md) cover its
+bytes, message order and times. Only the bytes on the stream, the
+invitation and the comparison are the contract. Pipes, tags, flags and exit codes
+used by our launcher [are not](#laboratory-controls-are-not-the-profile).
+
 Existing sessions do not change. Application 1 with transport 1, RC10, the
 terminal and the update and removal tests keep their current behavior.
 
@@ -106,9 +112,14 @@ another process can open by name. Logs, prompts and results must go elsewhere.
 
 **Frame.** A 4-byte big-endian length, then that many bytes. A frame holds
 exactly one canonical object. Check the length before allocating. Zero, too
-large, cut short or left over is a failure. Envelope v1 below is the
-[five-item array](../../crates/session-protocol/README.md#version-1-opaque-envelope)
-in the `session-protocol` README.
+large, cut short or left over is a failure.
+
+The length counts the object only, not itself. Nothing comes before the first
+frame, between frames or after the last. No byte names the object, so the
+receiver knows from the step which one and which limit to expect. Reads can
+split or join frames anywhere. The stream may end only between frames, and only
+where [closing](#closing) allows it. A frame has arrived when its last byte has,
+so read the clock again after that byte.
 
 | # | Sender | Object | Largest object, bytes | Receiver stops waiting at |
 | ---: | --- | --- | ---: | --- |
@@ -122,6 +133,42 @@ The guest always goes first. The host sends nothing before step 2. Each step
 happens once, except that step 4 repeats. There is no version greeting,
 acknowledgement or error frame. A client must keep reading while a write is
 blocked, or two full pipes can deadlock.
+
+### Envelope v1
+
+Frames 2 to 5 each hold one envelope. The layout is the existing
+[opaque envelope v1](../../crates/session-protocol/README.md#version-1-opaque-envelope),
+unchanged. It is repeated here because [ADR 0005](../adr/0005-use-deterministic-cbor-for-v2-wire-objects.md)
+defines only the encoding rules. The last column is narrower than v1 itself.
+
+| Position | Field | Bytes | In this profile |
+| ---: | --- | --- | --- |
+| | Array of five | `85` | |
+| 0 | Envelope version | `01` | |
+| 1 | Object type | `01` | |
+| 2 | Envelope ID | `50`, then 16 bytes | Fresh, random, not all zero |
+| 3 | Expiry, Unix seconds | Shortest integer. `1a` and 4 bytes until 2106. | Exactly the request end for the Welcome, exactly the session end for a message |
+| 4 | Payload | Shortest byte string head, then at most 61,440 bytes | The MLS message, including its 4-byte header |
+
+Every length and integer uses its shortest form: up to 23 inside the first byte,
+then 1, 2, 4 or 8 more bytes. Refuse a longer form, another item count or
+type, an indefinite length and any byte left over. The payload is
+one byte string. Do not add a second length inside it.
+
+### Sizes
+
+Check the frame limit first, then the limits inside. Overheads assume times
+before 2106.
+
+| Object | Frame limit | Limit inside | Largest that can be valid |
+| --- | ---: | --- | ---: |
+| Request | 32,768 | Decrypted request 24,576. KeyPackage 16,384. | 24,667: 75 bytes, the inner request and a 16-byte tag |
+| Welcome envelope | 65,536 | Payload 61,440 | 61,468: 28 bytes and the payload |
+| Message envelope | 4,096 | Body 1,036. Text 1,024. | 4,096, with an MLS message of 4,068 |
+
+The invitation is exactly 256 bytes with such times. Its limit stays 512. The
+envelope overhead is 27 bytes for a payload of 24 to 255 bytes and 28 from
+256 up.
 
 ### Welcome delivery
 
@@ -196,6 +243,7 @@ leaves no reservation, prompt or membership.
 
 The KeyPackage field holds the MLS message form, including its 4-byte header.
 The KeyPackage reference is the RFC 9420 hash of the package without it.
+There is one [worked example](fixtures/local-stream-v1/README.md#what-the-file-holds).
 
 ### Approval
 
@@ -208,6 +256,19 @@ The host gives one answer within 60 seconds. Those exact 64 digits approve
 that one pending request. Anything else refuses: another value, uppercase,
 extra spaces, an empty or late answer, end of input, or an answer that was
 already waiting before the prompt.
+
+Read `U` just before showing the prompt. The approval end is `U + 60`, and the
+request end applies if it comes first. The whole answer must have arrived while
+`now` is below both. Then read the clock again before the Add.
+
+| Prompt at | Request end | Approval end | Last good answer |
+| ---: | ---: | ---: | ---: |
+| 10 | 120 | 70 | 69 |
+| 100 | 120 | 120, the request end | 119 |
+| `U` = 100, `now` = 101 | 600 | 160, from `U` | `now` = 159 |
+
+A client may give up sooner. The example host waits only 4 seconds. That
+is a laboratory choice and another client must not rely on it.
 
 The comparison ties approval to that one package and nothing else. It does not
 identify a person, a host or a desk, and the host cannot tell whether the two
@@ -285,7 +346,17 @@ itself. Anything else ends the run. **Do not refuse a repeated envelope ID.**
 MLS and the sequence number already refuse a repeated message, and the ID is
 not authenticated. Every client must treat it the same way.
 
-**Closing.** After sending `close`, keep accepting text until the peer's
+**The body does not name its sender.** Each side counts from 0, so the host's
+number 1 and the guest's number 1 can be the same bytes. Only the MLS sender
+leaf tells them apart. Check that leaf before reading the body.
+
+**Equal texts are separate messages.** If someone sends `again` twice, deliver
+it twice. The numbers differ, so nothing is a repeat. Never drop a
+message because its text, or its envelope ID, was seen before.
+
+### Closing
+
+After sending `close`, keep accepting text until the peer's
 `close`. On receiving one, answer once if you have not sent yours, then
 finish writing. The peer's `close` and the end of the stream must both arrive
 within 5 seconds of your own `close`, and before the session end. The
@@ -293,6 +364,36 @@ conversation closed cleanly only if both sides sent `close` and the stream then
 ended. Any other end is abnormal and must not be shown as the peer closing. A
 `close` with the next number also shows that no earlier text from that side is
 missing.
+
+Either side may close first, at any time after `ready` has been sent (guest) or
+accepted (host). "Finish writing" means closing your writing end, so that the
+peer reads a real end of stream. The other direction stays open until the peer
+does the same.
+
+| You have | You may still send | You still accept |
+| --- | --- | --- |
+| Neither sent nor received `close` | Text, or `close` | Text, or `close` |
+| Sent yours only | Nothing | Text, or `close`, until your close end |
+| Received the peer's only | `close`, once | End of stream only |
+| Both | Nothing | End of stream only, until your close end |
+
+- **Answer a `close` at once.** Your only limit is the session end, but the peer stops
+  5 seconds after its own `close`.
+- **The peer's end of stream can arrive before you answer.** It finishes writing
+  right after its `close`. Still send yours. That run is clean.
+- **An end of stream before the peer's `close` is abnormal**, whatever you have sent.
+
+Four clean runs. The number is the sender's own count.
+
+| | Host closes first | Guest closes first | Both close at once | No text |
+| --- | --- | --- | --- | --- |
+| Opening | guest `ready` 0 | guest `ready` 0 | guest `ready` 0 | guest `ready` 0 |
+| Text | host `again` 0, host `again` 1, guest `again` 1 | guest `bye` 1 | host `last` 0, guest `last` 1 | |
+| Close | host `close` 2, guest `close` 2 | guest `close` 2, host `close` 0 | host `close` 1, guest `close` 2, in flight together | host `close` 0, guest `close` 1 |
+
+In the third run each side receives the other's text after sending its own
+`close`, and must deliver it. The [examples](fixtures/local-stream-v1/README.md)
+give the bytes and times of all four, and of runs that must be refused.
 
 ### MLS choices
 
@@ -400,6 +501,23 @@ any length if no reading falls between the two, and up to two seconds if the
 set-back was accepted first. Someone who controls both clocks controls every
 limit here.
 
+### Every end in one place
+
+Fix each end once, at the moment in the second column. Compare `now` with it.
+If two apply, the earlier one wins.
+
+| End | Fixed | Value | Also stops it |
+| --- | --- | --- | --- |
+| Invitation | By the host, when it signs | `E`, at most `I + 600` | |
+| Request | By the guest, when it builds the request | `max(U, I) + 120`, or `E` if earlier | |
+| Approval | By the host, just before the prompt | `U + 60` | Request end |
+| Ready | By the host, just before the Add | `U + 30` | Request end, for sending the Welcome only |
+| Close | By each side, just before protecting its own `close` | `U + 5` | Session end |
+| Session | By both, from the invitation | `I + 1800` | |
+
+The host accepts `ready` after the request end if its ready end is still ahead.
+A client's own watchdog may end a run sooner. It never moves an end.
+
 ### Limits and boundaries
 
 `I` and `E` are the invitation's issue and expiry times. The host sets `I` to
@@ -481,6 +599,28 @@ Each clock history starts with both clocks at 0. Pairs are (elapsed, Unix).
 | 1 s ahead at a prompt (100, 101), then corrected | 160 | 160 | `now` = 161. That prompt ended at 161. |
 | Prompt at (100.4, 100), then 0.6 s of sleep | 159.9 | 160 | `now` = 160. That prompt ended at 160. |
 
+## Laboratory controls are not the profile
+
+Our example and [launcher](../../spikes/stream-interop/README.md#control-boundary)
+put private controls beside the frames, because one parent owns all pipes. A
+client with another parent needs none of them. **A peer must never receive one.**
+
+| Seen in the laboratory | What it is | In the profile |
+| --- | --- | --- |
+| `local-stream-2-2` | 16-byte local permission | Each client checks its own policy. Any means will do. |
+| `f1` and a 2-byte length | Host gives the parent its invitation | The invitation alone, over a confidential channel |
+| `f3` and 32 bytes | Host opens its prompt, with a challenge for the parent | One answer, given after the prompt |
+| `f2` | Parent asks for the comparison, guest marks it | 64 lowercase hex digits, over an authenticated channel |
+| `f4` | Child asks the parent to close the peer's input | Closing the writing end |
+| `--child-host`, `--child-guest` | Start options | Nothing |
+| Standard error as an input | Private control pipe | Nothing |
+| Exit codes 10 to 14 | One program's local result | The [local results](#when-something-fails), in any form |
+| 15-second watchdog, 4-second approval | Shorter limits for a test | Allowed, never required |
+| Fixed greeting and reply, three frames each way | One script | Any texts that follow [Messages](#messages) |
+
+A tag cannot be taken for a frame, because every valid length starts with `00`.
+That protects the launcher. It does not make the tags part of the stream.
+
 ## When something fails
 
 **Every failure is final for that run.** Stop, send nothing more, close both
@@ -523,7 +663,8 @@ Neither column claims power-loss safety, rollback detection or secure erasure.
 ## Byte examples
 
 Synthetic values with `I` = 2,000,000,000. Worked by hand from this page.
-**They are not captured from a client.**
+**They are not captured from a client.** The [example set](fixtures/local-stream-v1/README.md)
+has more, in a form a program can read.
 
 ```text
 Invitation (2,2) begins   92 02 02 01 01 01 02 02 50 ...
@@ -534,6 +675,11 @@ ready, number 0           87 01 06 02 02 00 01 40
 text "hi", number 1       87 01 06 02 02 01 02 42 68 69
 close, number 2           87 01 06 02 02 02 03 40
 Session end I + 1800      1a 77 35 9b 08                     in every message envelope
+Message envelope          85 01 01 50 <16-byte ID> 1a 77 35 9b 08 58 be <190 bytes>
+                                                             217 bytes for each short body, with the pinned padding
+Same, as a frame          00 00 00 d9 85 01 01 50 ...
+Welcome envelope          85 01 01 50 <16-byte ID> 1a 77 35 94 78 59 <2-byte length> 00 01 00 03 ...
+                                                             request end I + 120
 300-byte frame            00 00 01 2c, then 300 bytes
 ```
 
@@ -558,6 +704,8 @@ Each item needs a passing control first.
 
 1. **Fixed bytes.** Independent encoders and decoders agree on the examples
    above and on every one-field change. (1,1) fixtures stay identical.
+   [Partly done](fixtures/local-stream-v1/README.md#evidence), for unencrypted
+   structures only.
 2. **Real session values.** A reader that shares no code with the writer opens
    a request, checks the KeyPackage reference and wrapper, imports the
    Welcome and reads host messages. Create the keys for each run in a private
@@ -585,6 +733,153 @@ safety, hidden metadata or the security of either library. The choice of a
 second implementation, and what counts as independent, stays open in
 [#514](https://github.com/dills122/session-chat/issues/514).
 
+## Open choices
+
+Reading both clients against this page left these points. None stops the two
+from working together, and this page does not settle them.
+
+| Question | Today | Needs |
+| --- | --- | --- |
+| Until when may a guest send `ready`? | The two guests differ. Both work with the host. | A user decision between [two rules](#choice-the-guests-last-moment-for-ready) |
+| Must a guest refuse peer input that arrives before it gave its comparison? | A correct host cannot send any. The second guest refuses what it can see. The example guest does not look until later. | Review of the [proposed check](#proposed-check-peer-input-before-the-comparison) |
+| How can encrypted exchanges be shown to others? | [Item 2](#evidence-before-any-claim) forbids committed private keys. Nobody can replay a sealed request, Welcome or message without them. | Review of the [proposed evidence](#proposed-evidence-for-g5) |
+
+Nothing below is in force. Accepting any of it would not adopt this profile, and
+adopting the profile would not accept it. None of it changes a byte or a host
+rule. Both guests keep their current behavior until someone decides.
+
+### Choice: the guest's last moment for `ready`
+
+**Undecided. This needs a user decision.** The author of this page and one
+independent design assessment recommend different rules.
+
+This page already says that an import must start before the request end. It does
+not say whether that end still applies until `ready` leaves. The guests differ:
+
+| Check in the source | Second guest | Example guest |
+| --- | --- | --- |
+| Before the import | Request end | Request end |
+| Right after the import | Request end, checked again | No check against the request end |
+| Before sending `ready` | Request end and session end | Session end |
+
+| | Rule A: request end | Rule B: session end |
+| --- | --- | --- |
+| The guest sends `ready` only while | `now` is before its request end **and** the session end, read once more just before the first byte | The import started in time, and `now` is before the session end. Send at once. |
+| Recommended by | The independent assessment | This page's author |
+| Reason | The guest acts only within ends it knows. It cannot work out the host's ready end, which depends on when the host started the Add. | The request end limits admission, and admission is over: the host has committed and the guest imported in time. Stopping removes no member and leaves the host with a guest that never answers. |
+| Cost | Loses a join that could have worked, when the import or the final check crosses the request end | The guest may act after its request ended, and may send a `ready` that the host already refuses |
+| Closest today | Second guest | Example guest |
+
+**The same under both rules.** The host alone decides whether `ready` came in time.
+It uses its own 30-second [ready end](#ready-end) and not the request end. A guest
+that stops early is always safe. Neither rule is needed for the two clients to
+work together.
+
+#### Expected results near the end
+
+Seconds after `I`, with equal clocks. The request ends at 120. The Add starts at
+`U` = 110, so the host's ready end is 140, except in case 3. "Check" is the
+guest's last clock reading, just before the first byte of `ready`.
+
+| # | Import starts | Import done | Check | Host has the whole frame | Rule A | Rule B |
+| ---: | ---: | ---: | ---: | ---: | --- | --- |
+| 1 | 119 | 119 | 119 | 119 | Sent, accepted | Sent, accepted |
+| 2 | 119 | 119 | 119 | 121 | Sent, accepted | Sent, accepted |
+| 3 | 119 | 119 | 119 | 121, but the Add started at 91 and the ready end is 121 | Sent, **refused by the host** | Sent, **refused by the host** |
+| 4 | 119 | 119 | 120 | 120 | **Not sent** | Sent, accepted |
+| 5 | 119 | 120 | 120 | 120 | **Not sent** | Sent, accepted |
+| 6 | 119 | 139 | 139 | 140 | Not sent | Sent, refused by the host |
+| 7 | 120 | | | | No import | No import |
+
+- **Start, finish and sending are separate moments.** Starting the import at 120
+  fails under both rules. Finishing it, or sending, at 120 fails only under A.
+- **The check covers the first byte only.** In case 2 the frame leaves at 119 and
+  arrives at 121. The guest's request end cannot recall it, and the host does
+  not apply that end to `ready`.
+- **Whenever the host gets no valid `ready` in time**, it reports "committed, guest
+  not ready". The member stays added.
+
+**Evidence.** The guards were read in both guests' source at `110cdb5`. The host's
+and example guest's message rules were run for a check at 119, 120 and 139 and
+for arrival at 119, 120, 139 and 140, with a ready end of 140. The other
+results follow from this page. No live run has crossed the request end during
+an import. After a decision, test every row with controlled clocks.
+
+**What `ready` shows, and to whom.** Sending it does not tell the guest that the
+host accepted it. The host knows only after it has decrypted `ready` and
+checked it in time. A launcher knows neither. It cannot read messages, so a
+forwarded frame, a frame count or its timing is not evidence of readiness.
+
+### Proposed check: peer input before the comparison
+
+A correct host sends nothing before approval, and approval needs the guest's
+comparison. So a guest should look at its peer stream once, just before it gives
+the comparison, and end the run if it can see any of these:
+
+| Seen on the peer stream | Result |
+| --- | --- |
+| Any byte, even part of a length | End the run. Give no comparison. |
+| End of the stream | The same |
+| A read error, or a reader that has stopped | The same |
+| Nothing | Go on. **This proves nothing about the host.** |
+
+**Seen early is not the same as sent early.** A pipe carries no send time. An
+empty queue shows only that this client has not seen a byte yet. The
+operating system or the client's own reader thread may already hold one. The same
+Welcome sent a moment too early can pass or fail, depending on scheduling. So
+the check catches some faults and gives no guarantee of order. What protects
+approval is the host's own rule, and the checks on the Welcome still apply.
+
+Test it without sleeping. Hold the guest just before the check until the test
+knows that its reader has queued the byte, the partial length, the end or the
+error. Then release the guest and expect no comparison. As a control, release the same
+Welcome only after the comparison and expect a join.
+
+This is about the peer stream only. Early bytes on a launcher's control pipe are
+that [laboratory's own concern](#laboratory-controls-are-not-the-profile). Each
+launcher and client must keep them apart, and no peer needs to know they exist.
+
+### Proposed evidence for G5
+
+**G5 stays open.** Two kinds of evidence would work together. Neither needs a
+committed secret:
+
+| | Fixed public examples | Scenarios with fresh keys |
+| --- | --- | --- |
+| Committed | Bytes, and the expected decision for each | A description: the steps, the one input changed, the clock readings and the expected result |
+| Made for each run | Nothing | Every key, invitation, identity, group and random value |
+| Repeating it gives | The same bytes | The same decisions, never the same bytes |
+| Shows | Two programs read and write the same structures | Two programs can seal, open, join and exchange messages with each other |
+| Cannot show | That anyone can decrypt. A fixed ciphertext without its key is only a byte string. | Anything about another version, computer or library |
+| Today | [Started](fixtures/local-stream-v1/README.md) | Not started as a published set |
+
+**Never commit a private key, a live capability or a seed that produces one.** A
+fixed key-generation seed is the private key in another form. Marking it
+"test only" does not change that. A published test key that every client must
+refuse would need [item 2](#evidence-before-any-claim) to change first, and is not
+proposed here.
+
+One fresh-key run would work like this:
+
+1. Read the scenario. Record both programs' versions and file hashes.
+2. Create all keys and values from the system's random generator. Keep them in
+   memory, or in a private temporary directory for that run only.
+3. Run a normal control first, then the scenario with its one change.
+4. Have a separate reader open the actual request, Welcome and messages. It gets
+   that run's keys privately and shares no code with the writer.
+5. Remove the temporary directory. This is not secure erasure.
+6. Keep only the normalized result, and compare it with the scenario.
+
+The normalized result holds the scenario name, each side's local result, the counts
+of prompts, Adds, commits and frames each way, the kind and number of each message,
+and whether each synthetic text matched. It holds no key, capability,
+identifier, reference, ciphertext or library error.
+
+Before G5 can close, someone must reconcile this with the
+[evidence list](#evidence-before-any-claim), item 2 in particular, and say what
+counts as a separate reader. Both current clients use the same MLS library, so
+their agreement cannot settle the MLS part.
+
 ## Where each gap is answered
 
 | Gap | Answer | Still open |
@@ -593,5 +888,5 @@ second implementation, and what counts as independent, stays open in
 | G2 Link | [The stream](#the-stream) | Every network link |
 | G3 Transport binding | [The pair](#the-pair) | A value for Fast and a way to name an operator |
 | G4 Message body | [Messages](#messages) | Any other content |
-| G5 Vectors | [Evidence](#evidence-before-any-claim) | All of it |
+| G5 Vectors | [Plain structures, order and times](fixtures/local-stream-v1/README.md) | Every encrypted value. See [what is missing](fixtures/local-stream-v1/README.md#still-missing-for-g5). |
 | G6 MLS choices | [MLS choices](#mls-choices) | Encrypted updates, and reordering on other links |

@@ -1,0 +1,297 @@
+{
+  "format": 1,
+  "profile": "local-stream-v1 (2,2), proposed",
+  "warning": "Synthetic serialization examples. Payloads and ciphertexts are placeholders. The private keys of key_package were never saved. Nothing here can establish a session.",
+  "issued": 2000000000,
+  "invitation_end": 2000000600,
+  "request_end": 2000000120,
+  "session_end": 2000001800,
+  "fill_byte": "5a",
+  "objects": [
+    {"name": "invitation", "items": 18, "hex": "920202010101020250111111111111111111111111111111111a773594001a77359658010158202222222222222222222222222222222222222222222222222222222222222222582033333333333333333333333333333333333333333333333333333333333333335820313615b8a43d37bd54ec5cc8727c3089be627e52a8fb543bf75807d84cee76da504444444444444444444444444444444458205555555555555555555555555555555555555555555555555555555555555555584035d9d6fc0717929183e9cdd71ce2c8c6fc09c81d83008ffefe4c35f189f0622d3f55b48844b5c778e8efb5de70ab29c54e4439e413cb1a73603958834455d10e"},
+    {"name": "endpoint", "items": 7, "hex": "8701050250666666666666666666666666666666665077777777777777777777777777777777582088888888888888888888888888888888888888888888888888888888888888881a77359478"},
+    {"name": "inner-request", "items": 21, "hex": "9501040150111111111111111111111111111111115820222222222222222222222222222222222222222222222222222222222222222250444444444444444444444444444444445820313615b8a43d37bd54ec5cc8727c3089be627e52a8fb543bf75807d84cee76da50999999999999999999999999999999991a773594001a773594785820aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01015820bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb4b6b65792d7061636b616765015820cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc5820f018099aa166ceaa5de5f86d9ee9893feb5ca32b231eb0d2466756fe5585c10302028701050250666666666666666666666666666666665077777777777777777777777777777777582088888888888888888888888888888888888888888888888888888888888888881a77359478"},
+    {"name": "outer-request", "items": 7, "hex": "870103015011111111111111111111111111111111504444444444444444444444444444444458206666666666666666666666666666666666666666666666666666666666666666415a"},
+    {"name": "outer-request-aad", "items": 6, "hex": "860103015011111111111111111111111111111111504444444444444444444444444444444458206666666666666666666666666666666666666666666666666666666666666666"}
+  ],
+  "derived": {
+    "signature-input": "73657373696f6e2d636861742f7369676e65642d696e7669746174696f6e2f763200910202010101020250111111111111111111111111111111111a773594001a77359658010158202222222222222222222222222222222222222222222222222222222222222222582033333333333333333333333333333333333333333333333333333333333333335820313615b8a43d37bd54ec5cc8727c3089be627e52a8fb543bf75807d84cee76da504444444444444444444444444444444458205555555555555555555555555555555555555555555555555555555555555555",
+    "psk-id": "73657373696f6e2d636861742f696e7669746174696f6e2d6361706162696c6974792d70736b2f76310011111111111111111111111111111111222222222222222222222222222222222222222222222222222222222222222244444444444444444444444444444444",
+    "hpke-info": "73657373696f6e2d636861742f6a6f696e2d726571756573742d68706b652f76310000020001000100020002111111111111111111111111111111112222222222222222222222222222222222222222222222222222222222222222444444444444444444444444444444445555555555555555555555555555555555555555555555555555555555555555313615b8a43d37bd54ec5cc8727c3089be627e52a8fb543bf75807d84cee76da"
+  },
+  "key_package": {
+    "hex": "00010005000100012006cc29684d006427679e7310fadefe97f1cc4d8a68971450a329169fa99fe21a200046cd3ed5abd099f18957b04059846a4ec1496775017b63dd382561e90fac4720701c246918d3e63da10e81ebb7c4e8a86493e554376ca42feea42fe9202721d4000120a0f1456389448a49d427e8799289e7b4ddcb885286ad4f1f714cec3144483e8f02000102000100000200010100000000773593fb000000007735a20b004040d59151c29a2a098e83562c71d37734c7698d473267ede9edad50210c9280dd704c4c840e94e75f2a1cb66fda72a97968866e4d48948452902beb51067b732c0e004040c0e8e1d37bae6c4bc8438f1f7fbc827d440d284de999ed67695ab0bd3df7ccb4c7925ebef78c2ab69a263487fbdcd4fae731f352a71b4270bdd0a57f0f3efb02",
+    "reference_input": "1c4d4c5320312e30204b65795061636b616765205265666572656e6365412c000100012006cc29684d006427679e7310fadefe97f1cc4d8a68971450a329169fa99fe21a200046cd3ed5abd099f18957b04059846a4ec1496775017b63dd382561e90fac4720701c246918d3e63da10e81ebb7c4e8a86493e554376ca42feea42fe9202721d4000120a0f1456389448a49d427e8799289e7b4ddcb885286ad4f1f714cec3144483e8f02000102000100000200010100000000773593fb000000007735a20b004040d59151c29a2a098e83562c71d37734c7698d473267ede9edad50210c9280dd704c4c840e94e75f2a1cb66fda72a97968866e4d48948452902beb51067b732c0e004040c0e8e1d37bae6c4bc8438f1f7fbc827d440d284de999ed67695ab0bd3df7ccb4c7925ebef78c2ab69a263487fbdcd4fae731f352a71b4270bdd0a57f0f3efb02",
+    "reference": "4658b507a2aa7d4813c135ee343d55f6111c3f07f530d6b94f404cb3dc5fa847",
+    "identity": "a0f1456389448a49d427e8799289e7b4ddcb885286ad4f1f714cec3144483e8f",
+    "leaf_signature_key": "701c246918d3e63da10e81ebb7c4e8a86493e554376ca42feea42fe9202721d4",
+    "not_before": 1999999995,
+    "not_after": 2000003595
+  },
+  "frame_lengths": [
+    {"frame": "request", "hex": "00000000", "length": 0, "accept": false},
+    {"frame": "request", "hex": "00000001", "length": 1, "accept": true},
+    {"frame": "request", "hex": "00008000", "length": 32768, "accept": true},
+    {"frame": "request", "hex": "00008001", "length": 32769, "accept": false},
+    {"frame": "welcome", "hex": "00000000", "length": 0, "accept": false},
+    {"frame": "welcome", "hex": "00000001", "length": 1, "accept": true},
+    {"frame": "welcome", "hex": "00010000", "length": 65536, "accept": true},
+    {"frame": "welcome", "hex": "00010001", "length": 65537, "accept": false},
+    {"frame": "message", "hex": "00000000", "length": 0, "accept": false},
+    {"frame": "message", "hex": "00000001", "length": 1, "accept": true},
+    {"frame": "message", "hex": "00001000", "length": 4096, "accept": true},
+    {"frame": "message", "hex": "00001001", "length": 4097, "accept": false}
+  ],
+  "frames": [
+    {"name": "text-body", "hex": "0000000a87010602020102426869", "object": "87010602020102426869", "accept": true},
+    {"name": "one-byte-short", "hex": "0000000b87010602020102426869", "accept": false},
+    {"name": "one-byte-over", "hex": "0000000987010602020102426869", "accept": false},
+    {"name": "prefix-cut-short", "hex": "000000", "accept": false}
+  ],
+  "envelopes": [
+    {"name": "message", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b08415a"},
+    {"name": "message-other-id", "frame": "message", "end": 2000001800, "hex": "85010150323232323232323232323232323232321a77359b08415a"},
+    {"name": "welcome", "frame": "welcome", "end": 2000000120, "hex": "85010150313131313131313131313131313131311a77359478415a"},
+    {"name": "payload-23", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b0857", "fill": 23},
+    {"name": "payload-24", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b085818", "fill": 24},
+    {"name": "payload-255", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b0858ff", "fill": 255},
+    {"name": "payload-256", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b08590100", "fill": 256},
+    {"name": "largest-message", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b08590fe4", "fill": 4068},
+    {"name": "largest-welcome", "frame": "welcome", "end": 2000000120, "hex": "85010150313131313131313131313131313131311a7735947859f000", "fill": 61440}
+  ],
+  "refused_envelopes": [
+    {"name": "message-too-large", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b08590fe5", "fill": 4069},
+    {"name": "welcome-payload-too-large", "frame": "welcome", "end": 2000000120, "hex": "85010150313131313131313131313131313131311a7735947859f001", "fill": 61441},
+    {"name": "four-items", "frame": "message", "end": 2000001800, "hex": "84010150313131313131313131313131313131311a77359b08415a"},
+    {"name": "six-items", "frame": "message", "end": 2000001800, "hex": "86010150313131313131313131313131313131311a77359b08415a"},
+    {"name": "version-2", "frame": "message", "end": 2000001800, "hex": "85020150313131313131313131313131313131311a77359b08415a"},
+    {"name": "object-type-2", "frame": "message", "end": 2000001800, "hex": "85010250313131313131313131313131313131311a77359b08415a"},
+    {"name": "id-zero", "frame": "message", "end": 2000001800, "hex": "85010150000000000000000000000000000000001a77359b08415a"},
+    {"name": "id-15-bytes", "frame": "message", "end": 2000001800, "hex": "8501014f3131313131313131313131313131311a77359b08415a"},
+    {"name": "id-17-bytes", "frame": "message", "end": 2000001800, "hex": "8501015131313131313131313131313131313131311a77359b08415a"},
+    {"name": "end-one-early", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b07415a"},
+    {"name": "end-one-late", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b09415a"},
+    {"name": "end-overlong", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311b0000000077359b08415a"},
+    {"name": "payload-length-overlong", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b0858015a"},
+    {"name": "payload-text-string", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b08615a"},
+    {"name": "cut-short", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b0841"},
+    {"name": "byte-left-over", "frame": "message", "end": 2000001800, "hex": "85010150313131313131313131313131313131311a77359b08415a00"}
+  ],
+  "bodies": [
+    {"name": "ready", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+    {"name": "text", "sequence": 1, "kind": "text", "text": "hi", "hex": "87010602020102426869"},
+    {"name": "close", "sequence": 2, "kind": "close", "hex": "8701060202020340"},
+    {"name": "host-text-0", "sequence": 0, "kind": "text", "text": "hi", "hex": "87010602020002426869"},
+    {"name": "close-0", "sequence": 0, "kind": "close", "hex": "8701060202000340"},
+    {"name": "sequence-23", "sequence": 23, "kind": "text", "text": "a", "hex": "870106020217024161"},
+    {"name": "sequence-24", "sequence": 24, "kind": "text", "text": "a", "hex": "87010602021818024161"},
+    {"name": "sequence-255", "sequence": 255, "kind": "text", "text": "a", "hex": "870106020218ff024161"},
+    {"name": "sequence-256", "sequence": 256, "kind": "text", "text": "a", "hex": "8701060202190100024161"},
+    {"name": "last-text", "sequence": 1022, "kind": "text", "text": "a", "hex": "87010602021903fe024161"},
+    {"name": "last-close", "sequence": 1023, "kind": "close", "hex": "87010602021903ff0340"},
+    {"name": "text-23-bytes", "sequence": 1, "kind": "text", "text": "bbbbbbbbbbbbbbbbbbbbbbb", "hex": "87010602020102576262626262626262626262626262626262626262626262"},
+    {"name": "text-24-bytes", "sequence": 1, "kind": "text", "text": "bbbbbbbbbbbbbbbbbbbbbbbb", "hex": "870106020201025818626262626262626262626262626262626262626262626262"},
+    {"name": "two-byte-scalar", "sequence": 1, "kind": "text", "text": "\u00e9", "hex": "8701060202010242c3a9"},
+    {"name": "decomposed-scalar", "sequence": 1, "kind": "text", "text": "e\u0301", "hex": "870106020201024365cc81"},
+    {"name": "outer-spaces-kept", "sequence": 1, "kind": "text", "text": " a ", "hex": "8701060202010243206120"},
+    {"name": "zero-width-space", "sequence": 1, "kind": "text", "text": "\u200b", "hex": "8701060202010243e2808b"}
+  ],
+  "refused_bodies": [
+    {"name": "six-items", "sequence": 1, "hex": "86010602020102426869"},
+    {"name": "eight-items", "sequence": 1, "hex": "88010602020102426869"},
+    {"name": "indefinite-array", "sequence": 1, "hex": "9f010602020102426869ff"},
+    {"name": "body-version-2", "sequence": 1, "hex": "87020602020102426869"},
+    {"name": "object-type-5", "sequence": 1, "hex": "87010502020102426869"},
+    {"name": "pair-1-1", "sequence": 1, "hex": "87010601010102426869"},
+    {"name": "pair-1-2", "sequence": 1, "hex": "87010601020102426869"},
+    {"name": "pair-2-1", "sequence": 1, "hex": "87010602010102426869"},
+    {"name": "kind-0", "sequence": 1, "hex": "87010602020100426869"},
+    {"name": "kind-4", "sequence": 1, "hex": "87010602020104426869"},
+    {"name": "sequence-overlong", "sequence": 1, "hex": "8701060202180102426869"},
+    {"name": "length-overlong", "sequence": 1, "hex": "8701060202010258026869"},
+    {"name": "text-string-content", "sequence": 1, "hex": "87010602020102626869"},
+    {"name": "indefinite-content", "sequence": 1, "hex": "870106020201025f426869ff"},
+    {"name": "cut-short", "sequence": 1, "hex": "870106020201024268"},
+    {"name": "byte-left-over", "sequence": 1, "hex": "8701060202010242686900"},
+    {"name": "sequence-repeated", "sequence": 1, "hex": "87010602020002426869"},
+    {"name": "sequence-skipped", "sequence": 1, "hex": "87010602020202426869"},
+    {"name": "text-numbered-1023", "sequence": 1023, "hex": "87010602021903ff024161"},
+    {"name": "close-numbered-1024", "sequence": 1024, "hex": "87010602021904000340"},
+    {"name": "ready-numbered-1", "sequence": 1, "hex": "8701060202010140"},
+    {"name": "ready-with-content", "sequence": 0, "hex": "870106020200014161"},
+    {"name": "close-with-content", "sequence": 1, "hex": "870106020201034161"},
+    {"name": "empty-text", "sequence": 1, "hex": "8701060202010240"},
+    {"name": "invalid-utf8", "sequence": 1, "hex": "8701060202010241ff"},
+    {"name": "line-feed", "sequence": 1, "hex": "8701060202010243610a62"},
+    {"name": "c1-control", "sequence": 1, "hex": "870106020201024461c28562"},
+    {"name": "bidi-control", "sequence": 1, "hex": "870106020201024561e280ae62"},
+    {"name": "only-spaces", "sequence": 1, "hex": "870106020201024620c2a0e38080"}
+  ],
+  "conversations": [
+    { "name": "host-closes-first", "ready_end": 40, "result": "closed", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 13, "side": "host", "act": "send", "sequence": 0, "kind": "text", "text": "again", "hex": "8701060202000245616761696e"},
+      {"at": 13, "side": "host", "act": "send", "sequence": 1, "kind": "text", "text": "again", "hex": "8701060202010245616761696e"},
+      {"at": 14, "side": "guest", "act": "receive", "hex": "8701060202000245616761696e"},
+      {"at": 14, "side": "guest", "act": "receive", "hex": "8701060202010245616761696e"},
+      {"at": 15, "side": "guest", "act": "send", "sequence": 1, "kind": "text", "text": "again", "hex": "8701060202010245616761696e"},
+      {"at": 16, "side": "host", "act": "receive", "hex": "8701060202010245616761696e"},
+      {"at": 20, "side": "host", "act": "send", "sequence": 2, "kind": "close", "hex": "8701060202020340"},
+      {"at": 21, "side": "guest", "act": "receive", "hex": "8701060202020340"},
+      {"at": 21, "side": "guest", "act": "send", "sequence": 2, "kind": "close", "hex": "8701060202020340"},
+      {"at": 22, "side": "guest", "act": "end"},
+      {"at": 22, "side": "host", "act": "receive", "hex": "8701060202020340"},
+      {"at": 22, "side": "host", "act": "end"}
+    ] },
+    { "name": "guest-closes-first", "ready_end": 40, "result": "closed", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 13, "side": "guest", "act": "send", "sequence": 1, "kind": "text", "text": "bye", "hex": "8701060202010243627965"},
+      {"at": 14, "side": "host", "act": "receive", "hex": "8701060202010243627965"},
+      {"at": 20, "side": "guest", "act": "send", "sequence": 2, "kind": "close", "hex": "8701060202020340"},
+      {"at": 21, "side": "host", "act": "receive", "hex": "8701060202020340"},
+      {"at": 21, "side": "host", "act": "send", "sequence": 0, "kind": "close", "hex": "8701060202000340"},
+      {"at": 22, "side": "host", "act": "end"},
+      {"at": 22, "side": "guest", "act": "receive", "hex": "8701060202000340"},
+      {"at": 22, "side": "guest", "act": "end"}
+    ] },
+    { "name": "closes-cross-with-text-in-flight", "ready_end": 40, "result": "closed", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 20, "side": "host", "act": "send", "sequence": 0, "kind": "text", "text": "last", "hex": "87010602020002446c617374"},
+      {"at": 20, "side": "host", "act": "send", "sequence": 1, "kind": "close", "hex": "8701060202010340"},
+      {"at": 20, "side": "guest", "act": "send", "sequence": 1, "kind": "text", "text": "last", "hex": "87010602020102446c617374"},
+      {"at": 20, "side": "guest", "act": "send", "sequence": 2, "kind": "close", "hex": "8701060202020340"},
+      {"at": 22, "side": "host", "act": "receive", "hex": "87010602020102446c617374"},
+      {"at": 22, "side": "guest", "act": "receive", "hex": "87010602020002446c617374"},
+      {"at": 22, "side": "host", "act": "receive", "hex": "8701060202020340"},
+      {"at": 22, "side": "guest", "act": "receive", "hex": "8701060202010340"},
+      {"at": 24, "side": "host", "act": "end"},
+      {"at": 24, "side": "guest", "act": "end"}
+    ] },
+    { "name": "no-text-at-all", "ready_end": 40, "result": "closed", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 13, "side": "host", "act": "send", "sequence": 0, "kind": "close", "hex": "8701060202000340"},
+      {"at": 14, "side": "guest", "act": "receive", "hex": "8701060202000340"},
+      {"at": 14, "side": "guest", "act": "send", "sequence": 1, "kind": "close", "hex": "8701060202010340"},
+      {"at": 15, "side": "guest", "act": "end"},
+      {"at": 15, "side": "host", "act": "receive", "hex": "8701060202010340"},
+      {"at": 15, "side": "host", "act": "end"}
+    ] },
+    { "name": "ready-at-last-second", "ready_end": 40, "result": "closed", "steps": [
+      {"at": 38, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 39, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 40, "side": "guest", "act": "send", "sequence": 1, "kind": "close", "hex": "8701060202010340"},
+      {"at": 41, "side": "host", "act": "receive", "hex": "8701060202010340"},
+      {"at": 41, "side": "host", "act": "send", "sequence": 0, "kind": "close", "hex": "8701060202000340"},
+      {"at": 42, "side": "host", "act": "end"},
+      {"at": 42, "side": "guest", "act": "receive", "hex": "8701060202000340"},
+      {"at": 42, "side": "guest", "act": "end"}
+    ] }
+  ],
+  "refused_conversations": [
+    { "name": "ready-at-ready-end", "ready_end": 40, "result": "refused", "steps": [
+      {"at": 38, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 40, "side": "host", "act": "receive", "hex": "8701060202000140", "refused": true}
+    ] },
+    { "name": "host-sends-before-ready", "ready_end": 40, "result": "refused", "steps": [
+      {"at": 11, "side": "host", "act": "send", "sequence": 0, "kind": "text", "text": "early", "hex": "87010602020002456561726c79", "refused": true}
+    ] },
+    { "name": "guest-text-before-ready", "ready_end": 40, "result": "refused", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "text", "text": "early", "hex": "87010602020002456561726c79", "refused": true}
+    ] },
+    { "name": "second-ready", "ready_end": 40, "result": "refused", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 13, "side": "guest", "act": "send", "sequence": 1, "kind": "ready", "hex": "8701060202010140", "refused": true}
+    ] },
+    { "name": "text-after-own-close", "ready_end": 40, "result": "refused", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 20, "side": "host", "act": "send", "sequence": 0, "kind": "close", "hex": "8701060202000340"},
+      {"at": 21, "side": "host", "act": "send", "sequence": 1, "kind": "text", "text": "more", "hex": "87010602020102446d6f7265", "refused": true}
+    ] },
+    { "name": "text-after-peer-close", "ready_end": 40, "result": "refused", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 20, "side": "guest", "act": "send", "sequence": 1, "kind": "close", "hex": "8701060202010340"},
+      {"at": 21, "side": "host", "act": "receive", "hex": "8701060202010340"},
+      {"at": 21, "side": "host", "act": "send", "sequence": 0, "kind": "text", "text": "more", "hex": "87010602020002446d6f7265", "refused": true}
+    ] },
+    { "name": "second-close", "ready_end": 40, "result": "refused", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 20, "side": "host", "act": "send", "sequence": 0, "kind": "close", "hex": "8701060202000340"},
+      {"at": 21, "side": "host", "act": "send", "sequence": 1, "kind": "close", "hex": "8701060202010340", "refused": true}
+    ] },
+    { "name": "end-without-any-close", "ready_end": 40, "result": "refused", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 20, "side": "host", "act": "end", "refused": true}
+    ] },
+    { "name": "end-without-peer-close", "ready_end": 40, "result": "refused", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 20, "side": "host", "act": "send", "sequence": 0, "kind": "close", "hex": "8701060202000340"},
+      {"at": 21, "side": "host", "act": "end", "refused": true}
+    ] },
+    { "name": "peer-close-after-5-seconds", "ready_end": 40, "result": "refused", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 20, "side": "host", "act": "send", "sequence": 0, "kind": "close", "hex": "8701060202000340"},
+      {"at": 24, "side": "guest", "act": "receive", "hex": "8701060202000340"},
+      {"at": 24, "side": "guest", "act": "send", "sequence": 1, "kind": "close", "hex": "8701060202010340"},
+      {"at": 25, "side": "host", "act": "receive", "hex": "8701060202010340", "refused": true}
+    ] },
+    { "name": "end-after-5-seconds", "ready_end": 40, "result": "refused", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 20, "side": "host", "act": "send", "sequence": 0, "kind": "close", "hex": "8701060202000340"},
+      {"at": 21, "side": "guest", "act": "receive", "hex": "8701060202000340"},
+      {"at": 21, "side": "guest", "act": "send", "sequence": 1, "kind": "close", "hex": "8701060202010340"},
+      {"at": 24, "side": "host", "act": "receive", "hex": "8701060202010340"},
+      {"at": 25, "side": "host", "act": "end", "refused": true}
+    ] },
+    { "name": "session-end-comes-before-5-seconds", "ready_end": 40, "result": "refused", "steps": [
+      {"at": 11, "side": "guest", "act": "send", "sequence": 0, "kind": "ready", "hex": "8701060202000140"},
+      {"at": 12, "side": "host", "act": "receive", "hex": "8701060202000140"},
+      {"at": 1797, "side": "host", "act": "send", "sequence": 0, "kind": "close", "hex": "8701060202000340"},
+      {"at": 1798, "side": "guest", "act": "receive", "hex": "8701060202000340"},
+      {"at": 1798, "side": "guest", "act": "send", "sequence": 1, "kind": "close", "hex": "8701060202010340"},
+      {"at": 1799, "side": "host", "act": "receive", "hex": "8701060202010340"},
+      {"at": 1800, "side": "host", "act": "end", "refused": true}
+    ] }
+  ],
+  "clocks": [
+    {"name": "rounded-up", "readings": [[100400, 100]], "now": 101},
+    {"name": "one-second-back", "readings": [[200000, 199]], "now": 200},
+    {"name": "two-seconds-back", "readings": [[200000, 198]], "now": 200},
+    {"name": "three-seconds-back", "readings": [[200000, 197]], "now": null},
+    {"name": "sleep", "readings": [[200000, 500]], "now": 500},
+    {"name": "sleep-then-back-2", "readings": [[200000, 500], [260000, 558]], "now": 560},
+    {"name": "sleep-then-back-62", "readings": [[200000, 500], [260000, 498]], "now": null},
+    {"name": "jump-then-corrected", "readings": [[200000, 1200], [201000, 201]], "now": null},
+    {"name": "ahead-then-corrected", "readings": [[100000, 101], [160000, 160]], "now": 161},
+    {"name": "elapsed-goes-back", "readings": [[2000, 2], [1999, 3]], "now": null},
+    {"name": "unknown-is-final", "readings": [[200000, 197], [201000, 201]], "now": null}
+  ],
+  "waits": [
+    {"name": "approval", "start_unix": 10, "start_now": 10, "length": 60, "caps": {"request end": 120}, "end": 70},
+    {"name": "approval-near-request-end", "start_unix": 100, "start_now": 100, "length": 60, "caps": {"request end": 120}, "end": 120},
+    {"name": "approval-from-unix-not-now", "start_unix": 100, "start_now": 101, "length": 60, "caps": {"request end": 600}, "end": 160},
+    {"name": "ready", "start_unix": 10, "start_now": 11, "length": 30, "caps": {"session end": 1800}, "end": 40},
+    {"name": "close", "start_unix": 20, "start_now": 21, "length": 5, "caps": {"session end": 1800}, "end": 25},
+    {"name": "close-near-session-end", "start_unix": 1797, "start_now": 1797, "length": 5, "caps": {"session end": 1800}, "end": 1800}
+  ],
+  "requests": [
+    {"guest_unix": -5, "issued": 0, "end": 120},
+    {"guest_unix": 0, "issued": 0, "end": 120},
+    {"guest_unix": 100, "issued": 100, "end": 220},
+    {"guest_unix": 479, "issued": 479, "end": 599},
+    {"guest_unix": 480, "issued": 480, "end": 600},
+    {"guest_unix": 555, "issued": 555, "end": 600},
+    {"guest_unix": 599, "issued": 599, "end": 600}
+  ]
+}

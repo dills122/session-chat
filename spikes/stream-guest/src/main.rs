@@ -7,6 +7,7 @@
 mod body;
 mod cbor;
 mod clock;
+mod dialogue;
 mod invitation;
 mod member;
 mod mls_wire;
@@ -15,13 +16,15 @@ mod request;
 #[cfg(test)]
 mod tests;
 
-use body::Body;
 use clock::Clock;
+use dialogue::Script;
 use invitation::Invitation;
 use pipes::{Inbox, Inherited, send, send_frame};
 use request::Window;
 use std::{
-    env, panic,
+    env,
+    ffi::OsString,
+    panic,
     process::ExitCode,
     sync::{
         Arc,
@@ -46,22 +49,20 @@ const NO_RESULT: u8 = 20;
 
 const OPT_IN: &[u8] = b"local-stream-2-2";
 const COMPARE: u8 = 0xf2;
-const HALF_CLOSE: u8 = 0xf4;
 const WATCHDOG: Duration = Duration::from_secs(15);
 const SETUP_WAIT: u64 = 15;
-const CLOSE_WAIT: u64 = 5;
 const LARGEST_WELCOME: usize = 64 * 1_024;
-const LARGEST_MESSAGE: usize = 4_096;
 
 fn main() -> ExitCode {
     // Standard error is a read-only control pipe, so stay silent on a panic.
     panic::set_hook(Box::new(|_| {}));
-    let mut arguments = env::args_os().skip(1);
-    if arguments.next().is_none_or(|only| only != "--child-guest") || arguments.next().is_some() {
+    // One more than the longest form, so that an extra argument is seen.
+    let arguments: Vec<_> = env::args_os().skip(1).take(4).collect();
+    let Some(script) = script(&arguments) else {
         return ExitCode::from(USAGE);
-    }
+    };
 
-    ExitCode::from(supervise(run, WATCHDOG))
+    ExitCode::from(supervise(move |phase| run(phase, &script), WATCHDOG))
 }
 
 /// Only a refusal that `work` returns gives its phase. A crash, a stall or a
@@ -91,6 +92,16 @@ fn status(result: Option<Result<()>>, phase: u8) -> u8 {
     }
 }
 
+/// The two exact invocations. There is no host role.
+fn script(arguments: &[OsString]) -> Option<Script> {
+    let arguments: Option<Vec<_>> = arguments.iter().map(|one| one.to_str()).collect();
+    match arguments?[..] {
+        ["--child-guest"] => Some(Script::original()),
+        ["--dialogue-guest", count, closer] => Script::dialogue(count, closer),
+        _ => None,
+    }
+}
+
 /// The local opt-in. The policy allows this one profile and nothing else.
 struct Policy(Zeroizing<Vec<u8>>);
 
@@ -100,7 +111,7 @@ impl Policy {
     }
 }
 
-fn run(phase: &AtomicU8) -> Result<()> {
+fn run(phase: &AtomicU8, script: &Script) -> Result<()> {
     let Inherited {
         peer,
         mut output,
@@ -145,36 +156,9 @@ fn run(phase: &AtomicU8) -> Result<()> {
     send(&mut output, &comparison(&candidate.package.reference))?;
 
     let welcome = peer.frame(LARGEST_WELCOME, &mut clock, window.end)?;
-    let mut session = candidate.join(&welcome, &mut clock, window.end, limits)?;
+    let session = candidate.join(&welcome, &mut clock, window.end, limits)?;
     phase.store(ENDED, Ordering::SeqCst);
-
-    let mut say = |session: &mut member::Session<_>, clock: &mut Clock, body: Body, end| {
-        let envelope = session.seal(&body)?;
-        clock.before(end)?;
-        send_frame(&mut output, &envelope, LARGEST_MESSAGE)
-    };
-    let end = session.end;
-    say(&mut session, &mut clock, Body::Ready, window.end.min(end))?;
-    for expected in [Body::text("synthetic greeting"), Body::Close] {
-        let envelope = peer.frame(LARGEST_MESSAGE, &mut clock, end)?;
-        if session.open(&envelope, &mut clock)? != expected {
-            return Err(Refused);
-        }
-        if expected != Body::Close {
-            say(&mut session, &mut clock, Body::text("synthetic reply"), end)?;
-        }
-    }
-
-    let close_end = clock
-        .read()?
-        .unix
-        .checked_add(CLOSE_WAIT)
-        .ok_or(Refused)?
-        .min(end);
-    say(&mut session, &mut clock, Body::Close, close_end)?;
-    drop(session);
-    send(&mut output, &[HALF_CLOSE])?;
-    peer.end(&mut clock, close_end)
+    script.converse(session, &mut clock, &mut peer, &mut output, window.end)
 }
 
 /// `f2`, then the reference as 64 lowercase hex digits.

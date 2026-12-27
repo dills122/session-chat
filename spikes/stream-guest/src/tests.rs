@@ -256,7 +256,7 @@ fn the_sealed_request_opens_only_in_its_exact_context() {
 
 /// What the test host does differently from the profile.
 #[derive(Default)]
-struct Change {
+pub struct Change {
     group_id: Option<Vec<u8>>,
     leaf_from: i64,
     expiry: i64,
@@ -266,14 +266,14 @@ struct Change {
     flip: Option<usize>,
 }
 
-struct Table {
-    clock: Clock,
-    limits: Limits,
+pub struct Table {
+    pub clock: Clock,
+    pub limits: Limits,
     end: u64,
 }
 
 impl Table {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let mut clock = Clock::start().unwrap();
         let issued = clock.read().unwrap().unix;
         let limits = Limits {
@@ -288,7 +288,7 @@ impl Table {
         }
     }
 
-    fn join(
+    pub fn join(
         &mut self,
         change: Change,
     ) -> Result<(
@@ -478,6 +478,44 @@ fn messages_follow_one_exact_sequence() {
         .unwrap();
     let commit = body::wrap(&[7; 16], end, &commit).unwrap();
     assert!(guest.open(&commit, &mut table.clock).is_err());
+}
+
+#[test]
+fn only_the_exact_invocations_are_accepted() {
+    let accepts = |line: &[&str]| {
+        let arguments: Vec<_> = line.iter().map(std::ffi::OsString::from).collect();
+        crate::script(&arguments).is_some()
+    };
+    assert!(accepts(&["--child-guest"]));
+    for count in ["1", "2", "3", "4", "5", "6", "7", "8"] {
+        assert!(accepts(&["--dialogue-guest", count, "host"]));
+        assert!(accepts(&["--dialogue-guest", count, "guest"]));
+    }
+    for count in [
+        "", "0", "9", "10", "01", "+1", "-1", " 1", "1 ", "1\n", "1.0", "0x1", "\u{661}", "host",
+    ] {
+        assert!(!accepts(&["--dialogue-guest", count, "host"]), "{count:?}");
+    }
+    for closer in ["", "Host", "GUEST", "host ", "hos", "guests", "both", "1"] {
+        assert!(!accepts(&["--dialogue-guest", "1", closer]), "{closer:?}");
+    }
+    for line in [
+        &[][..],
+        &["--child-host"],
+        &["--child-guest", "1"],
+        &["--child-guest", "1", "host"],
+        &["--dialogue-guest"],
+        &["--dialogue-guest", "1"],
+        &["--dialogue-guest", "host", "1"],
+        &["--dialogue-guest", "1", "host", ""],
+        &["--dialogue-guest=1", "host"],
+        &["--dialogue-host", "1", "host"],
+        &["--dialogue", "1", "host"],
+        &["--dialogue-guests", "1", "host"],
+        &["", "--dialogue-guest", "1", "host"],
+    ] {
+        assert!(!accepts(line), "{line:?}");
+    }
 }
 
 #[test]

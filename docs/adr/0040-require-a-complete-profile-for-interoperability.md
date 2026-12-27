@@ -62,8 +62,11 @@ The experiment cannot substitute for independent clients or recovery tests.
 
 A separate [guest](../../spikes/stream-guest/README.md), written from the
 documents without the existing client's source, has completed the same script
-with the unchanged host. It covers the guest role only and shares the MLS
-library and provider. This decision stays proposed, and
+with the unchanged host. A separate [host](../../spikes/stream-host/README.md),
+also written from the documents, has completed it with the unchanged guest and
+with that separate guest. Each covers one role only. All use the same MLS library,
+provider and Ed25519 library, on one computer and with two fixed scripts. These runs
+do not decide what counts as independent. This decision stays proposed, and
 [#514](https://github.com/dills122/session-chat/issues/514) stays open.
 
 The pair grants no storage right to the guest and identifies nobody. The shared

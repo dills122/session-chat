@@ -41,7 +41,7 @@ uses (2,2) in memory. Neither profile accepts the other.
 | Protected request | Join schema 1, encryption suite 1 in PSK mode | [Cryptographic profile](PROTECTED_CAPABILITY_JOIN_V1.md#cryptographic-profile) |
 | Admission | Mode 1, proof version 1, bound to the exact KeyPackage | [ADR 0009](../adr/0009-bind-admission-to-the-mls-key-package.md) |
 | Membership | MLS 1.0, ciphersuite 1, Basic credential, two members | [ADR 0012](../adr/0012-select-mls-rs-for-the-phase-1-laboratory.md) |
-| Welcome and messages | Opaque envelope v1 | [ADR 0005](../adr/0005-use-deterministic-cbor-for-v2-wire-objects.md) |
+| Welcome and messages | Opaque envelope v1 | [Layout](../../crates/session-protocol/README.md#version-1-opaque-envelope), with the encoding rules in [ADR 0005](../adr/0005-use-deterministic-cbor-for-v2-wire-objects.md) |
 | Application protocol | Value 1, no message body defined | [Code points](PROTECTED_CAPABILITY_JOIN_V1.md#code-point-registry) |
 | Transport value | 1, local memory | [Code points](PROTECTED_CAPABILITY_JOIN_V1.md#code-point-registry) |
 
@@ -399,16 +399,24 @@ asks for G1–G6 to be settled together under new values. The proposed
 for one synthetic script with separate host and guest processes on one
 computer. In the example both roles use the same implementation. The guest
 cannot inspect the unsent Commit or every private GroupSecrets field.
-**G5 remains open.** There are no complete vectors.
+**G5 remains open.** [Synthetic examples](fixtures/local-stream-v1/README.md)
+now cover the unencrypted (2,2) structures, one KeyPackage, message order and
+times. There are no complete vectors: no sealed request, Welcome or message.
 
-One [independent guest](../../spikes/stream-guest/README.md) has completed that
-script with the unchanged host, in a recorded run on macOS. It shares no Session Chat code
-but uses the same MLS library, provider and Ed25519 library. There is no
-independent host, so [#514](https://github.com/dills122/session-chat/issues/514)
-stays open and ADR 0040 stays proposed. To repeat it, follow
-[Build and run](../../spikes/stream-guest/README.md#build-and-run).
+One [independent guest](../../spikes/stream-guest/README.md) and one
+[independent host](../../spikes/stream-host/README.md) have each completed that
+script with the unchanged example, and with each other. Later builds
+of the same programs also completed a [fixed dialogue](../../spikes/stream-interop/README.md#dialogue-script)
+of up to eight rounds. These were
+[recorded runs on macOS](../../spikes/stream-interop/README.md#evidence), on one
+computer. Both share no Session Chat code but use the same MLS library, provider
+and Ed25519 library, so agreement says little about those. This does not complete
+the profile's [evidence list](LOCAL_STREAM_PROFILE_V1.md#evidence-before-any-claim).
+[#514](https://github.com/dills122/session-chat/issues/514) stays open and
+ADR 0040 stays proposed. To repeat the runs, use the
+[local demonstration](../../spikes/stream-interop/DEMO.md).
 
-Neither experiment adopts a profile. The gaps above stay open for (1,1) and
+None of these experiments adopts a profile. The gaps above stay open for (1,1) and
 every network.
 
 ## Proposed rules, not in force
