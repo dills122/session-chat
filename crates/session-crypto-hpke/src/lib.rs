@@ -15,7 +15,7 @@ use mls_rs_crypto_hpke::hpke::Hpke;
 use session_protocol::{
     CapabilityInvitationClaims, CapabilityInvitationV2Claims, CapabilityJoinRequest,
     MAX_SIGNED_INVITATION_BYTES, ProtectedJoinRequest, SecretCapability,
-    SignedCapabilityInvitationV2,
+    SignedCapabilityInvitationV2, TransportProfile,
 };
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -169,6 +169,11 @@ impl GeneratedCapabilityInvitationV2 {
         &self,
         sink: &mut S,
     ) -> Result<(), InvitationOpeningContextPersistenceError<S::Error>> {
+        if self.invitation.transport_profile() != TransportProfile::LocalMemory {
+            return Err(InvitationOpeningContextPersistenceError::Protection(
+                JoinProtectionError::Rejected,
+            ));
+        }
         let invitation = Zeroizing::new(self.invitation.encode_canonical().map_err(|error| {
             InvitationOpeningContextPersistenceError::Protection(protocol_error(error))
         })?);
@@ -288,6 +293,9 @@ pub fn verify_invitation_host(
     host: &[u8; 32],
     signature: &[u8; 64],
 ) -> Result<(), JoinProtectionError> {
+    if invitation.transport_profile() != TransportProfile::LocalMemory {
+        return Err(JoinProtectionError::Rejected);
+    }
     VerifyingKey::from_bytes(invitation.inviter_verifying_key())
         .and_then(|key| {
             key.verify_strict(
@@ -312,11 +320,26 @@ impl AwsLcInvitationJoinProtector {
             handoff_host: Some(host),
         }
     }
-}
 
-impl InvitationJoinProtector for AwsLcInvitationJoinProtector {
-    fn generate_capability_invitation(
+    /// Generate a fresh, memory-only (2,2) invitation without a terminal handoff.
+    pub fn generate_local_stream_invitation(
         &self,
+        issued_at_unix_seconds: u64,
+        expires_at_unix_seconds: u64,
+    ) -> Result<GeneratedCapabilityInvitationV2, JoinProtectionError> {
+        if self.handoff_host.is_some() {
+            return Err(JoinProtectionError::Rejected);
+        }
+        self.generate_for(
+            TransportProfile::LocalStream,
+            issued_at_unix_seconds,
+            expires_at_unix_seconds,
+        )
+    }
+
+    fn generate_for(
+        &self,
+        profile: TransportProfile,
         issued_at_unix_seconds: u64,
         expires_at_unix_seconds: u64,
     ) -> Result<GeneratedCapabilityInvitationV2, JoinProtectionError> {
@@ -357,8 +380,15 @@ impl InvitationJoinProtector for AwsLcInvitationJoinProtector {
         )
         .map_err(protocol_error)?;
         let signing_key = SigningKey::from_bytes(&signing_seed);
-        let invitation =
-            SignedCapabilityInvitationV2::sign(claims, &signing_key).map_err(protocol_error)?;
+        let invitation = match profile {
+            TransportProfile::LocalMemory => {
+                SignedCapabilityInvitationV2::sign(claims, &signing_key)
+            }
+            TransportProfile::LocalStream => {
+                SignedCapabilityInvitationV2::sign_local_stream(claims, &signing_key)
+            }
+        }
+        .map_err(protocol_error)?;
 
         let host_signature = self.handoff_host.map(|host| {
             signing_key
@@ -370,6 +400,20 @@ impl InvitationJoinProtector for AwsLcInvitationJoinProtector {
             invitation,
             private_key: generated_hpke.into_private_key(),
         })
+    }
+}
+
+impl InvitationJoinProtector for AwsLcInvitationJoinProtector {
+    fn generate_capability_invitation(
+        &self,
+        issued_at_unix_seconds: u64,
+        expires_at_unix_seconds: u64,
+    ) -> Result<GeneratedCapabilityInvitationV2, JoinProtectionError> {
+        self.generate_for(
+            TransportProfile::LocalMemory,
+            issued_at_unix_seconds,
+            expires_at_unix_seconds,
+        )
     }
 
     fn restore_capability_invitation(
@@ -417,6 +461,57 @@ impl InvitationJoinProtector for AwsLcInvitationJoinProtector {
         invitation: &SignedCapabilityInvitationV2,
         request: &CapabilityJoinRequest,
     ) -> Result<ProtectedJoinRequest, JoinProtectionError> {
+        Self::seal_for(TransportProfile::LocalMemory, invitation, request)
+    }
+
+    fn open_capability_request(
+        &self,
+        private_key: &InvitationHpkePrivateKey,
+        invitation: &SignedCapabilityInvitationV2,
+        protected: &ProtectedJoinRequest,
+    ) -> Result<OpenedCapabilityJoinRequest, JoinProtectionError> {
+        Self::open_for(
+            TransportProfile::LocalMemory,
+            private_key,
+            invitation,
+            protected,
+        )
+    }
+}
+
+impl AwsLcInvitationJoinProtector {
+    /// Seal a proposed local-stream request with the signed (2,2) HPKE info.
+    pub fn seal_local_stream_request(
+        &self,
+        invitation: &SignedCapabilityInvitationV2,
+        request: &CapabilityJoinRequest,
+    ) -> Result<ProtectedJoinRequest, JoinProtectionError> {
+        Self::seal_for(TransportProfile::LocalStream, invitation, request)
+    }
+
+    /// Open only a proposed (2,2) request, with no alternate-profile retry.
+    pub fn open_local_stream_request(
+        &self,
+        private_key: &InvitationHpkePrivateKey,
+        invitation: &SignedCapabilityInvitationV2,
+        protected: &ProtectedJoinRequest,
+    ) -> Result<OpenedCapabilityJoinRequest, JoinProtectionError> {
+        Self::open_for(
+            TransportProfile::LocalStream,
+            private_key,
+            invitation,
+            protected,
+        )
+    }
+
+    fn seal_for(
+        profile: TransportProfile,
+        invitation: &SignedCapabilityInvitationV2,
+        request: &CapabilityJoinRequest,
+    ) -> Result<ProtectedJoinRequest, JoinProtectionError> {
+        if invitation.transport_profile() != profile {
+            return Err(JoinProtectionError::Rejected);
+        }
         validate_inner_context(invitation, request)?;
 
         let hpke = hpke()?;
@@ -453,13 +548,14 @@ impl InvitationJoinProtector for AwsLcInvitationJoinProtector {
         .map_err(protocol_error)
     }
 
-    fn open_capability_request(
-        &self,
+    fn open_for(
+        profile: TransportProfile,
         private_key: &InvitationHpkePrivateKey,
         invitation: &SignedCapabilityInvitationV2,
         protected: &ProtectedJoinRequest,
     ) -> Result<OpenedCapabilityJoinRequest, JoinProtectionError> {
-        if protected.invitation_id() != invitation.invitation_id()
+        if invitation.transport_profile() != profile
+            || protected.invitation_id() != invitation.invitation_id()
             || protected.invitation_key_id() != invitation.invitation_key_id()
         {
             return Err(JoinProtectionError::Rejected);
@@ -491,8 +587,11 @@ impl InvitationJoinProtector for AwsLcInvitationJoinProtector {
                 .open(Some(&aad), protected.ciphertext())
                 .map_err(coarse_provider_error)?,
         );
-        let request = CapabilityJoinRequest::decode_canonical(&plaintext)
-            .map_err(|_| JoinProtectionError::Rejected)?;
+        let request = match profile {
+            TransportProfile::LocalMemory => CapabilityJoinRequest::decode_canonical(&plaintext),
+            TransportProfile::LocalStream => CapabilityJoinRequest::decode_local_stream(&plaintext),
+        }
+        .map_err(|_| JoinProtectionError::Rejected)?;
         validate_inner_context(invitation, &request)?;
         Ok(OpenedCapabilityJoinRequest {
             request,
@@ -524,7 +623,8 @@ fn validate_inner_context(
     invitation: &SignedCapabilityInvitationV2,
     request: &CapabilityJoinRequest,
 ) -> Result<(), JoinProtectionError> {
-    if request.invitation_id() != invitation.invitation_id()
+    if request.transport_profile() != invitation.transport_profile()
+        || request.invitation_id() != invitation.invitation_id()
         || request.join_challenge() != invitation.join_challenge()
         || request.invitation_key_id() != invitation.invitation_key_id()
         || request.intended_verifier() != invitation.inviter_verifying_key()
@@ -670,6 +770,72 @@ mod tests {
 
         CapabilityJoinRequest::new(invitation, request, mls, endpoint)
             .expect("fixture inner request is valid")
+    }
+
+    #[test]
+    fn local_stream_info_is_required_to_authenticate_the_ciphertext() {
+        let protector = AwsLcInvitationJoinProtector::new();
+        let generated = protector
+            .generate_local_stream_invitation(ISSUED_AT, ISSUED_AT + 600)
+            .unwrap();
+        let signed = generated.invitation();
+        let end = ISSUED_AT + 120;
+        let request = CapabilityJoinRequest::new_local_stream(
+            InvitationJoinBinding::new(
+                *signed.invitation_id(),
+                *signed.join_challenge(),
+                *signed.invitation_key_id(),
+                *signed.inviter_verifying_key(),
+            )
+            .unwrap(),
+            JoinRequestBinding::new([1; 16], ISSUED_AT, end, [2; 32]).unwrap(),
+            MlsKeyPackageBinding::new([3; 32], vec![4], [5; 32], *signed.inviter_verifying_key())
+                .unwrap(),
+            LocalWelcomeDepositEndpoint::new_local_stream(
+                [6; 16],
+                [7; 16],
+                DepositCapability::new([8; 32]).unwrap(),
+                end,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(protector.seal_capability_request(signed, &request).is_err());
+        let protected = protector
+            .seal_local_stream_request(signed, &request)
+            .unwrap();
+        let key = generated.private_key();
+        assert!(
+            protector
+                .open_capability_request(key, signed, &protected)
+                .is_err()
+        );
+        let opened = protector
+            .open_local_stream_request(key, signed, &protected)
+            .unwrap();
+        assert!(opened.request() == &request);
+
+        let mut info = hpke_info(signed);
+        let start = INFO_DOMAIN.len();
+        assert_eq!(&info[start..start + 10], &[0, 2, 0, 1, 0, 1, 0, 2, 0, 2]);
+        let ciphertext = HpkeCiphertext {
+            kem_output: protected.encapsulated_key().to_vec(),
+            ciphertext: protected.ciphertext().to_vec(),
+        };
+        let id = psk_id(signed);
+        for (application, transport) in [(2, 2), (1, 2), (2, 1), (1, 1)] {
+            info[start + 7] = application;
+            info[start + 9] = transport;
+            let result = hpke().unwrap().open(
+                &ciphertext,
+                &key.provider_key(),
+                &HpkePublicKey::from(signed.hpke_recipient_public_key().to_vec()),
+                &info,
+                Some(HpkePsk::new(&id, signed.capability().expose_secret())),
+                Some(&protected.aad_canonical().unwrap()),
+            );
+            assert_eq!(result.is_ok(), (application, transport) == (2, 2));
+        }
     }
 
     #[test]

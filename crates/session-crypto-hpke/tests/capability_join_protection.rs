@@ -251,6 +251,19 @@ fn provider_generates_every_secret_and_identifier_for_invitation_v2() {
 }
 
 #[test]
+fn local_stream_opening_context_never_reaches_the_storage_sink() {
+    let generated = AwsLcInvitationJoinProtector::new()
+        .generate_local_stream_invitation(ISSUED_AT, ISSUED_AT + 600)
+        .unwrap();
+    let mut sink = MemoryOpeningContextSink {
+        canonical_invitation: None,
+        private_key: None,
+    };
+    assert!(generated.persist_opening_context(&mut sink).is_err());
+    assert!(sink.canonical_invitation.is_none() && sink.private_key.is_none());
+}
+
+#[test]
 fn generated_invitation_round_trips_through_bounded_storage_parts() {
     let protector = AwsLcInvitationJoinProtector::new();
     let generated = protector

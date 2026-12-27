@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use ed25519_dalek::SigningKey;
 use session_crypto_hpke::{GeneratedCapabilityInvitationV2, InvitationHpkePrivateKey};
 use session_protocol::{
-    CapabilityInvitationClaims, SignedCapabilityInvitation, SignedCapabilityInvitationV2, WireError,
+    CapabilityInvitationClaims, SignedCapabilityInvitation, SignedCapabilityInvitationV2,
+    TransportProfile, WireError,
 };
 use thiserror::Error;
 
@@ -268,11 +269,38 @@ impl InvitationRegistry {
         now_unix_seconds: u64,
     ) -> Result<IssuedCapabilityInvitationV2, InvitationLifecycleError> {
         let invitation = generated.invitation();
+        if invitation.transport_profile() != TransportProfile::LocalMemory {
+            return Err(InvitationLifecycleError::DescriptorMismatch);
+        }
         self.validate_time_values(
             invitation.issued_at_unix_seconds(),
             invitation.expires_at_unix_seconds(),
             now_unix_seconds,
         )?;
+        self.record_v2(generated, now_unix_seconds)
+    }
+
+    /// Record one freshly signed (2,2) invitation in memory. `unix` is the issue
+    /// reading, while `now` is guarded by the elapsed clock.
+    pub fn issue_local_stream(
+        &mut self,
+        generated: GeneratedCapabilityInvitationV2,
+        unix: u64,
+        now: u64,
+    ) -> Result<IssuedCapabilityInvitationV2, InvitationLifecycleError> {
+        if generated.invitation().issued_at_unix_seconds() != unix {
+            return Err(InvitationLifecycleError::DescriptorMismatch);
+        }
+        self.validate_local_stream(generated.invitation(), unix, now)?;
+        self.record_v2(generated, now)
+    }
+
+    fn record_v2(
+        &mut self,
+        generated: GeneratedCapabilityInvitationV2,
+        now_unix_seconds: u64,
+    ) -> Result<IssuedCapabilityInvitationV2, InvitationLifecycleError> {
+        let invitation = generated.invitation();
         self.insert_record(
             *invitation.invitation_id(),
             invitation.expires_at_unix_seconds(),
@@ -317,6 +345,48 @@ impl InvitationRegistry {
             now_unix_seconds,
         )?;
         Ok(ValidatedCapabilityInvitationV2(invitation))
+    }
+
+    /// Authenticate a proposed stream invitation without creating a reservation.
+    pub fn validate_local_stream_descriptor(
+        &self,
+        encoded_invitation: &[u8],
+        unix: u64,
+        now: u64,
+    ) -> Result<ValidatedCapabilityInvitationV2, InvitationLifecycleError> {
+        let invitation =
+            SignedCapabilityInvitationV2::decode_and_verify_local_stream(encoded_invitation)?;
+        self.validate_local_stream(&invitation, unix, now)?;
+        Ok(ValidatedCapabilityInvitationV2(invitation))
+    }
+
+    fn validate_local_stream(
+        &self,
+        invitation: &SignedCapabilityInvitationV2,
+        unix: u64,
+        now: u64,
+    ) -> Result<(), InvitationLifecycleError> {
+        let issue = invitation.issued_at_unix_seconds();
+        let end = invitation.expires_at_unix_seconds();
+        // Also require the exact leaf interval to be representable before contact.
+        if invitation.transport_profile() != TransportProfile::LocalStream
+            || !matches!(now.checked_sub(unix), Some(0..=2))
+            || issue
+                .checked_sub(5)
+                .and_then(|start| start.checked_add(3600))
+                .is_none()
+            || issue
+                > unix
+                    .checked_add(self.policy.maximum_future_skew_seconds.min(5))
+                    .ok_or(InvitationLifecycleError::InvalidLocalStream)?
+            || end <= now
+            || !end
+                .checked_sub(issue)
+                .is_some_and(|length| length <= self.policy.maximum_lifetime_seconds.min(600))
+        {
+            return Err(InvitationLifecycleError::InvalidLocalStream);
+        }
+        Ok(())
     }
 
     /// Reserves a locally issued invitation for one validated admission request.
@@ -372,6 +442,9 @@ impl InvitationRegistry {
         join_request_id: [u8; JOIN_REQUEST_ID_BYTES],
         now_unix_seconds: u64,
     ) -> Result<InvitationReservation, InvitationLifecycleError> {
+        if invitation.invitation().transport_profile() != TransportProfile::LocalMemory {
+            return Err(InvitationLifecycleError::DescriptorMismatch);
+        }
         if join_request_id.iter().all(|byte| *byte == 0) {
             return Err(InvitationLifecycleError::ZeroJoinRequestId);
         }
@@ -380,6 +453,29 @@ impl InvitationRegistry {
             invitation.invitation().expires_at_unix_seconds(),
             now_unix_seconds,
         )?;
+        self.reserve_validated_v2(invitation, join_request_id)
+    }
+
+    /// Reserve only after authenticating the exact (2,2) request and MLS package.
+    pub fn reserve_local_stream_after_admission(
+        &mut self,
+        invitation: &ValidatedCapabilityInvitationV2,
+        join_request_id: [u8; JOIN_REQUEST_ID_BYTES],
+        unix: u64,
+        now: u64,
+    ) -> Result<InvitationReservation, InvitationLifecycleError> {
+        self.validate_local_stream(invitation.invitation(), unix, now)?;
+        if join_request_id.iter().all(|byte| *byte == 0) {
+            return Err(InvitationLifecycleError::ZeroJoinRequestId);
+        }
+        self.reserve_validated_v2(invitation, join_request_id)
+    }
+
+    fn reserve_validated_v2(
+        &mut self,
+        invitation: &ValidatedCapabilityInvitationV2,
+        join_request_id: [u8; JOIN_REQUEST_ID_BYTES],
+    ) -> Result<InvitationReservation, InvitationLifecycleError> {
         let invitation_id = *invitation.invitation_id();
         let record = self
             .records
@@ -616,6 +712,10 @@ pub enum InvitationLifecycleError {
     /// The signed wire object failed canonical parsing or authentication.
     #[error("invitation protocol validation failed: {0}")]
     Protocol(#[from] WireError),
+
+    /// Profile, time or hard lifetime bounds for the local experiment failed.
+    #[error("local stream invitation refused")]
+    InvalidLocalStream,
 
     /// The configured maximum lifetime cannot be zero.
     #[error("maximum invitation lifetime must be greater than zero")]
