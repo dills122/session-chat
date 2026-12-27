@@ -433,18 +433,13 @@ impl PipeReader {
     pub(super) fn wait_for_retry_writer(
         &mut self,
         case_deadline: Instant,
-        first: bool,
+        last_ack: Option<Checkpoint>,
     ) -> Result<(), SessionCtlError> {
         const WRITER_WAIT: Duration = Duration::from_secs(2);
         let deadline = Instant::now()
             .checked_add(WRITER_WAIT)
             .ok_or_else(|| stage("L2 case timeout"))?;
-        let timeout = if first {
-            "L2 retry writer startup timeout"
-        } else {
-            "L2 retry writer checkpoint timeout"
-        };
-        self.receive(deadline.min(case_deadline), timeout)?;
+        self.receive(deadline.min(case_deadline), retry_writer_timeout(last_ack))?;
         if self.eof {
             return Err(stage("L2 output frame"));
         }
@@ -514,6 +509,30 @@ impl PipeReader {
             Err(RecvTimeoutError::Disconnected) => Err(stage("L2 output disconnected")),
             Err(RecvTimeoutError::Timeout) => Err(stage(timeout_stage)),
         }
+    }
+}
+
+fn retry_writer_timeout(last_ack: Option<Checkpoint>) -> &'static str {
+    use Checkpoint::*;
+    macro_rules! ack {
+        ($phase:literal) => {
+            concat!("L2 retry writer checkpoint timeout (last ACK ", $phase, ")")
+        };
+    }
+    match last_ack {
+        None => "L2 retry writer startup timeout",
+        Some(InviterBeforeBegin | JoinerBeforeBegin) => ack!("before begin"),
+        Some(InviterAfterGroupUpsert | JoinerAfterGroupUpsert) => ack!("after group upsert"),
+        Some(InviterAfterEpochInsert | JoinerAfterEpochInsert) => ack!("after epoch insert"),
+        Some(InviterAfterEpochUpdate | JoinerAfterEpochUpdate) => ack!("after epoch update"),
+        Some(InviterAfterJoinInsert) => ack!("after join insert"),
+        Some(InviterAfterReservationConsumed) => ack!("after reservation consumed"),
+        Some(JoinerAfterCommitInsert) => ack!("after commit insert"),
+        Some(JoinerBeforeKeyPackageDelete) => ack!("before KeyPackage delete"),
+        Some(JoinerAfterKeyPackageDelete) => ack!("after KeyPackage delete"),
+        Some(InviterBeforeCommit | JoinerBeforeCommit) => ack!("before commit"),
+        Some(InviterAfterCommitReturn | JoinerAfterCommitReturn) => ack!("after commit return"),
+        Some(InviterBeforeShadowFinalize) => ack!("before shadow finalize"),
     }
 }
 
