@@ -13,9 +13,8 @@ Only [Build and run](#build-and-run) and [Evidence](#evidence) came later.
 
 ## Build and run
 
-**This host is on the local branch `codex/independent-stream-host` only.** Run
-from the workspace root of that branch with the pinned dependencies already
-available. No account, credential or network is needed.
+Run from the workspace root with the pinned dependencies already available. No
+account, credential or network is needed.
 
 ```sh
 cargo build -j 2 --locked --offline --manifest-path spikes/stream-host/Cargo.toml

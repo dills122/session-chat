@@ -403,14 +403,18 @@ cannot inspect the unsent Commit or every private GroupSecrets field.
 now cover the unencrypted (2,2) structures, one KeyPackage, message order and
 times. There are no complete vectors: no sealed request, Welcome or message.
 
-One [independent guest](../../spikes/stream-guest/README.md) has completed that
-script with the unchanged host, in a recorded run on macOS. It shares no Session Chat code
-but uses the same MLS library, provider and Ed25519 library. There is no
-independent host, so [#514](https://github.com/dills122/session-chat/issues/514)
-stays open and ADR 0040 stays proposed. To repeat it, follow
-[Build and run](../../spikes/stream-guest/README.md#build-and-run).
+One [independent guest](../../spikes/stream-guest/README.md) and one
+[independent host](../../spikes/stream-host/README.md) have each completed that
+script with the unchanged example, and with each other. These were
+[recorded runs on macOS](../../spikes/stream-interop/README.md#evidence), on one
+computer. Both share no Session Chat code but use the same MLS library, provider
+and Ed25519 library, so agreement says little about those. This does not complete
+the profile's [evidence list](LOCAL_STREAM_PROFILE_V1.md#evidence-before-any-claim).
+[#514](https://github.com/dills122/session-chat/issues/514) stays open and
+ADR 0040 stays proposed. To repeat the runs, use the
+[local demonstration](../../spikes/stream-interop/DEMO.md).
 
-Neither experiment adopts a profile. The gaps above stay open for (1,1) and
+None of these experiments adopts a profile. The gaps above stay open for (1,1) and
 every network.
 
 ## Proposed rules, not in force

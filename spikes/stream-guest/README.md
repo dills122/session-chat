@@ -296,8 +296,9 @@ Both sides share the MLS library, so agreement there says little.
 - The guest does not know the host's ready end. It sends `ready` at once.
 - Buffers that this crate owns are cleared on drop where they hold secrets. Library copies,
   swap and a watchdog exit are not covered. **No secure erasure claim.**
-- Each script is fixed. Other texts and crossing messages are not exercised, and a
-  guest that closes first has met only the small test host.
+- Each script is fixed. Other texts and crossing messages are not exercised. A guest
+  that closes first has met the small test host and, in the [launcher's
+  record](../stream-interop/README.md#dialogue), the original host.
 - No storage, recovery, durable guest, network or real person comparing values.
 - Windows can report that a stream is a pipe but not that it is anonymous.
   Rust itself creates child pipes there with random names.
