@@ -17,6 +17,10 @@ use crate::wire::{self, Fault, Refused, Result};
 
 /// Covers launch, every phase and both exits. It can only end a run.
 const LIMIT: Duration = Duration::from_secs(15);
+/// The role check before a `pair` run has its own limit.
+const ROLE_LIMIT: Duration = Duration::from_secs(5);
+/// The exit status for an argument that a child does not support.
+const USAGE: i32 = 2;
 /// After a failure, time for closed pipes to end the children by themselves.
 const GRACE: Duration = Duration::from_millis(500);
 const POLL: Duration = Duration::from_millis(5);
@@ -363,27 +367,32 @@ pub fn attempt(
     })
 }
 
-/// A separate guest must not also be a host. This catches the original example
-/// or a rebuilt copy of it. It says nothing about shared source.
-pub fn refuses_host_role(guest: &Path) -> bool {
-    let Ok((mut process, mut ports)) = Process::spawn(guest, "--child-host") else {
+/// A separate guest must reject the host role as a usage error, before it reads
+/// a pipe. This catches the original example, a rebuilt copy of it or another
+/// client with both roles. It says nothing about shared source.
+///
+/// The pipes stay open and empty. A real host then waits for its opt-in, while
+/// closed pipes would make it exit silently as well.
+pub fn rejects_host_role(guest: &Path) -> bool {
+    let start = Instant::now();
+    let Ok((mut process, ports)) = Process::spawn(guest, "--child-host") else {
         return false;
     };
-    // It may already have ended, so a failed write is not a result.
-    let _ = ports.control.write_all(wire::OPT_IN);
-    drop(ports.control);
-    drop(ports.input);
+    let Ports {
+        control: _control,
+        input: _input,
+        mut output,
+    } = ports;
     let (sender, receiver) = mpsc::sync_channel(1);
     thread::spawn(move || {
-        let _ = sender.send(wire::eof(&mut ports.output));
+        let _ = sender.send(wire::eof(&mut output));
     });
-    let start = Instant::now();
-    let limit = Duration::from_secs(5);
-    if !matches!(receiver.recv_timeout(limit), Ok(Ok(()))) {
+    let left = ROLE_LIMIT.saturating_sub(start.elapsed());
+    if !matches!(receiver.recv_timeout(left), Ok(Ok(()))) {
         return false;
     }
-    while !process.ended() && start.elapsed() < limit {
+    while !process.ended() && start.elapsed() < ROLE_LIMIT {
         thread::sleep(POLL);
     }
-    process.code().is_some_and(|code| code != 0)
+    process.code() == Some(USAGE)
 }

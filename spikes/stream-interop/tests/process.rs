@@ -2,9 +2,9 @@
 //! behavior from its own file name, because a child gets no other input.
 use std::{
     env, fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, exit},
     thread,
     time::{Duration, Instant},
 };
@@ -29,6 +29,23 @@ fn stub() -> io::Result<()> {
                 beat.write_all(&[0])?;
                 thread::sleep(Duration::from_millis(20));
             }
+        }
+        // The rest are guests that are asked for the host role.
+        Some("usage") => exit(2),
+        Some("silent-ten") => exit(10),
+        Some("noisy-usage") => {
+            out.write_all(&[0])?;
+            out.flush()?;
+            exit(2)
+        }
+        // A real host waits like this, then refuses when its pipes close.
+        Some("waits-ten") => {
+            io::stdin().read_to_end(&mut Vec::new())?;
+            exit(10)
+        }
+        Some("waits-usage") => {
+            io::stdin().read_to_end(&mut Vec::new())?;
+            exit(2)
         }
         _ => Ok(()),
     }
@@ -104,7 +121,19 @@ fn main() {
     refused("guest that acts as host", run, "host role", 10);
     let run = launch(&[launcher, &exits], "pair");
     refused("guest that accepts any role", run, "host role", 5);
-    // The launcher itself refuses both roles, so only the attempt fails.
+    for name in ["silent-ten", "noisy-usage"] {
+        let run = launch(&[launcher, &copy(name)], "pair");
+        refused(name, run, "host role", 5);
+    }
+    // These end only when their pipes close, which must not happen in time.
+    for name in ["waits-ten", "waits-usage"] {
+        let run = launch(&[launcher, &copy(name)], "pair");
+        assert!(run.1 >= Duration::from_secs(5), "{name}: closed early");
+        refused(name, run, "host role", 8);
+    }
+    // Exactly 2 without output passes the check, so only the attempt fails.
+    let run = launch(&[launcher, &copy("usage")], "pair");
+    refused("exact usage refusal", run, "pair agree: FAILED", 5);
     let run = launch(&[&exits, launcher], "pair");
     refused("guest that never starts", run, "pair agree: FAILED", 5);
 

@@ -14,7 +14,7 @@ use std::{
     process::ExitCode,
 };
 
-use run::{Case, GuestCodes, attempt, refuses_host_role};
+use run::{Case, GuestCodes, attempt, rejects_host_role};
 
 const USAGE: &str = "\
 usage: stream-interop pair HOST GUEST [--test CASE|all]
@@ -100,8 +100,10 @@ fn main() -> ExitCode {
                 say("pair: FAILED before launch | the two files could not be told apart");
                 return ExitCode::FAILURE;
             }
-            if !refuses_host_role(guest) {
-                say("pair: FAILED before launch | the guest file did not refuse the host role");
+            if !rejects_host_role(guest) {
+                say(
+                    "pair: FAILED before launch | the guest file did not reject the host role as a usage error",
+                );
                 return ExitCode::FAILURE;
             }
             (
