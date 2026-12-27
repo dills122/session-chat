@@ -517,3 +517,35 @@ fn only_the_exact_invocations_are_accepted() {
         assert!(!accepts(line), "{line:?}");
     }
 }
+
+#[test]
+fn a_crash_or_a_stall_is_not_a_refusal() {
+    use crate::{ENDED, JOIN_FAILED, NO_RESULT, NOT_STARTED, supervise};
+    use std::{
+        sync::atomic::{AtomicU8, Ordering},
+        thread,
+        time::Duration,
+    };
+
+    let long = Duration::from_secs(10);
+    assert_eq!(supervise(|_| Ok(()), long), 0);
+    assert_eq!(supervise(|_| Err(Refused), long), NOT_STARTED);
+    for reached in [JOIN_FAILED, ENDED] {
+        let refuse = move |phase: &AtomicU8| {
+            phase.store(reached, Ordering::SeqCst);
+            Err(Refused)
+        };
+        assert_eq!(supervise(refuse, long), reached);
+        let crash = move |phase: &AtomicU8| {
+            phase.store(reached, Ordering::SeqCst);
+            panic!("test crash")
+        };
+        assert_eq!(supervise(crash, long), NO_RESULT);
+        let stall = move |phase: &AtomicU8| {
+            phase.store(reached, Ordering::SeqCst);
+            thread::sleep(Duration::from_secs(1));
+            Err(Refused)
+        };
+        assert_eq!(supervise(stall, Duration::from_millis(50)), NO_RESULT);
+    }
+}

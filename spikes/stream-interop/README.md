@@ -93,8 +93,8 @@ are the same in every mode.
 | --- | --- | --- |
 | `agree` | Nothing | Both close cleanly |
 | `no-permission` | Sends zero bytes instead of the opt-in | Both stop before any output |
-| `damaged-invitation` | Changes the last bit of the invitation | Guest stops before any output, host refuses |
-| `truncated-invitation` | Ends the control pipe one byte early | Same |
+| `damaged-invitation` | Changes the last bit of the invitation, and keeps the control pipe open | Guest stops before any output, host refuses |
+| `truncated-invitation` | Ends the control pipe one byte early | Guest stops before any output, host refuses |
 | `damaged-request` | Changes the last bit of the request | Host refuses without a prompt, guest gives no comparison |
 | `wrong-comparison` | Changes the first digit | Host refuses, no Welcome |
 | `damaged-welcome` | Changes the last bit of the Welcome frame | Host committed, guest did not join |
@@ -136,6 +136,10 @@ child exited first. No such order may be reported.
 
 A comparison needs only the mode, case, row, commits and file hashes. Never add
 frame bytes, lengths, challenges, comparisons, timings or paths.
+
+A case passes only if its fault was really delivered and is the only reason to stop. A
+guest that accepts the damaged invitation must not be stopped by an early end of
+control. `truncated-welcome` fails if the host ends without sending a Welcome.
 
 ### Checking the launcher
 
@@ -293,7 +297,9 @@ The `pair` guest column is the independent guest's published contract. The
 original shares one numbering between its two roles. A separate host uses the
 host column. The launcher never accepts one guest's numbers in the other mode.
 
-Any other status fails the run.
+Any other status fails the run. The independent guest reports a crash or its own
+watchdog as 20. The original in either role and the separate host report theirs as 1.
+So none of these can pass as a refusal.
 
 ### Limits
 

@@ -138,6 +138,8 @@ pub fn relay(
 ) -> Result<bool> {
     loop {
         let Some(first) = next(&mut from)? else {
+            // Without a Welcome there was nothing to cut short.
+            require(!matches!(fault, Fault::TruncateWelcome))?;
             return Ok(false);
         };
         if first == FINISH {
@@ -267,6 +269,26 @@ mod tests {
         let (result, output, count) = run(&message(1).repeat(4), MESSAGE_LIMIT);
         assert!(result.is_err());
         assert_eq!((output, count), (message(1).repeat(3), 3));
+    }
+
+    #[test]
+    fn a_truncated_welcome_needs_a_welcome() {
+        let cut = |input: &[u8]| {
+            let (mut output, frames) = (Vec::new(), AtomicUsize::new(0));
+            let fault = Fault::TruncateWelcome;
+            let done = std::sync::mpsc::channel().0;
+            let limits = Limits {
+                first: WELCOME_LIMIT,
+                frames: 3,
+            };
+            let result = relay(input, &mut output, limits, &frames, fault, &done);
+            (result.ok(), output, frames.into_inner())
+        };
+        assert_eq!(
+            cut(&message(9)),
+            (Some(false), message(9)[..12].to_vec(), 0)
+        );
+        assert_eq!(cut(&[]), (None, Vec::new(), 0));
     }
 
     #[test]

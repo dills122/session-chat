@@ -1,7 +1,8 @@
 //! Runs the real launcher against children that misbehave. The stub picks its
 //! behavior from its own file name, because a child gets no other input.
 use std::{
-    env, fs,
+    env,
+    fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output, exit},
@@ -12,7 +13,7 @@ use std::{
 
 const LAUNCHER: &str = env!("CARGO_BIN_EXE_stream-interop");
 
-const STUBS: [&str; 20] = [
+const STUBS: [&str; 22] = [
     "exits",
     "flood",
     "stall",
@@ -33,9 +34,68 @@ const STUBS: [&str; 20] = [
     "talks-long-host",
     "talks-long-guest",
     "talks-unfinished",
+    "careless-guest",
+    "missing-welcome",
 ];
 
+/// The control pipe, which a child inherits as its standard error.
+fn control() -> io::Result<File> {
+    #[cfg(unix)]
+    let owned = std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?;
+    #[cfg(windows)]
+    let owned = std::os::windows::io::AsHandle::as_handle(&io::stderr()).try_clone_to_owned()?;
+    Ok(File::from(owned))
+}
+
+fn send(bytes: &[u8]) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    out.write_all(bytes)?;
+    out.flush()
+}
+
+const STUB_FRAME: [u8; 5] = [0, 0, 0, 1, 7];
+
+/// Both roles with one-byte objects. As a guest it accepts any invitation, and
+/// stops only if its control pipe has already ended.
+fn careless_guest(host: bool) -> io::Result<()> {
+    let mut control = control()?;
+    control.read_exact(&mut [0; 16])?;
+    if host {
+        send(&[0xf1, 0, 1, 7])?;
+        io::stdin().read_to_end(&mut Vec::new())?;
+        exit(11)
+    }
+    control.read_exact(&mut [0; 3])?;
+    let (sender, more) = mpsc::channel();
+    thread::spawn(move || sender.send(control.read(&mut [0])));
+    if more.recv_timeout(Duration::from_millis(500)).is_ok() {
+        exit(10)
+    }
+    send(&STUB_FRAME)?;
+    exit(11)
+}
+
+/// Both roles with one-byte objects. As a host it commits, then sends no Welcome.
+fn missing_welcome(host: bool) -> io::Result<()> {
+    let mut control = control()?;
+    control.read_exact(&mut [0; 16])?;
+    if host {
+        send(&[0xf1, 0, 1, 7])?;
+        io::stdin().read_exact(&mut [0; STUB_FRAME.len()])?;
+        send(&[&[0xf3][..], &[7; 32]].concat())?;
+        control.read_to_end(&mut Vec::new())?;
+        exit(12)
+    }
+    control.read_exact(&mut [0; 3])?;
+    send(&STUB_FRAME)?;
+    control.read_to_end(&mut Vec::new())?;
+    send(&[&[0xf2][..], &[b'0'; 64]].concat())?;
+    io::stdin().read_to_end(&mut Vec::new())?;
+    exit(13)
+}
+
 fn stub() -> io::Result<()> {
+    let host = env::args().any(|arg| arg == "--child-host");
     let program = env::current_exe()?;
     let mut out = io::stdout().lock();
     match program.file_stem().and_then(|name| name.to_str()) {
@@ -70,7 +130,7 @@ fn stub() -> io::Result<()> {
         // Records whether its role check sent any permission, then fails that
         // check, so that no run with a real opt-in follows.
         Some("tells" | "tells-pair") => {
-            let size = control_pipe()?.read(&mut [0])?;
+            let size = control()?.read(&mut [0])?;
             fs::File::create(program.with_file_name(format!("told-{size}")))?;
             exit(3)
         }
@@ -96,6 +156,8 @@ fn stub() -> io::Result<()> {
             // Without permission, or without a peer, it has not started.
             exit(imitate(name, host, frames).map_or(10, |()| 0))
         }
+        Some("careless-guest") => careless_guest(host),
+        Some("missing-welcome") => missing_welcome(host),
         _ => Ok(()),
     }
 }
@@ -105,7 +167,7 @@ fn stub() -> io::Result<()> {
 fn imitate(name: &str, host: bool, frames: usize) -> io::Result<()> {
     const FRAME: [u8; 5] = [0, 0, 0, 1, 7];
     let (mut peer, mut out) = (io::stdin(), io::stdout().lock());
-    let mut control = control_pipe()?;
+    let mut control = control()?;
     control.read_exact(&mut [0; 16])?;
     if host {
         let (sender, first) = mpsc::channel();
@@ -147,17 +209,12 @@ fn imitate(name: &str, host: bool, frames: usize) -> io::Result<()> {
     Ok(())
 }
 
-/// Standard error is an input for a child.
-fn control_pipe() -> io::Result<fs::File> {
-    #[cfg(unix)]
-    let owned = std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?;
-    #[cfg(windows)]
-    let owned = std::os::windows::io::AsHandle::as_handle(&io::stderr()).try_clone_to_owned()?;
-    Ok(fs::File::from(owned))
-}
-
 fn launch(args: &[&Path], mode: &str) -> (Output, Duration) {
     launch_with(args, mode, &[])
+}
+
+fn launch_case(args: &[&Path], mode: &str, case: &str) -> (Output, Duration) {
+    launch_with(args, mode, &["--test", case])
 }
 
 fn launch_with(args: &[&Path], mode: &str, script: &[&str]) -> (Output, Duration) {
@@ -319,6 +376,25 @@ fn labels_need_the_right_roles(folder: &Path, copy: &(impl Fn(&str) -> PathBuf +
     }
 }
 
+/// Each fault must be delivered, and must be the only reason to stop.
+fn faults_are_delivered(copy: &(impl Fn(&str) -> PathBuf + Sync)) {
+    for (name, case, text) in [
+        (
+            "careless-guest",
+            "damaged-invitation",
+            "refused at invitation",
+        ),
+        (
+            "missing-welcome",
+            "truncated-welcome",
+            "refused at messages",
+        ),
+    ] {
+        let run = launch_case(&[&copy(name)], "self-control", case);
+        refused(name, run, text, 5);
+    }
+}
+
 fn dialogues_need_every_frame(launcher: &Path, copy: &(impl Fn(&str) -> PathBuf + Sync)) {
     let talks = copy("talks");
     // Passing controls, at both ends of the range and with both closers.
@@ -437,6 +513,7 @@ fn main() {
         scope.spawn(|| reverse_checks_both_roles(&folder, launcher, &copy));
         scope.spawn(|| pair_checks_the_guest(&folder, launcher, &copy));
         scope.spawn(|| labels_need_the_right_roles(&folder, &copy));
+        scope.spawn(|| faults_are_delivered(&copy));
         scope.spawn(|| dialogues_need_every_frame(launcher, &copy));
     });
 

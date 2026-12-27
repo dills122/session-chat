@@ -45,6 +45,7 @@ const USAGE: u8 = 2;
 const NOT_STARTED: u8 = 10;
 const JOIN_FAILED: u8 = 11;
 const ENDED: u8 = 12;
+const NO_RESULT: u8 = 20;
 
 const OPT_IN: &[u8] = b"local-stream-2-2";
 const COMPARE: u8 = 0xf2;
@@ -61,16 +62,22 @@ fn main() -> ExitCode {
         return ExitCode::from(USAGE);
     };
 
+    ExitCode::from(supervise(move |phase| run(phase, &script), WATCHDOG))
+}
+
+/// Only a refusal that `work` returns gives its phase. A crash, a stall or a
+/// failed start is a fault of this program and must not look like a refusal.
+fn supervise(work: impl FnOnce(&AtomicU8) -> Result<()> + Send + 'static, limit: Duration) -> u8 {
     let phase = Arc::new(AtomicU8::new(NOT_STARTED));
     let (done, outcome) = mpsc::channel();
     let shared = Arc::clone(&phase);
     let started = thread::Builder::new().spawn(move || {
-        let _ = done.send(run(&shared, &script));
+        let _ = done.send(work(&shared));
     });
-    // The watchdog. A stalled or panicked run ends in its current phase.
-    match started.map(|_| outcome.recv_timeout(WATCHDOG)) {
-        Ok(Ok(Ok(()))) => ExitCode::SUCCESS,
-        _ => ExitCode::from(phase.load(Ordering::SeqCst)),
+    match started.map(|_| outcome.recv_timeout(limit)) {
+        Ok(Ok(Ok(()))) => 0,
+        Ok(Ok(Err(Refused))) => phase.load(Ordering::SeqCst),
+        _ => NO_RESULT,
     }
 }
 

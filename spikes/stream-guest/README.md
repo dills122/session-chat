@@ -137,8 +137,11 @@ when it was written.
 | 10 | Not started. Refused before any peer output. |
 | 11 | Join failed. **The host may have committed.** |
 | 12 | Ended. Joined, then any other end. |
+| 20 | No result. The run crashed or reached the 15-second watchdog. **The host may have committed.** |
 
-No other diagnostic exists. The code names the phase and never the reason.
+Codes 10 to 12 mean that the guest itself refused. They name the phase and never the
+reason. A crash or a stall is a fault and not a refusal, so 20 names no phase. No
+other diagnostic exists.
 
 ## Dialogue extension
 
@@ -241,8 +244,8 @@ Each direction has its own counter.
 
 **Time** follows the [one clock rule](../../docs/specs/LOCAL_STREAM_PROFILE_V1.md#one-clock-rule).
 A refusal for unknown time is final. The clock is read again after every wait
-and just before every effect. A 15-second watchdog may end the run sooner and
-never extends a limit.
+and just before every effect. A 15-second watchdog may end the run sooner,
+with status 20, and never extends a limit.
 
 ## Evidence
 
@@ -252,7 +255,7 @@ history. A squashed merge would leave them out of `master`.
 
 | Item | Value |
 | --- | --- |
-| Guest source | `0f30a7f`, committed before its first run against the host. The [dialogue extension](#dialogue-extension) is later and has its own results. |
+| Guest source | `0f30a7f`, committed before its first run against the host. Changed once since for this script, in `c823f22`, to report a crash or its watchdog as 20. The [dialogue extension](#dialogue-extension) is separate and has its own results. |
 | First host | `local_stream` example at `30d9117`, unmodified |
 | Second host | The same example at `bf8be41`, merged here without edits |
 | Launcher | `e6b0341`, by a separate author |
@@ -270,6 +273,9 @@ history. A squashed merge would leave them out of `master`.
   also accepted a host that refused silently. The unchanged guest passes the stricter
   check in `cecb880`, and `--test all` with it, 10 of 10. The original host, a copy
   and a separate build of it each fail that check when given as the guest.
+- Before `aa026ab` the launcher could also count two undelivered faults as refusals, and
+  a crashed guest looked like one. With `aa026ab` and `c823f22`, `--test all` passes 10 of 10
+  with the host at `12019d9`, and 16 guest tests pass.
 - 25 of 25 further fresh pairs passed with the first host.
 - 15 guest tests passed. They use a small test peer written from the same
   documents, with each refusal beside a passing control. They cover the
