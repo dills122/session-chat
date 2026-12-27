@@ -8,7 +8,37 @@ It adopts nothing. [ADR 0040](../../docs/adr/0040-require-a-complete-profile-for
 stays proposed. It is one role only, so it does not close
 [#514](https://github.com/dills122/session-chat/issues/514).
 
-This page is the contract. It was committed before the source.
+This page is the contract. It was committed before the source, at `7252a01`.
+Only [Build and run](#build-and-run) and [Evidence](#evidence) came later.
+
+## Build and run
+
+From the workspace root, with the pinned dependencies already available. Each
+program has its own lockfile. The [launcher](../stream-interop/README.md) starts
+both and is the only supported parent.
+
+```sh
+cargo build -j 2 --locked --offline -p sessionctl --example local_stream
+cargo build -j 2 --locked --offline --manifest-path spikes/stream-guest/Cargo.toml
+cargo build -j 2 --locked --offline --manifest-path spikes/stream-interop/Cargo.toml --target-dir target/stream-interop
+
+LAUNCHER="$PWD/target/stream-interop/debug/stream-interop"
+HOST="$PWD/target/debug/examples/local_stream"
+GUEST="$PWD/spikes/stream-guest/target/debug/stream-guest"
+"$LAUNCHER" pair "$HOST" "$GUEST"
+"$LAUNCHER" pair "$HOST" "$GUEST" --test all
+```
+
+Check the guest alone:
+
+```sh
+cargo test -j 2 --locked --offline --manifest-path spikes/stream-guest/Cargo.toml
+cargo clippy -j 2 --locked --offline --manifest-path spikes/stream-guest/Cargo.toml --all-targets -- -D warnings
+cargo tree --locked --offline --manifest-path spikes/stream-guest/Cargo.toml --target all
+```
+
+The tree must name no Session Chat crate. The root workspace and its
+automated checks do not include this one.
 
 ## Sources
 
@@ -38,7 +68,7 @@ application or test. The workspace must never depend on one.
 
 The CBOR and MLS readers parse bytes. They perform no cryptography.
 
-## Running it
+## Interface
 
 ```text
 stream-guest --child-guest
@@ -133,6 +163,35 @@ Each direction has its own counter.
 A refusal for unknown time is final. The clock is read again after every wait
 and just before every effect. A 15-second watchdog may end the run sooner and
 never extends a limit.
+
+## Evidence
+
+Run on 2026-12-26 on macOS arm64 with Rust 1.97.1. Linux and Windows were
+neither built nor run.
+
+| Item | Value |
+| --- | --- |
+| Guest source | `0f30a7f`, committed before its first run against the host. Unchanged since. |
+| Host | `local_stream` example with the source of `30d9117`, unmodified |
+| Launcher | `e6b0341`, by a separate author |
+
+- **First attempt passed.** One invitation, approval, checked Welcome, `ready`,
+  text each way, both closes and both ends of stream.
+- `--test all` passed 10 of 10: eight refusals between two normal runs.
+- 25 of 25 further fresh pairs passed.
+- 15 guest tests passed. They use a small test peer written from the same
+  documents, with each refusal beside a passing control. They cover the
+  published wire examples, foreign pairs with a valid signature, every
+  invitation byte, the time boundaries and clock histories, the HPKE context,
+  Welcomes for another or a second recipient, group mismatches, and skipped,
+  repeated, reordered and reflected messages.
+- A named pipe, a device, a wrong opt-in, bad lengths, a (1,1) invitation and a
+  silent parent each ended with 10 and no output. Wrong arguments ended with 2.
+
+This is part of [item 3](../../docs/specs/LOCAL_STREAM_PROFILE_V1.md#evidence-before-any-claim)
+in the profile's list: one role, one script, one computer. The second client has
+never acted as host. There is no broken client per rule and no captured vector.
+Both sides share the MLS library, so agreement there says little.
 
 ## Known limits
 

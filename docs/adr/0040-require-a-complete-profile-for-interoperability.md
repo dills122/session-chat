@@ -60,6 +60,12 @@ implementation in both roles. This leaves the decision proposed. Existing
 (1,1) entry points, the terminal and durable stores must still refuse (2,2).
 The experiment cannot substitute for independent clients or recovery tests.
 
+A separate [guest](../../spikes/stream-guest/README.md), written from the
+documents without the existing client's source, has completed the same script
+with the unchanged host. It covers the guest role only and shares the MLS
+library and provider. This decision stays proposed, and
+[#514](https://github.com/dills122/session-chat/issues/514) stays open.
+
 The pair grants no storage right to the guest and identifies nobody. The shared
 lifetime ceiling for all profiles is decided separately in
 [ADR 0041](0041-cap-total-leafnode-lifetime.md).
