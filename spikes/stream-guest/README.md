@@ -13,8 +13,13 @@ Only [Build and run](#build-and-run) and [Evidence](#evidence) came later.
 
 ## Build and run
 
-From the workspace root, with the pinned dependencies already available. Each
-program has its own lockfile. The [launcher](../stream-interop/README.md) starts
+**This guest and its launcher are on the local branch
+`codex/independent-stream-guest` only.** They are not published, so these paths
+do not exist in other checkouts.
+
+Run from the workspace root of that branch, with the pinned dependencies already
+available. No account, credential or network is needed. Each program has its own
+lockfile. The [launcher](../stream-interop/README.md) starts
 both and is the only supported parent.
 
 ```sh
@@ -28,6 +33,12 @@ GUEST="$PWD/spikes/stream-guest/target/debug/stream-guest"
 "$LAUNCHER" pair "$HOST" "$GUEST"
 "$LAUNCHER" pair "$HOST" "$GUEST" --test all
 ```
+
+Each call starts two fresh processes and a new session. To use a host that is
+already built, set `HOST` to its absolute path and skip the first build. The
+private control bytes between launcher and child are laboratory only and are
+defined in the [launcher's control boundary](../stream-interop/README.md#control-boundary),
+not in the profile.
 
 Check the guest alone:
 

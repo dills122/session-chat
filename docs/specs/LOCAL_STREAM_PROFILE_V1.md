@@ -106,7 +106,9 @@ another process can open by name. Logs, prompts and results must go elsewhere.
 
 **Frame.** A 4-byte big-endian length, then that many bytes. A frame holds
 exactly one canonical object. Check the length before allocating. Zero, too
-large, cut short or left over is a failure.
+large, cut short or left over is a failure. Envelope v1 below is the
+[five-item array](../../crates/session-protocol/README.md#version-1-opaque-envelope)
+in the `session-protocol` README.
 
 | # | Sender | Object | Largest object, bytes | Receiver stops waiting at |
 | ---: | --- | --- | ---: | --- |
