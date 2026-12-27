@@ -397,10 +397,19 @@ interoperability. That needs two independent implementations of one profile
 asks for G1–G6 to be settled together under new values. The proposed
 [local stream profile](LOCAL_STREAM_PROFILE_V1.md) addresses G1–G4 and G6
 for one synthetic script with separate host and guest processes on one
-computer. Both roles use the same implementation. The guest cannot inspect
-the unsent Commit or every private GroupSecrets field. **G5 remains open.**
-There are no independent clients or complete vectors. The experiment adopts
-no profile and leaves the gaps above open for (1,1) and every network.
+computer. In the example both roles use the same implementation. The guest
+cannot inspect the unsent Commit or every private GroupSecrets field.
+**G5 remains open.** There are no complete vectors.
+
+One [independent guest](../../spikes/stream-guest/README.md) has completed that
+script with the unchanged host, in a recorded run on macOS. It shares no Session Chat code
+but uses the same MLS library, provider and Ed25519 library. There is no
+independent host, so [#514](https://github.com/dills122/session-chat/issues/514)
+stays open and ADR 0040 stays proposed. To repeat it, follow
+[Build and run](../../spikes/stream-guest/README.md#build-and-run).
+
+Neither experiment adopts a profile. The gaps above stay open for (1,1) and
+every network.
 
 ## Proposed rules, not in force
 

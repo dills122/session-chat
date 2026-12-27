@@ -407,8 +407,10 @@ not hide metadata, prove an operator's behavior or identify the host.
 
 The [local stream profile](specs/LOCAL_STREAM_PROFILE_V1.md) would let two
 headless clients on one computer test the full exchange with synthetic data.
-The opt-in in-memory experiment uses one implementation for both roles.
-It has these assumptions and limits:
+The opt-in in-memory example uses one implementation for both roles. A
+[second guest](../spikes/stream-guest/README.md) shares no Session Chat code
+with it.
+The profile has these assumptions and limits:
 
 - **Trust the local launcher.** It owns the anonymous pipes, keeps the
   invitation and guest comparison on private controls and must isolate
@@ -421,6 +423,10 @@ It has these assumptions and limits:
   hung child can prevent readiness or clean closure. Bound shutdown and
   require both closes and EOF. A crash leaves no authoritative result.
 
+- **Two clients can share one fault.** The second guest reads the wire and
+  the joined tree with its own code and seals its request with another HPKE
+  library. MLS, its AWS-LC provider and Ed25519 are the same on both sides.
+  A flaw there, or in the documents, passes unnoticed.
 - **The stream authenticates nobody.** Whoever holds the other end can send
   bytes or cut it. The parent process, the operating system and equally
   privileged programs can read it. MLS and HPKE protect content, not metadata.

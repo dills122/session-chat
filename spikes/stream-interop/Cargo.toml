@@ -1,0 +1,28 @@
+[package]
+name = "stream-interop"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standard library only. The launcher must stay free of cryptography and of
+# every Session Chat crate.
+[dependencies]
+
+[workspace]
+
+# The process checks start this test executable as a misbehaving child.
+[[test]]
+name = "process"
+harness = false
+
+# Match the main workspace: no silent wrap in a release build.
+[profile.release]
+overflow-checks = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
