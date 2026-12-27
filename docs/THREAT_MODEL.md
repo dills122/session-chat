@@ -410,7 +410,7 @@ headless clients on one computer test the full exchange with synthetic data.
 The opt-in in-memory example uses one implementation for both roles. A
 [second guest](../spikes/stream-guest/README.md) shares no Session Chat code
 with it.
-It has these assumptions and limits:
+The profile has these assumptions and limits:
 
 - **Trust the local launcher.** It owns the anonymous pipes, keeps the
   invitation and guest comparison on private controls and must isolate

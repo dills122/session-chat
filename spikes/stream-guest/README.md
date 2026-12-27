@@ -195,6 +195,8 @@ Both sides share the MLS library, so agreement there says little.
 
 ## Known limits
 
+- Host, guest and documents come from one project. Separate code can still share
+  a misreading.
 - **Neither side's identity is verified.** A replaced invitation is still valid.
 - The parent, the operating system and equally privileged programs can read
   the pipes. The guest can check that a stream is a pipe, not who holds it.
