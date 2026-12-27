@@ -5,7 +5,7 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Output, exit},
+    process::{Command, Output, Stdio, exit},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -13,6 +13,7 @@ use std::{
 
 const LAUNCHER: &str = env!("CARGO_BIN_EXE_stream-interop");
 
+/// Every file name that `stub` knows, and `exits` for the default.
 const STUBS: [&str; 26] = [
     "exits",
     "flood",
@@ -40,6 +41,15 @@ const STUBS: [&str; 26] = [
     "late-host",
     "late-guest",
     "talks-late",
+];
+
+/// These also exist as the same program with other contents, as a rebuilt copy
+/// would be.
+const REBUILT: [&str; 4] = [
+    "talks",
+    "talks-only-host",
+    "talks-only-guest",
+    "talks-strict",
 ];
 
 /// The control pipe, which a child inherits as its standard error.
@@ -349,6 +359,18 @@ const REFUSALS: [&str; 9] = [
 /// One late exit fails every refusal. An ordinary conversation, in either
 /// script, keeps the full time.
 fn late_exits_fail_every_refusal(copy: &(impl Fn(&str) -> PathBuf + Sync)) {
+    // The launcher hides why a child did not start, so first start both late
+    // stubs directly. Without pipes they end at once.
+    for name in ["late-host", "late-guest"] {
+        let mut stub = Command::new(copy(name));
+        stub.arg("--child-host").stdin(Stdio::null());
+        stub.stdout(Stdio::null()).stderr(Stdio::null());
+        let status = stub
+            .status()
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(status.code(), Some(0), "{name}");
+        println!("process {name} starts ... ok");
+    }
     thread::scope(|scope| {
         for name in ["late-host", "late-guest"] {
             let stub = copy(name);
@@ -463,25 +485,10 @@ fn pair_checks_the_guest(folder: &Path, launcher: &Path, copy: &(impl Fn(&str) -
 }
 
 /// Children that complete every phase, so only the role checks can refuse.
-fn labels_need_the_right_roles(folder: &Path, copy: &(impl Fn(&str) -> PathBuf + Sync)) {
-    // The same program with other contents, as a rebuilt copy would be.
-    let folder = folder.join("rebuilt");
-    fs::create_dir(&folder).expect("folder");
-    for name in [
-        "talks",
-        "talks-only-host",
-        "talks-only-guest",
-        "talks-strict",
-    ] {
-        let path = folder.join(copy(name).file_name().expect("name"));
-        fs::copy(copy(name), &path).expect("copy");
-        let mut file = fs::OpenOptions::new()
-            .append(true)
-            .open(&path)
-            .expect("open");
-        file.write_all(&[0]).expect("append");
-    }
-    let rebuilt = |name: &str| folder.join(copy(name).file_name().expect("name"));
+fn labels_need_the_right_roles(
+    rebuilt: &(impl Fn(&str) -> PathBuf + Sync),
+    copy: &(impl Fn(&str) -> PathBuf + Sync),
+) {
     let script = ["--dialogue", "1", "guest"];
     let guest_text = "guest file did not refuse the host role";
     let host_text = "host file did not refuse the guest role";
@@ -612,11 +619,21 @@ fn main() {
     }
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{}", std::process::id()));
     fs::create_dir_all(&folder).expect("folder");
-    // Prepared before any of them runs. macOS may refuse to start a file that
-    // was rewritten after it ran.
-    let copy = |name: &str| folder.join(format!("{name}{}", env::consts::EXE_SUFFIX));
+    // Copy every stub before any child starts. On Linux a child that is being
+    // started briefly holds each open file, and a file that is still open for
+    // writing cannot be run. That probably stopped some late guests in CI. macOS
+    // may refuse to start a file that was rewritten after it ran.
+    let file = |name: &str| format!("{name}{}", env::consts::EXE_SUFFIX);
+    let copy = |name: &str| folder.join(file(name));
+    let rebuilt = |name: &str| folder.join("rebuilt").join(file(name));
     for name in STUBS {
         fs::copy(env::current_exe().expect("self"), copy(name)).expect("copy");
+    }
+    fs::create_dir(folder.join("rebuilt")).expect("folder");
+    for name in REBUILT {
+        fs::copy(copy(name), rebuilt(name)).expect("copy");
+        let file = fs::OpenOptions::new().append(true).open(rebuilt(name));
+        file.expect("open").write_all(&[0]).expect("append");
     }
     let (exits, flood, stall) = (copy("exits"), copy("flood"), copy("stall"));
     let launcher = Path::new(LAUNCHER);
@@ -646,7 +663,7 @@ fn main() {
     thread::scope(|scope| {
         scope.spawn(|| reverse_checks_both_roles(&folder, launcher, &copy));
         scope.spawn(|| pair_checks_the_guest(&folder, launcher, &copy));
-        scope.spawn(|| labels_need_the_right_roles(&folder, &copy));
+        scope.spawn(|| labels_need_the_right_roles(&rebuilt, &copy));
         scope.spawn(|| faults_are_delivered(&copy));
         scope.spawn(|| dialogues_need_every_frame(launcher, &copy));
     });
