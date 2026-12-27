@@ -41,7 +41,7 @@ uses (2,2) in memory. Neither profile accepts the other.
 | Protected request | Join schema 1, encryption suite 1 in PSK mode | [Cryptographic profile](PROTECTED_CAPABILITY_JOIN_V1.md#cryptographic-profile) |
 | Admission | Mode 1, proof version 1, bound to the exact KeyPackage | [ADR 0009](../adr/0009-bind-admission-to-the-mls-key-package.md) |
 | Membership | MLS 1.0, ciphersuite 1, Basic credential, two members | [ADR 0012](../adr/0012-select-mls-rs-for-the-phase-1-laboratory.md) |
-| Welcome and messages | Opaque envelope v1 | [ADR 0005](../adr/0005-use-deterministic-cbor-for-v2-wire-objects.md) |
+| Welcome and messages | Opaque envelope v1 | [Layout](../../crates/session-protocol/README.md#version-1-opaque-envelope), with the encoding rules in [ADR 0005](../adr/0005-use-deterministic-cbor-for-v2-wire-objects.md) |
 | Application protocol | Value 1, no message body defined | [Code points](PROTECTED_CAPABILITY_JOIN_V1.md#code-point-registry) |
 | Transport value | 1, local memory | [Code points](PROTECTED_CAPABILITY_JOIN_V1.md#code-point-registry) |
 
@@ -399,7 +399,9 @@ asks for G1–G6 to be settled together under new values. The proposed
 for one synthetic script with separate host and guest processes on one
 computer. In the example both roles use the same implementation. The guest
 cannot inspect the unsent Commit or every private GroupSecrets field.
-**G5 remains open.** There are no complete vectors.
+**G5 remains open.** [Synthetic examples](fixtures/local-stream-v1/README.md)
+now cover the unencrypted (2,2) structures, one KeyPackage, message order and
+times. There are no complete vectors: no sealed request, Welcome or message.
 
 One [independent guest](../../spikes/stream-guest/README.md) has completed that
 script with the unchanged host, in a recorded run on macOS. It shares no Session Chat code
