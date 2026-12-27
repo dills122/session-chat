@@ -76,6 +76,9 @@ between two unmodified programs.
 A case passes only if its fault was really delivered and is the only reason to stop. A
 guest that accepts the damaged invitation must not be stopped by an early end of
 control. `truncated-welcome` fails if the host ends without sending a Welcome.
+`no-permission` fails unless both children end within 5 seconds. A child that accepts
+the wrong opt-in then waits for its next input, and can end with the same status when its
+own setup time runs out.
 
 ### Checking the launcher
 
@@ -199,7 +202,8 @@ watchdog as 20, so neither can pass as a refusal.
 - One attempt lasts at most 15 seconds from launch, then both children are killed
   and reaped. Each child also needs its own watchdog of at most 15 seconds, because
   the launcher cannot clean up if it is killed itself.
-- The role check before a `pair` run has its own limit of 5 seconds.
+- The role check before a `pair` run and the `no-permission` case each have a
+  limit of 5 seconds, which covers the exits too.
 - The unchanged host waits four seconds for its approval answer.
 - Any failure ends the attempt at once. Every attempt starts two new processes
   with new pipes. Nothing is retried, resumed or stored.
