@@ -42,6 +42,12 @@ the network. Builds may take up to 30 minutes in total and all runs up to five.
 It takes no message text and shows only Cargo's output, the launcher's status
 lines and the SHA-256 of each program. It decides by exit status alone.
 
+Check the command itself. This builds nothing and starts none of the programs:
+
+```sh
+node --test spikes/stream-interop/demo.test.mjs
+```
+
 To run single cases, build with the commands in the [launcher's
 page](README.md#running-it) and the guest's page, then call the launcher.
 
