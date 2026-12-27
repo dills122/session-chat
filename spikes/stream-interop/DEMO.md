@@ -78,7 +78,7 @@ node docs/specs/fixtures/local-stream-v1/check.mjs
 
 | Part | Exact source |
 | --- | --- |
-| Base, with the published guest, role check and its CI steps | `86bea03` |
+| Base: the original guest PR candidate, not merged or public, with its role check and CI steps | `30aee02` |
 | Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6` |
 | Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369`, source `114d784` |
 | Launcher program | `8ffa6d4`, with later records up to `64af4bb` |

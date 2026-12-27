@@ -405,8 +405,8 @@ times. There are no complete vectors: no sealed request, Welcome or message.
 
 One [independent guest](../../spikes/stream-guest/README.md) and one
 [independent host](../../spikes/stream-host/README.md) have each completed that
-script with the unchanged example, and with each other. The same pairs also
-completed a [fixed dialogue](../../spikes/stream-interop/README.md#dialogue-script)
+script with the unchanged example, and with each other. Later builds
+of the same programs also completed a [fixed dialogue](../../spikes/stream-interop/README.md#dialogue-script)
 of up to eight rounds. These were
 [recorded runs on macOS](../../spikes/stream-interop/README.md#evidence), on one
 computer. Both share no Session Chat code but use the same MLS library, provider

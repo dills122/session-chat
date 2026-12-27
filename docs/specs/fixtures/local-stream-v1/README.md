@@ -109,8 +109,9 @@ layout, expiry, the 47-byte message header and the sizes in the profile matched.
 Nothing was saved. These runs made their own keys and used no example from here.
 
 **Limits.** All readers come from one project and one set of documents, so they
-can share a misreading. The second guest was never run closing first or with
-other texts. Agreement on bytes says nothing about cryptography, networks,
+can share a misreading. In these runs, at `110cdb5`, the second guest never closed
+first and sent no other texts. Later builds have a [separate
+record](../../../../spikes/stream-interop/README.md#dialogue). Agreement on bytes says nothing about cryptography, networks,
 storage or the peer's identity.
 
 ## Still missing for G5
