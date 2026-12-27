@@ -8,7 +8,39 @@ It adopts nothing. [ADR 0040](../../docs/adr/0040-require-a-complete-profile-for
 stays proposed and [#514](https://github.com/dills122/session-chat/issues/514)
 stays open.
 
-This page is the contract. It was committed before the source.
+This page is the contract. It was committed before the source, at `e57738e`.
+Only [Build and run](#build-and-run) and [Evidence](#evidence) came later.
+
+## Build and run
+
+**This host is on the local branch `codex/independent-stream-host` only.** Run
+from the workspace root of that branch with the pinned dependencies already
+available. No account, credential or network is needed.
+
+```sh
+cargo build -j 2 --locked --offline --manifest-path spikes/stream-host/Cargo.toml
+cargo build -j 2 --locked --offline --manifest-path spikes/stream-guest/Cargo.toml
+cargo build -j 2 --locked --offline --manifest-path spikes/stream-interop/Cargo.toml --target-dir target/stream-interop
+
+LAUNCHER="$PWD/target/stream-interop/debug/stream-interop"
+HOST="$PWD/spikes/stream-host/target/debug/stream-host"
+GUEST="$PWD/spikes/stream-guest/target/debug/stream-guest"
+"$LAUNCHER" pair "$HOST" "$GUEST"
+"$LAUNCHER" pair "$HOST" "$GUEST" --test all
+```
+
+Check the host alone:
+
+```sh
+cargo test -j 2 --locked --offline --manifest-path spikes/stream-host/Cargo.toml
+cargo clippy -j 2 --locked --offline --manifest-path spikes/stream-host/Cargo.toml --all-targets -- -D warnings
+cargo tree --locked --offline --manifest-path spikes/stream-host/Cargo.toml --target all
+```
+
+The tree must name no Session Chat crate. The root workspace and its automated
+checks do not include this one. `cargo test` links the program again with
+test-only library features, so its file hash changes. Run `cargo build` last
+before you record a hash.
 
 ## Sources
 
@@ -130,6 +162,51 @@ These are readings, not decisions. Each stricter reading refuses more.
 6. **Failed invitation write.** The parent may have part of it, so the status is
    11 and not 10.
 7. **Windows** can report that a handle is a pipe but not that it is anonymous.
+
+## Evidence
+
+Run on 2026-12-27 on macOS arm64 with Rust 1.97.1. Linux and Windows were
+neither built nor run.
+
+| Item | Value |
+| --- | --- |
+| Host source | `1a2cbf3`, committed before its first run against any other program. Unchanged since. |
+| Host file | SHA-256 `98c509eac5e48f7b4b011b29303d1d0f297909a9893faae5baa122b29aaca9ec`, debug build |
+| Guest | [`stream-guest`](../stream-guest/README.md), source as at `110cdb5`, unmodified |
+| Launcher | [`stream-interop`](../stream-interop/README.md), source as at `110cdb5`, unmodified, `pair` mode |
+
+- **First attempt passed.** One invitation, approval, checked Welcome, `ready`,
+  text each way, both closes and both ends of stream.
+- `--test all` passed 10 of 10: eight refusals between two normal runs.
+- 25 of 25 further fresh pairs passed.
+- 58 host tests passed. They use a small test guest written from the same
+  documents, with its own CBOR writer and `hpke` 0.14.1 for sealing. They cover the
+  published wire examples, every request field and byte, foreign pairs, the
+  KeyPackage rules, each deadline at its last live second and first refusal, the
+  published clock histories, one-shot approval, policy refusal at each
+  step, message order, and what is reported before and after commit.
+- 58 broken variants of the host, each with one rule removed or moved, were run
+  against these tests. 53 fail a test. Four of those first passed and led to
+  stricter tests, without a source change. The other five remove a check that a
+  second check repeats: the digit count, a zero identity, an empty frame, and the
+  fixed message header beside the sender and data check. Removing that last pair
+  together fails a test. The variants were a one-time scratch run and are not kept.
+
+Both programs in this pair were written from the documents, without the existing
+client's source. They share the MLS library and provider, so agreement there says
+little about MLS. This is one script on one computer and does not complete the
+profile's [evidence list](../../docs/specs/LOCAL_STREAM_PROFILE_V1.md#evidence-before-any-claim).
+
+### Not shown by these runs
+
+- The existing client's guest has not run against this host.
+- `peer.is_silent` and the matching control check see only bytes that have already
+  arrived. A byte in flight at that moment is caught later, or not before commit.
+- The script is fixed. Longer or crossing conversations are tested only against
+  the test guest, inside one process.
+- Buffers that this crate owns are cleared on drop where they hold secrets. Growing
+  buffers, library copies, swap and a watchdog exit are not covered.
+- A weak leaf key is refused by a library call that no test reaches.
 
 ## Not covered
 

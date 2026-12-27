@@ -171,10 +171,15 @@ fn request_times_pass_and_refuse_at_each_boundary() {
     assert!(times(599, 500, 600), "invitation's last second");
     assert!(!times(599, 500, 601), "outlives the invitation");
     assert!(!times(600, 500, 600), "invitation ended");
-    assert!(
-        !verify(at(0), |a| a.issued = I - 1),
-        "before the invitation"
-    );
+    let before = |second: u64| {
+        verify(at(0), |a| {
+            a.issued = I - second;
+            a.expires = I + 100;
+            a.endpoint_expires = a.expires;
+        })
+    };
+    assert!(before(0));
+    assert!(!before(1), "issued before the invitation");
     assert!(!times(10, 20, 20), "empty lifetime");
 }
 
@@ -218,6 +223,11 @@ fn only_the_closed_key_package_is_accepted() {
     assert!(!closed(|p| p.not_before -= 1));
     assert!(!closed(|p| p.not_before += 1));
     assert!(!closed(|p| p.lifetime -= 1));
+    assert!(!closed(|p| {
+        // Only the start moves. The end stays exact.
+        p.not_before += 1;
+        p.lifetime -= 1;
+    }));
     assert!(!closed(|p| p.lifetime += 1));
     assert!(!closed(|p| p.suites.push(CipherSuite::P256_AES128)));
     assert!(!closed(|p| p.extension = Some(0xff01)));
@@ -239,6 +249,23 @@ fn a_valid_package_from_someone_else_does_not_match_the_claim() {
         a.identity = other.identity;
         a.leaf_key = other.leaf_key;
     }));
+}
+
+#[test]
+fn a_damaged_signature_refuses_even_with_a_matching_reference() {
+    let changed = |from_end: Option<usize>| {
+        verify(at(0), |a| {
+            if let Some(from_end) = from_end {
+                let at = a.key_package.len() - from_end;
+                a.key_package[at] ^= 1;
+            }
+            a.reference = guest::reference(&a.key_package[4..]);
+        })
+    };
+    assert!(changed(None));
+    assert!(!changed(Some(1)), "KeyPackage signature");
+    // Two length bytes, 64 signature bytes and the empty extensions follow it.
+    assert!(!changed(Some(68)), "leaf signature");
 }
 
 fn verified() -> (Issued, Invitation, Guest, Request) {

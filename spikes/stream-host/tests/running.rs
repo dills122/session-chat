@@ -295,7 +295,10 @@ fn a_bad_first_frame_ends_the_run_without_a_prompt() {
         let mut rig = Rig::normal();
         rig.invitation();
         rig.peer(bytes);
+        // The length alone decides. The host must not wait for the rest.
+        let begun = Instant::now();
         rig.ends(false, REFUSED);
+        assert!(begun.elapsed() < Duration::from_secs(5), "{bytes:?}");
     }
     for cut in [0, 3, 4, 50] {
         let mut rig = Rig::normal();
