@@ -70,6 +70,12 @@ For the other direction, give a host-only program first and the original second:
 
 Two separate programs run together with `pair "$SEPARATE_HOST" "$GUEST"`.
 
+Any mode can run one [dialogue](#dialogue-script) instead of the test cases:
+
+```sh
+"$LAUNCHER" pair "$HOST" "$GUEST" --dialogue 3 guest
+```
+
 On Windows the three files end in `.exe`. To test only the launcher, use
 `"$LAUNCHER" self-control "$HOST" --test all`.
 
@@ -131,12 +137,6 @@ child exited first. No such order may be reported.
 A comparison needs only the mode, case, row, commits and file hashes. Never add
 frame bytes, lengths, challenges, comparisons, timings or paths.
 
-### A second script
-
-Only the script below exists. A second one would need its own name, frame counts,
-expected rows and agreed way to select it in both programs. It must not
-change the cases or results of this one.
-
 ### Checking the launcher
 
 ```sh
@@ -148,14 +148,52 @@ The tests cover frame limits, forwarding, control removal, and children that exi
 early, write too much, stall or accept the wrong role. They need no host or guest.
 The root workspace and its automated checks do not include this crate.
 
+## Dialogue script
+
+`--dialogue N CLOSER` comes last and replaces `--test`. `N` is one digit from `1`
+to `8`. `CLOSER` is `host` or `guest`. Anything else is a usage error. It is one
+normal run with more messages. The ten cases above never use it.
+
+Both children must implement it. The [original](../../apps/sessionctl/README.md#headless-local-stream-lab)
+and each separate program document their own side. The launcher starts them with
+exactly these arguments, always with the same two values:
+
+```text
+--dialogue-host N CLOSER
+--dialogue-guest N CLOSER
+```
+
+These replace `--child-host` and `--child-guest` in the role checks too. A
+program that lacks the script therefore fails and never falls back to the
+other one. Phases, tags, frame sizes, exit statuses and the 15-second limit stay the same.
+
+| Step | Sender | Exact message |
+| --- | --- | --- |
+| Start | Guest | `ready` |
+| Round `i`, from 1 to `N` | Host | text `synthetic question i of N` |
+| Round `i`, from 1 to `N` | Guest | text `synthetic answer i of N` |
+| Close | `CLOSER` | `close`, right after sending or accepting answer `N` |
+| Close | The other side | `close`, after receiving the first one |
+
+A pass needs exactly `N + 2` frames in each direction: the Welcome, `N` questions
+and `close` from the host, and `ready`, `N` answers and `close` from the guest. It
+also needs both `f4` tags, both EOFs and two closed statuses. One frame more is
+never forwarded. One fewer fails the run, whatever the children report.
+
+The launcher counts frames and cannot read them. Texts, their order and the side
+that closed first are checked only by the two children. The launcher does not
+show that they were given the same closer, only that it sent the same arguments.
+Rounds alternate, so crossing texts are not tested.
+
 ## Control boundary
 
 The launcher is trusted. It is the only reviewer, the private channel for the
 invitation and comparison, and the owner of every pipe. Anyone with the same
 operating system privileges can read or change a run.
 
-Each program is started by absolute path with exactly one argument, an empty
-environment, and three anonymous pipes:
+Each program is started by absolute path with its role argument, an empty
+environment, and three anonymous pipes. Only the [dialogue](#dialogue-script)
+adds two more arguments. Arguments are never secret.
 
 | Child handle | Direction | Carries |
 | --- | --- | --- |
@@ -212,7 +250,7 @@ EOF. It then requires EOF on the sender's handle 1. The other direction stays op
 
 The launcher removes every tag. It forwards a frame only after checking its
 length, reading it whole and counting it: one request, then at most three frames
-in each direction. The host's comparison is taken only from phase 7 on the guest's
+in each direction, or `N + 2` in a dialogue. The host's comparison is taken only from phase 7 on the guest's
 own pipe, after phase 5, and only if it has the exact shape. No forwarded frame and
 no host output can become part of that answer except the host's own challenge.
 
@@ -269,6 +307,7 @@ Any other status fails the run.
 - The refusal cases change bytes blindly. A validly signed foreign pair, and
   early, queued or withheld approval, are covered by the original host's own
   tests. **No launcher case covers them for a separate host.**
+- No fault is ever made during a dialogue.
 - No case damages a guest message. The only check of the host after `ready` is
   `guest-trailing-byte`.
 - The original's status for wrong arguments is not 2. It is started only with
