@@ -319,19 +319,28 @@ Any other status fails the run.
 
 ## Evidence
 
-**Interim.** Run on 2026-12-27 on macOS arm64 only, before the separate host's author
-had confirmed that build. No dialogue has run between real clients yet.
+Run on 2026-12-27 on macOS arm64 only. **No dialogue has run between real clients
+yet.**
 
 | File | Source | SHA-256 starts with |
 | --- | --- | --- |
-| Launcher | `abe8408` | `20b01a48305dc00a` |
+| Launcher | `8ffa6d4` | `0db706dad908c80e` |
 | Original | `local_stream` example at `bf8be41` | `40e3cef9f1de8e4a` |
-| Separate host | `1a2cbf3` | `3f78b0cf7e9f0a01` |
+| Separate host, confirmed by its author | `1a2cbf3` | `98c509eac5e48f7b` |
 | Separate guest | `0f30a7f` | `07dfbaa027e5470d` |
 | Separate guest, dialogue build | `114d784` | `355328332b2e2ebd` |
 
 The launcher commit was built here. The other commits are as their builders
-reported them. Every file was unchanged after the runs.
+reported them. Every file was unchanged after the runs. The confirmed host was
+run from a copy with that exact hash, because its build folder had another build
+at the usual path.
+
+An earlier **interim** set used launcher `abe8408` (`20b01a48305dc00a`) and a host
+build that its author had not confirmed (`3f78b0cf7e9f0a01`). It gave the same
+results, including the first `reverse` run and the first run of the two separate
+programs, which both passed on the first attempt. That launcher still had a
+weaker role check in `pair`. It let the separate host through as a guest, and
+only the run itself then failed. `8ffa6d4` refuses it before the run.
 
 | Host | Guest | Mode | Result |
 | --- | --- | --- | --- |
@@ -341,12 +350,12 @@ reported them. Every file was unchanged after the runs.
 | Separate | Separate, both builds | `pair` | All passed |
 
 "All passed" means one normal run, `--test all` with 10 of 10,
-`guest-trailing-byte`, and one more normal run after everything else. The first
-`reverse` run and the first run of the two separate programs passed on the first attempt.
+`guest-trailing-byte`, and one more normal run after everything else.
 
-These wrong combinations failed: the original or the separate guest as a `reverse`
-host, the separate guest as a `reverse` guest, the original or the separate host
-as a `pair` guest, one file twice, and `--dialogue` with builds that lack it.
+These wrong combinations were refused before the run: the original or the separate
+guest as a `reverse` host, the separate guest as a `reverse` guest, the original or
+the separate host as a `pair` guest, and one file twice. In the interim set,
+`--dialogue` failed with builds that lack it.
 
 This shows each role filled by a second program for one fixed script on one
 computer. **It is not an independent cryptographic stack.** All programs use the same
