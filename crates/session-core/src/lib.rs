@@ -177,7 +177,7 @@ impl ValidatedCapabilityInvitationV2 {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum InvitationSchema {
     V1,
-    V2,
+    V2(TransportProfile),
 }
 
 /// Opaque authority to complete or release one invitation reservation.
@@ -209,7 +209,7 @@ impl InvitationRecord {
     }
 
     fn matches_v2(&self, invitation: &SignedCapabilityInvitationV2) -> bool {
-        self.schema == InvitationSchema::V2
+        self.schema == InvitationSchema::V2(invitation.transport_profile())
             && self.expires_at_unix_seconds == invitation.expires_at_unix_seconds()
             && self.inviter_verifying_key == *invitation.inviter_verifying_key()
             && self.signature == *invitation.signature()
@@ -306,7 +306,7 @@ impl InvitationRegistry {
             invitation.expires_at_unix_seconds(),
             *invitation.inviter_verifying_key(),
             *invitation.signature(),
-            InvitationSchema::V2,
+            InvitationSchema::V2(invitation.transport_profile()),
             now_unix_seconds,
         )?;
         Ok(IssuedCapabilityInvitationV2(generated))
@@ -491,7 +491,7 @@ impl InvitationRegistry {
                     invitation_id,
                     join_request_id,
                     record_signature: record.signature,
-                    schema: InvitationSchema::V2,
+                    schema: record.schema,
                 })
             }
             StoredInvitationLifecycle::Reserved { .. } => {
@@ -507,7 +507,16 @@ impl InvitationRegistry {
         reservation: InvitationReservation,
         now_unix_seconds: u64,
     ) -> Result<(), InvitationLifecycleError> {
-        let record = self.current_record_mut(reservation.invitation_id, now_unix_seconds)?;
+        // A refused stream run ends even if the invitation expired mid-review.
+        // Discard the exact generation instead of making it reusable.
+        let stream = reservation.schema == InvitationSchema::V2(TransportProfile::LocalStream);
+        let record = if stream {
+            self.records
+                .get_mut(&reservation.invitation_id)
+                .ok_or(InvitationLifecycleError::UnknownInvitation)?
+        } else {
+            self.current_record_mut(reservation.invitation_id, now_unix_seconds)?
+        };
         if record.schema != reservation.schema || record.signature != reservation.record_signature {
             return Err(InvitationLifecycleError::ReservationMismatch);
         }
@@ -515,7 +524,11 @@ impl InvitationRegistry {
             StoredInvitationLifecycle::Reserved { join_request_id }
                 if join_request_id == reservation.join_request_id =>
             {
-                record.lifecycle = StoredInvitationLifecycle::Available;
+                if stream {
+                    self.records.remove(&reservation.invitation_id);
+                } else {
+                    record.lifecycle = StoredInvitationLifecycle::Available;
+                }
                 Ok(())
             }
             StoredInvitationLifecycle::Reserved { .. } => {

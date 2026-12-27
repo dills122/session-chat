@@ -11,11 +11,12 @@ use session_admission::{
 use session_core::{InvitationRegistry, InvitationReservation, ValidatedCapabilityInvitationV2};
 use session_crypto_hpke::OpenedCapabilityJoinRequest;
 use session_crypto_mls::{
-    CommittedAddition, DurableStorage, KeyPackageReference, PreparedAddition, SessionMlsConfig,
-    SessionMlsGroup, SessionStorageMode, TransientCommittedAddition, TransientStorage,
-    ValidatedKeyPackage, create_key_package_validator,
+    CommittedAddition, DurableStorage, KeyPackageReference, LocalStreamGroup, LocalStreamHost,
+    PreparedAddition, SessionMlsConfig, SessionMlsGroup, SessionStorageMode,
+    TransientCommittedAddition, TransientStorage, ValidatedKeyPackage, WelcomeMessage,
+    create_key_package_validator,
 };
-use session_protocol::LocalWelcomeDepositEndpoint;
+use session_protocol::{CapabilityJoinRequest, LocalWelcomeDepositEndpoint, TransportProfile};
 use thiserror::Error;
 
 /// Backward-compatible name for the shared description of an answer. It names no
@@ -127,7 +128,8 @@ impl CapabilityAdmissionVerifier {
             .expires_at_unix_seconds()
             .checked_sub(request.issued_at_unix_seconds())
             .ok_or(CapabilityAdmissionError::Rejected)?;
-        if request.issued_at_unix_seconds() > latest_issue
+        if request.transport_profile() != TransportProfile::LocalMemory
+            || request.issued_at_unix_seconds() > latest_issue
             || request.expires_at_unix_seconds() <= now_unix_seconds
             || request.response_endpoint().expires_at_unix_seconds() <= now_unix_seconds
             || lifetime > self.policy.maximum_request_lifetime_seconds
@@ -138,6 +140,70 @@ impl CapabilityAdmissionVerifier {
         let validated = create_key_package_validator()
             .validate_key_package(request.key_package(), now_unix_seconds)
             .map_err(|_| CapabilityAdmissionError::Rejected)?;
+        let verified = self.check_binding_and_replay(opened, validated, now_unix_seconds)?;
+        self.retain_replay(&verified, now_unix_seconds);
+        Ok(verified)
+    }
+
+    /// Verify the whole proposed stream request before reserving either owner.
+    /// Use raw Unix time for skew and guarded time for every expiry.
+    pub fn reserve_local_stream_for_approval(
+        &mut self,
+        registry: &mut InvitationRegistry,
+        invitation: &ValidatedCapabilityInvitationV2,
+        opened: OpenedCapabilityJoinRequest,
+        unix: u64,
+        now: u64,
+    ) -> Result<PendingCapabilityApproval, CapabilityAdmissionError> {
+        let request = opened.request();
+        let issue = invitation.invitation().issued_at_unix_seconds();
+        let latest = unix
+            .checked_add(self.policy.maximum_future_skew_seconds.min(5))
+            .ok_or(CapabilityAdmissionError::Rejected)?;
+        let end = request.expires_at_unix_seconds();
+        let lifetime = end
+            .checked_sub(request.issued_at_unix_seconds())
+            .ok_or(CapabilityAdmissionError::Rejected)?;
+        if request.transport_profile() != TransportProfile::LocalStream
+            || !matches_invitation(&opened, invitation)
+            || request.issued_at_unix_seconds() < issue
+            || request.issued_at_unix_seconds() > latest
+            || lifetime > self.policy.maximum_request_lifetime_seconds.min(120)
+            || end > invitation.expires_at_unix_seconds()
+            || end <= now
+            || request.response_endpoint().expires_at_unix_seconds() != end
+        {
+            return Err(CapabilityAdmissionError::Rejected);
+        }
+
+        let validated = create_key_package_validator()
+            .validate_local_stream_key_package(request.key_package(), issue, now)
+            .map_err(|_| CapabilityAdmissionError::Rejected)?;
+        let verified = self.check_binding_and_replay(opened, validated, now)?;
+        let context = verified.review_context()?;
+        let invitation_reservation = registry
+            .reserve_local_stream_after_admission(
+                invitation,
+                *verified.join_request_id(),
+                unix,
+                now,
+            )
+            .map_err(|_| CapabilityAdmissionError::Rejected)?;
+        self.retain_replay(&verified, now);
+        Ok(PendingCapabilityApproval {
+            verified,
+            invitation_reservation,
+            review: ReviewBinding::open(context),
+        })
+    }
+
+    fn check_binding_and_replay(
+        &self,
+        opened: OpenedCapabilityJoinRequest,
+        validated: ValidatedKeyPackage,
+        now_unix_seconds: u64,
+    ) -> Result<VerifiedCapabilityAdmission, CapabilityAdmissionError> {
+        let request = opened.request();
         if request.key_package_reference() != validated.key_package_reference()
             || request.credential_identity() != validated.credential_identity()
             || request.leaf_signature_key() != validated.leaf_signature_key()
@@ -170,28 +236,29 @@ impl CapabilityAdmissionVerifier {
         if live_count >= self.policy.maximum_pending_requests {
             return Err(CapabilityAdmissionError::CapacityExceeded);
         }
-        let instance = Arc::new(());
-        let reservation = ReplayReservation {
-            generation: generation.clone(),
-            join_request_id,
-            request_nonce,
-            instance: Arc::clone(&instance),
-        };
-        self.pending
-            .retain(|entry| entry.expires_at_unix_seconds > now_unix_seconds);
-        self.pending.push(PendingReplay {
-            generation,
-            join_request_id,
-            request_nonce,
-            expires_at_unix_seconds: request.expires_at_unix_seconds(),
-            instance,
-        });
-
         Ok(VerifiedCapabilityAdmission {
             opened,
             validated,
-            reservation,
+            reservation: ReplayReservation {
+                generation,
+                join_request_id,
+                request_nonce,
+                instance: Arc::new(()),
+            },
         })
+    }
+
+    fn retain_replay(&mut self, verified: &VerifiedCapabilityAdmission, now: u64) {
+        let reservation = &verified.reservation;
+        self.pending
+            .retain(|entry| entry.expires_at_unix_seconds > now);
+        self.pending.push(PendingReplay {
+            generation: reservation.generation.clone(),
+            join_request_id: reservation.join_request_id,
+            request_nonce: reservation.request_nonce,
+            expires_at_unix_seconds: verified.opened.request().expires_at_unix_seconds(),
+            instance: Arc::clone(&reservation.instance),
+        });
     }
 
     /// Returns the bounded count of retained replay reservations.
@@ -222,24 +289,11 @@ impl CapabilityAdmissionVerifier {
         if self.reservation_position(&verified.reservation).is_none() {
             return Err(CapabilityAdmissionError::ReservationMismatch);
         }
-        let request = verified.opened.request();
-        let signed = invitation.invitation();
-        if request.invitation_id() != signed.invitation_id()
-            || request.join_challenge() != signed.join_challenge()
-            || request.invitation_key_id() != signed.invitation_key_id()
-            || request.intended_verifier() != signed.inviter_verifying_key()
-            || verified.opened.invitation_signature() != signed.signature()
-        {
+        if !matches_invitation(&verified.opened, invitation) {
             self.remove_reservation(&verified.reservation)?;
             return Err(CapabilityAdmissionError::Rejected);
         }
-        let approval_context = match ApprovalContext::new(
-            AdmissionMethod::SecretCapability,
-            *verified.invitation_id(),
-            *verified.join_request_id(),
-            *verified.key_package_reference(),
-            request.expires_at_unix_seconds(),
-        ) {
+        let approval_context = match verified.review_context() {
             Ok(context) => context,
             Err(_) => {
                 self.remove_reservation(&verified.reservation)?;
@@ -357,31 +411,13 @@ impl CapabilityAdmissionVerifier {
         PreparedApprovedCapabilityAddition<'verifier, 'registry, 'group, C, S>,
         CapabilityAdmissionError,
     > {
-        let ApprovedCapabilityAdmission {
-            verified,
-            invitation_reservation,
-            approval_context: _,
-        } = *approved;
-        if self.reservation_position(&verified.reservation).is_none() {
-            let _ = registry.release(invitation_reservation, now_unix_seconds);
-            return Err(CapabilityAdmissionError::ReservationMismatch);
-        }
+        let (verified, invitation_reservation) = self.take_approved(
+            registry,
+            *approved,
+            TransportProfile::LocalMemory,
+            now_unix_seconds,
+        )?;
         let request_expires_at_unix_seconds = verified.opened.request().expires_at_unix_seconds();
-        if verified.opened.request().expires_at_unix_seconds() <= now_unix_seconds
-            || verified
-                .opened
-                .request()
-                .response_endpoint()
-                .expires_at_unix_seconds()
-                <= now_unix_seconds
-            || registry
-                .validate_reservation(&invitation_reservation, now_unix_seconds)
-                .is_err()
-        {
-            let _ = registry.release(invitation_reservation, now_unix_seconds);
-            let _ = self.remove_reservation(&verified.reservation);
-            return Err(CapabilityAdmissionError::Rejected);
-        }
         let VerifiedCapabilityAdmission {
             opened,
             validated,
@@ -406,6 +442,66 @@ impl CapabilityAdmissionVerifier {
                 Err(CapabilityAdmissionError::Rejected)
             }
         }
+    }
+
+    /// Stage one exact reviewed Add in memory. No group or Welcome escapes
+    /// until the caller rechecks policy and commits with fresh guarded time.
+    pub fn prepare_local_stream_add<'v, 'r, C: SessionMlsConfig>(
+        &'v mut self,
+        registry: &'r mut InvitationRegistry,
+        approved: Box<ApprovedCapabilityAdmission>,
+        host: LocalStreamHost<C>,
+        now: u64,
+    ) -> Result<PreparedLocalStreamAddition<'v, 'r, C>, CapabilityAdmissionError> {
+        let (verified, invitation) =
+            self.take_approved(registry, *approved, TransportProfile::LocalStream, now)?;
+        let reservations = StreamReservations {
+            verifier: self,
+            registry,
+            invitation: Some(invitation),
+            replay: verified.reservation,
+            prepared_at: now,
+            end: verified.opened.request().expires_at_unix_seconds(),
+        };
+        let candidate = host
+            .stage_add(verified.validated, now)
+            .map_err(|_| CapabilityAdmissionError::Rejected)?;
+        Ok(PreparedLocalStreamAddition {
+            reservations,
+            candidate,
+        })
+    }
+
+    fn take_approved(
+        &mut self,
+        registry: &mut InvitationRegistry,
+        approved: ApprovedCapabilityAdmission,
+        profile: TransportProfile,
+        now: u64,
+    ) -> Result<(VerifiedCapabilityAdmission, InvitationReservation), CapabilityAdmissionError>
+    {
+        let ApprovedCapabilityAdmission {
+            verified,
+            invitation_reservation,
+            ..
+        } = approved;
+        if self.reservation_position(&verified.reservation).is_none() {
+            let _ = registry.release(invitation_reservation, now);
+            return Err(CapabilityAdmissionError::ReservationMismatch);
+        }
+        let request = verified.opened.request();
+        if request.transport_profile() != profile
+            || request.expires_at_unix_seconds() <= now
+            || request.response_endpoint().expires_at_unix_seconds() <= now
+            || registry
+                .validate_reservation(&invitation_reservation, now)
+                .is_err()
+        {
+            let _ = registry.release(invitation_reservation, now);
+            let _ = self.remove_reservation(&verified.reservation);
+            return Err(CapabilityAdmissionError::Rejected);
+        }
+        Ok((verified, invitation_reservation))
     }
 
     fn remove_reservation(
@@ -443,6 +539,20 @@ impl CapabilityAdmissionVerifier {
     }
 }
 
+fn matches_invitation(
+    opened: &OpenedCapabilityJoinRequest,
+    invitation: &ValidatedCapabilityInvitationV2,
+) -> bool {
+    let request = opened.request();
+    let signed = invitation.invitation();
+    request.transport_profile() == signed.transport_profile()
+        && request.invitation_id() == signed.invitation_id()
+        && request.join_challenge() == signed.join_challenge()
+        && request.invitation_key_id() == signed.invitation_key_id()
+        && request.intended_verifier() == signed.inviter_verifying_key()
+        && opened.invitation_signature() == signed.signature()
+}
+
 /// One-shot admission value owning the HPKE proof and exact validated KeyPackage.
 pub struct VerifiedCapabilityAdmission {
     opened: OpenedCapabilityJoinRequest,
@@ -451,6 +561,17 @@ pub struct VerifiedCapabilityAdmission {
 }
 
 impl VerifiedCapabilityAdmission {
+    fn review_context(&self) -> Result<ApprovalContext, CapabilityAdmissionError> {
+        ApprovalContext::new(
+            AdmissionMethod::SecretCapability,
+            *self.invitation_id(),
+            *self.join_request_id(),
+            *self.key_package_reference(),
+            self.opened.request().expires_at_unix_seconds(),
+        )
+        .map_err(|_| CapabilityAdmissionError::Rejected)
+    }
+
     /// Returns the invitation identifier authenticated by HPKE.
     #[must_use]
     pub const fn invitation_id(&self) -> &[u8; IDENTIFIER_BYTES] {
@@ -495,6 +616,13 @@ pub struct PendingCapabilityApproval {
 }
 
 impl PendingCapabilityApproval {
+    /// Borrow the exact authenticated request, including its checked package and end.
+    /// Keep it private. Only the guest supplies the independent comparison.
+    #[must_use]
+    pub const fn request(&self) -> &CapabilityJoinRequest {
+        self.verified.opened.request()
+    }
+
     /// Returns the exact invitation identifier awaiting approval.
     #[must_use]
     pub const fn invitation_id(&self) -> &[u8; IDENTIFIER_BYTES] {
@@ -549,6 +677,53 @@ impl ApprovedCapabilityAdmission {
     #[must_use]
     pub const fn key_package_reference(&self) -> &KeyPackageReference {
         self.verified.key_package_reference()
+    }
+}
+
+/// A private, checked candidate for the proposed (2,2) experiment only.
+#[must_use = "dropping the candidate discards the stream admission"]
+pub struct PreparedLocalStreamAddition<'v, 'r, C: SessionMlsConfig> {
+    reservations: StreamReservations<'v, 'r>,
+    candidate: (LocalStreamGroup<C>, WelcomeMessage),
+}
+
+struct StreamReservations<'v, 'r> {
+    verifier: &'v mut CapabilityAdmissionVerifier,
+    registry: &'r mut InvitationRegistry,
+    invitation: Option<InvitationReservation>,
+    replay: ReplayReservation,
+    prepared_at: u64,
+    end: u64,
+}
+
+impl<C: SessionMlsConfig> PreparedLocalStreamAddition<'_, '_, C> {
+    /// Call only after a final policy check. Consuming the invitation is the
+    /// in-memory commit point. Only then may the checked candidate leave.
+    pub fn commit(
+        mut self,
+        now: u64,
+    ) -> Result<(LocalStreamGroup<C>, WelcomeMessage), CapabilityAdmissionError> {
+        let held = &mut self.reservations;
+        if now < held.prepared_at || now >= held.end {
+            return Err(CapabilityAdmissionError::Rejected);
+        }
+        let invitation = held
+            .invitation
+            .take()
+            .ok_or(CapabilityAdmissionError::ReservationMismatch)?;
+        held.registry
+            .consume_after_membership(invitation, now)
+            .map_err(|_| CapabilityAdmissionError::ReservationMismatch)?;
+        Ok(self.candidate)
+    }
+}
+
+impl Drop for StreamReservations<'_, '_> {
+    fn drop(&mut self) {
+        if let Some(invitation) = self.invitation.take() {
+            let _ = self.registry.release(invitation, self.prepared_at);
+            let _ = self.verifier.remove_reservation(&self.replay);
+        }
     }
 }
 

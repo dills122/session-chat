@@ -513,7 +513,13 @@ impl AwsLcInvitationJoinProtector {
             return Err(JoinProtectionError::Rejected);
         }
         validate_inner_context(invitation, request)?;
+        Self::encrypt(invitation, request)
+    }
 
+    fn encrypt(
+        invitation: &SignedCapabilityInvitationV2,
+        request: &CapabilityJoinRequest,
+    ) -> Result<ProtectedJoinRequest, JoinProtectionError> {
         let hpke = hpke()?;
         let recipient_public_key =
             HpkePublicKey::from(invitation.hpke_recipient_public_key().to_vec());
@@ -779,27 +785,35 @@ mod tests {
             .generate_local_stream_invitation(ISSUED_AT, ISSUED_AT + 600)
             .unwrap();
         let signed = generated.invitation();
-        let end = ISSUED_AT + 120;
-        let request = CapabilityJoinRequest::new_local_stream(
-            InvitationJoinBinding::new(
-                *signed.invitation_id(),
-                *signed.join_challenge(),
-                *signed.invitation_key_id(),
-                *signed.inviter_verifying_key(),
-            )
-            .unwrap(),
-            JoinRequestBinding::new([1; 16], ISSUED_AT, end, [2; 32]).unwrap(),
-            MlsKeyPackageBinding::new([3; 32], vec![4], [5; 32], *signed.inviter_verifying_key())
+        let end = ISSUED_AT + 119;
+        let make_request = |issue, challenge| {
+            CapabilityJoinRequest::new_local_stream(
+                InvitationJoinBinding::new(
+                    *signed.invitation_id(),
+                    challenge,
+                    *signed.invitation_key_id(),
+                    *signed.inviter_verifying_key(),
+                )
                 .unwrap(),
-            LocalWelcomeDepositEndpoint::new_local_stream(
-                [6; 16],
-                [7; 16],
-                DepositCapability::new([8; 32]).unwrap(),
-                end,
+                JoinRequestBinding::new([1; 16], issue, end, [2; 32]).unwrap(),
+                MlsKeyPackageBinding::new(
+                    [3; 32],
+                    vec![4],
+                    [5; 32],
+                    *signed.inviter_verifying_key(),
+                )
+                .unwrap(),
+                LocalWelcomeDepositEndpoint::new_local_stream(
+                    [6; 16],
+                    [7; 16],
+                    DepositCapability::new([8; 32]).unwrap(),
+                    end,
+                )
+                .unwrap(),
             )
-            .unwrap(),
-        )
-        .unwrap();
+            .unwrap()
+        };
+        let request = make_request(ISSUED_AT, *signed.join_challenge());
         assert!(protector.seal_capability_request(signed, &request).is_err());
         let protected = protector
             .seal_local_stream_request(signed, &request)
@@ -814,6 +828,27 @@ mod tests {
             .open_local_stream_request(key, signed, &protected)
             .unwrap();
         assert!(opened.request() == &request);
+
+        // Model a holder who bypasses the sender checks but authenticates with
+        // the correct HPKE context. Neither request can reach admission.
+        let mut changed = *signed.join_challenge();
+        changed[0] ^= 1;
+        for invalid in [
+            make_request(ISSUED_AT - 1, *signed.join_challenge()),
+            make_request(ISSUED_AT, changed),
+        ] {
+            assert!(
+                protector
+                    .seal_local_stream_request(signed, &invalid)
+                    .is_err()
+            );
+            let sealed = AwsLcInvitationJoinProtector::encrypt(signed, &invalid).unwrap();
+            assert!(
+                protector
+                    .open_local_stream_request(key, signed, &sealed)
+                    .is_err()
+            );
+        }
 
         let mut info = hpke_info(signed);
         let start = INFO_DOMAIN.len();
