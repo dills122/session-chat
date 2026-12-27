@@ -33,8 +33,8 @@ production readiness. It rests on the real host's own checks: the launcher
 cannot tell a real client from a program that only imitates the phases.
 
 `reverse` makes the same checks with the roles swapped. It passes only if the
-files differ, the host file refuses the guest role, the guest file really can
-act as a host, and every run matches. `pair` does not check whether its
+files differ, the host file refuses the guest role, the guest file accepts
+the host role, and every run matches. `pair` does not check whether its
 host can also be a guest, so its output does not say which host was used. Record
 the host's name and hash.
 
@@ -94,6 +94,11 @@ are the same in every mode.
 | `damaged-welcome` | Changes the last bit of the Welcome frame | Host committed, guest did not join |
 | `truncated-welcome` | Ends the guest's input one byte early | Same |
 | `trailing-byte` | Sends one byte after the host's `close` | Host closed, guest ended abnormally |
+| `guest-trailing-byte`, **not in `all`** | Sends one byte after the guest's `close` | Guest closed, host ended abnormally |
+
+`guest-trailing-byte` tests the host after `ready`. It was added later and stays
+out of `all`, so ten of ten always means the same ten runs. Run it by name for
+each host, with a normal run after it.
 
 ### Normalized outcomes
 
@@ -111,6 +116,7 @@ modes therefore had the same row in both. These rows are what
 | `damaged-welcome` | committed without `ready` | not joined | 1 / 0 | Neither |
 | `truncated-welcome` | committed without `ready` | not joined | 0 / 0 | Neither |
 | `trailing-byte` | closed | ended | 3 / 3 | Both |
+| `guest-trailing-byte` | ended | closed | 3 / 3 | Both |
 
 Frames count only whole frames that were forwarded. The names repeat what a
 child reported about itself. The launcher saw frames, tags, EOFs and exit
@@ -168,16 +174,17 @@ The host is started with `--child-host` and the guest with `--child-guest`. A
 The launcher starts it once with `--child-host` and the opt-in to check this. That
 catches the original example, or a rebuilt copy of it, given as the guest.
 
-Before a `reverse` run the launcher starts each file once in the opposite role:
+Before a `reverse` run the launcher starts each file once in the opposite role.
+**It sends no opt-in**, so neither start has permission to do anything:
 
 | File | Started with | Must do | Why nothing weaker works |
 | --- | --- | --- | --- |
-| Host | `--child-guest`, valid opt-in, **all pipes kept open** | Exit with exactly 2 within 5 seconds, without output | A real guest also stays silent, and exits with 10 once its pipes close. Silence and a nonzero status would accept the original. |
-| Guest | `--child-host`, valid opt-in | Issue one invitation of a valid length, then refuse with 11 and no more output when its input ends | A guest-only program would otherwise pass `agree` under the wrong label |
+| Host | `--child-guest`, **all pipes kept open** | Exit with exactly 2 within 5 seconds, without output | A real guest also stays silent, and exits with 10 once its pipes close. Silence and a nonzero status would accept the original. |
+| Guest | `--child-host`, all pipes closed at once | Exit with exactly 10 within 5 seconds, without output | 10 means that it knows the role but got no permission. A guest-only program exits with 2, and would otherwise pass `agree` under the wrong label. |
 
 A `reverse` host must therefore reject wrong arguments before it reads
-or waits for any pipe. The invitation from the second check is thrown away. Both
-checks catch mistakes and rebuilt copies. They cannot catch a program that is
+or waits for any pipe. No invitation or key is created. Both checks catch
+mistakes and rebuilt copies. They cannot catch a program that is
 written to deceive, and they say nothing about shared source.
 
 ### Phases
@@ -262,7 +269,7 @@ Any other status fails the run.
 - The refusal cases change bytes blindly. A validly signed foreign pair, and
   early, queued or withheld approval, are covered by the original host's own
   tests. **No launcher case covers them for a separate host.**
-- No case damages a guest message or adds a byte after the guest's `close`, so
-  the host's own late checks and its status 14 are never exercised.
+- No case damages a guest message. The only check of the host after `ready` is
+  `guest-trailing-byte`.
 - The original's status for wrong arguments is not 2. It is started only with
   its two valid arguments.

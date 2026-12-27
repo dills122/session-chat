@@ -36,24 +36,30 @@ fn stub() -> io::Result<()> {
             exit(10)
         }
         Some("silent-ten") => exit(10),
-        Some("noisy-two") => {
+        Some("silent-two") => exit(2),
+        Some(name @ ("noisy-two" | "noisy-ten")) => {
             out.write_all(&[0])?;
             out.flush()?;
-            exit(2)
+            exit(if name == "noisy-two" { 2 } else { 10 })
         }
-        // As a host, these issue a well-formed invitation of one byte.
-        Some(name @ ("issues" | "issues-zero" | "issues-more")) => {
-            out.write_all(&[0xf1, 0, 1, 7])?;
-            out.flush()?;
-            io::stdin().read_to_end(&mut Vec::new())?;
-            if name == "issues-more" {
-                // Ends with the right status even if nobody reads this byte.
-                let _ = out.write_all(&[0]).and_then(|()| out.flush());
-            }
-            exit(if name == "issues-zero" { 0 } else { 11 })
+        // Records whether its role check sent any permission, then fails that
+        // check, so that no run with a real opt-in follows.
+        Some("tells") => {
+            let size = control_pipe()?.read(&mut [0])?;
+            fs::File::create(program.with_file_name(format!("told-{size}")))?;
+            exit(3)
         }
         _ => Ok(()),
     }
+}
+
+/// Standard error is an input for a child.
+fn control_pipe() -> io::Result<fs::File> {
+    #[cfg(unix)]
+    let owned = std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?;
+    #[cfg(windows)]
+    let owned = std::os::windows::io::AsHandle::as_handle(&io::stderr()).try_clone_to_owned()?;
+    Ok(fs::File::from(owned))
 }
 
 fn launch(args: &[&Path], mode: &str) -> (Output, Duration) {
@@ -96,7 +102,7 @@ fn stalled_children_are_ended(folder: &Path, stall: &Path) {
 
 /// The launcher file ends either role with 2 and no output, so it passes as a
 /// host-only file until it has to act as the host.
-fn reverse_checks_both_roles(launcher: &Path, copy: &impl Fn(&str) -> PathBuf) {
+fn reverse_checks_both_roles(folder: &Path, launcher: &Path, copy: &impl Fn(&str) -> PathBuf) {
     let host_text = "host file did not refuse the guest role";
     for (name, within) in [
         ("waits", 10),
@@ -107,15 +113,25 @@ fn reverse_checks_both_roles(launcher: &Path, copy: &impl Fn(&str) -> PathBuf) {
         let run = launch(&[&copy(name), launcher], "reverse");
         refused(&format!("reverse host {name}"), run, host_text, within);
     }
-    let guest_text = "guest file did not act as a host";
-    for name in ["exits", "flood", "issues-zero", "issues-more"] {
+    let guest_text = "guest file did not accept the host role";
+    for name in ["exits", "flood", "silent-two", "noisy-ten"] {
         let run = launch(&[launcher, &copy(name)], "reverse");
         refused(&format!("reverse guest {name}"), run, guest_text, 5);
     }
     // Passing control for both role checks. Only the attempt itself fails.
-    let run = launch(&[launcher, &copy("issues")], "reverse");
+    let run = launch(&[launcher, &copy("waits")], "reverse");
     let text = "reverse agree: FAILED, refused at invitation";
     refused("reverse roles accepted", run, text, 5);
+    // A role check grants nothing, so it can create no invitation or key.
+    let run = launch(&[&copy("tells"), launcher], "reverse");
+    refused("reverse host check without opt-in", run, host_text, 10);
+    let run = launch(&[launcher, &copy("tells")], "reverse");
+    refused("reverse guest check without opt-in", run, guest_text, 5);
+    assert!(
+        folder.join("told-0").exists(),
+        "the stub read its control pipe"
+    );
+    assert!(!folder.join("told-1").exists(), "a role check sent a byte");
     let run = launch(&[launcher, launcher], "reverse");
     refused("reverse one path twice", run, "told apart", 5);
 }
@@ -129,7 +145,10 @@ fn main() {
     fs::create_dir_all(&folder).expect("folder");
     let copy = |name: &str| {
         let path = folder.join(format!("{name}{}", env::consts::EXE_SUFFIX));
-        fs::copy(env::current_exe().expect("self"), &path).expect("copy");
+        // Never rewrite a file that has run. macOS may then refuse to start it.
+        if !path.exists() {
+            fs::copy(env::current_exe().expect("self"), &path).expect("copy");
+        }
         path
     };
     let (exits, flood, stall) = (copy("exits"), copy("flood"), copy("stall"));
@@ -156,7 +175,7 @@ fn main() {
     let run = launch(&[&exits, launcher], "pair");
     refused("guest that never starts", run, "pair agree: FAILED", 5);
 
-    reverse_checks_both_roles(launcher, &copy);
+    reverse_checks_both_roles(&folder, launcher, &copy);
 
     let usage = Command::new(LAUNCHER)
         .args(["pair", "relative", "relative"])

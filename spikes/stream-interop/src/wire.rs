@@ -110,12 +110,12 @@ pub fn damage(bytes: &mut [u8]) {
     }
 }
 
-/// Test only: what to do to the host's outgoing frames.
+/// Test only: what to do to one side's outgoing frames.
 pub enum Fault {
     None,
     DamageWelcome,
     TruncateWelcome,
-    /// Send one byte after the host's close, once the guest has also finished.
+    /// Send one byte after this side's close, once the other has also finished.
     TrailingByte(Receiver<()>),
 }
 
@@ -127,19 +127,17 @@ pub fn relay(
     first_limit: usize,
     frames: &AtomicUsize,
     fault: Fault,
-    finished: Option<Sender<()>>,
+    finished: &Sender<()>,
 ) -> Result<bool> {
     loop {
         let Some(first) = next(&mut from)? else {
             return Ok(false);
         };
         if first == FINISH {
-            if let Some(finished) = finished {
-                // Nobody listens unless a test is waiting for this moment.
-                let _ = finished.send(());
-            }
-            if let Fault::TrailingByte(guest_finished) = &fault {
-                guest_finished.recv().map_err(|_| Refused)?;
+            // Nobody listens unless a test is waiting for this moment.
+            let _ = finished.send(());
+            if let Fault::TrailingByte(other_finished) = &fault {
+                other_finished.recv().map_err(|_| Refused)?;
                 to.write_all(&[0])?;
             }
             drop(to);
@@ -181,7 +179,8 @@ mod tests {
 
     fn run(input: &[u8], first_limit: usize) -> (Result<bool>, Vec<u8>, usize) {
         let (mut output, frames) = (Vec::new(), AtomicUsize::new(0));
-        let result = relay(input, &mut output, first_limit, &frames, Fault::None, None);
+        let done = std::sync::mpsc::channel().0;
+        let result = relay(input, &mut output, first_limit, &frames, Fault::None, &done);
         (result, output, frames.into_inner())
     }
 

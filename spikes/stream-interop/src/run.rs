@@ -23,8 +23,8 @@ const GRACE: Duration = Duration::from_millis(500);
 const ROLE_LIMIT: Duration = Duration::from_secs(5);
 /// The published status for wrong arguments.
 const WRONG_ARGUMENTS: i32 = 2;
-/// The published status of a host that refused before commit.
-const HOST_REFUSED: i32 = 11;
+/// The published status of either role without permission.
+const NOT_STARTED: i32 = 10;
 const POLL: Duration = Duration::from_millis(5);
 
 /// How a child says its own run ended. It shows nothing about the other side.
@@ -72,6 +72,8 @@ pub enum Case {
     DamagedWelcome,
     TruncatedWelcome,
     TrailingByte,
+    /// Added after the ten baseline runs, so never part of `ALL`.
+    GuestTrailingByte,
 }
 
 impl Case {
@@ -100,6 +102,7 @@ impl Case {
             Self::DamagedWelcome => "damaged-welcome",
             Self::TruncatedWelcome => "truncated-welcome",
             Self::TrailingByte => "trailing-byte",
+            Self::GuestTrailingByte => "guest-trailing-byte",
         }
     }
 
@@ -117,6 +120,7 @@ impl Case {
             Self::DamagedWelcome => (CommittedWithoutReady, NotJoined, [1, 0], false),
             Self::TruncatedWelcome => (CommittedWithoutReady, NotJoined, [0, 0], false),
             Self::TrailingByte => (Closed, Ended, [3, 3], true),
+            Self::GuestTrailingByte => (Ended, Closed, [3, 3], true),
         };
         Outcome {
             ends: [Some(host), Some(guest)],
@@ -183,14 +187,6 @@ impl Process {
             output: process.0.stdout.take().ok_or(Refused)?,
         };
         Ok((process, ports))
-    }
-
-    /// The status, once it ends by itself within the limit for a role check.
-    fn code_within(&mut self, start: Instant) -> Option<i32> {
-        while !self.ended() && start.elapsed() < ROLE_LIMIT {
-            thread::sleep(POLL);
-        }
-        self.code()
     }
 
     fn ended(&mut self) -> bool {
@@ -314,11 +310,16 @@ fn coordinate(
     drop(host.control);
 
     progress.at("messages");
-    let (finished, guest_finished) = mpsc::channel();
+    let (host_done, host_finished) = mpsc::channel();
+    let (guest_done, guest_finished) = mpsc::channel();
     let fault = match case {
         Case::DamagedWelcome => Fault::DamageWelcome,
         Case::TruncatedWelcome => Fault::TruncateWelcome,
         Case::TrailingByte => Fault::TrailingByte(guest_finished),
+        _ => Fault::None,
+    };
+    let guest_fault = match case {
+        Case::GuestTrailingByte => Fault::TrailingByte(host_finished),
         _ => Fault::None,
     };
     // Two threads, so one blocked direction never stops the other.
@@ -329,8 +330,8 @@ fn coordinate(
             host.input,
             wire::MESSAGE_LIMIT,
             &shared.frames[1],
-            Fault::None,
-            Some(finished),
+            guest_fault,
+            &guest_done,
         )
     });
     let from_host = wire::relay(
@@ -339,7 +340,7 @@ fn coordinate(
         wire::WELCOME_LIMIT,
         &progress.frames[0],
         fault,
-        None,
+        &host_done,
     );
     let from_guest = from_guest.join().map_err(|_| Refused)?;
     Ok([from_host?, from_guest?])
@@ -422,54 +423,49 @@ pub fn refuses_host_role(guest: &Path) -> bool {
     drop(ports.control);
     drop(ports.input);
     let start = Instant::now();
-    in_time(start, move || wire::eof(&mut ports.output))
-        && process.code_within(start).is_some_and(|code| code != 0)
+    ends_silently(&mut process, ports.output, start).is_some_and(|code| code != 0)
 }
 
 /// A separate host must not also be a guest. The original stays silent as a
 /// guest too, and ends with a nonzero status once its pipes close. So the pipes
 /// stay open here, and only the status for wrong arguments counts.
 pub fn refuses_guest_role(host: &Path) -> bool {
+    let start = Instant::now();
     let Ok((mut process, ports)) = Process::spawn(host, "--child-guest") else {
         return false;
     };
-    let Ports {
-        mut control,
-        input: _input,
-        mut output,
-    } = ports;
-    // It may already have ended, so a failed write is not a result.
-    let _ = control.write_all(wire::OPT_IN);
-    let start = Instant::now();
-    in_time(start, move || wire::eof(&mut output))
-        && process.code_within(start) == Some(WRONG_ARGUMENTS)
+    // No opt-in. Both stay open until this returns.
+    let _open = (ports.control, ports.input);
+    ends_silently(&mut process, ports.output, start) == Some(WRONG_ARGUMENTS)
 }
 
 /// The guest of a reverse run must be the program that can play both roles, or
-/// the result would carry the wrong label. Its one invitation is dropped here.
-pub fn acts_as_host(guest: &Path) -> bool {
-    let Ok((mut process, mut ports)) = Process::spawn(guest, "--child-host") else {
+/// the result would carry the wrong label. It gets no permission here, so it
+/// can only say that it knows the role.
+pub fn accepts_host_role(guest: &Path) -> bool {
+    let start = Instant::now();
+    let Ok((mut process, ports)) = Process::spawn(guest, "--child-host") else {
         return false;
     };
-    let start = Instant::now();
-    in_time(start, move || {
-        ports.control.write_all(wire::OPT_IN)?;
-        wire::tag(&mut ports.output, wire::INVITE)?;
-        wire::invitation(&mut ports.output)?;
-        drop(ports.control);
-        drop(ports.input);
-        wire::eof(&mut ports.output)
-    }) && process.code_within(start) == Some(HOST_REFUSED)
+    drop((ports.control, ports.input));
+    ends_silently(&mut process, ports.output, start) == Some(NOT_STARTED)
 }
 
-/// Pipe reads can block, so they get their own thread. Ending the child frees it.
-fn in_time(start: Instant, check: impl FnOnce() -> Result<()> + Send + 'static) -> bool {
+/// The status of a child that ends by itself in time and without any output.
+fn ends_silently(process: &mut Process, mut output: ChildStdout, start: Instant) -> Option<i32> {
+    // The read can block, so it gets its own thread. Ending the child frees it.
     let (sender, receiver) = mpsc::sync_channel(1);
     thread::spawn(move || {
-        let _ = sender.send(check());
+        let _ = sender.send(wire::eof(&mut output));
     });
     let left = ROLE_LIMIT.saturating_sub(start.elapsed());
-    matches!(receiver.recv_timeout(left), Ok(Ok(())))
+    if !matches!(receiver.recv_timeout(left), Ok(Ok(()))) {
+        return None;
+    }
+    while !process.ended() && start.elapsed() < ROLE_LIMIT {
+        thread::sleep(POLL);
+    }
+    process.code()
 }
 
 #[cfg(test)]
@@ -491,6 +487,7 @@ mod tests {
             (Case::DamagedWelcome, 12, 11, 13),
             (Case::TruncatedWelcome, 12, 11, 13),
             (Case::TrailingByte, 0, 12, 14),
+            (Case::GuestTrailingByte, 14, 0, 0),
         ] {
             let ends = case.expected().ends;
             for (numbering, end, expected) in [

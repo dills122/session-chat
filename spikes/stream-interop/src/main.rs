@@ -14,7 +14,7 @@ use std::{
     process::ExitCode,
 };
 
-use run::{Case, Numbering, acts_as_host, attempt, refuses_guest_role, refuses_host_role};
+use run::{Case, Numbering, accepts_host_role, attempt, refuses_guest_role, refuses_host_role};
 
 const USAGE: &str = "\
 usage: stream-interop pair HOST GUEST [--test CASE|all]
@@ -23,7 +23,7 @@ usage: stream-interop pair HOST GUEST [--test CASE|all]
 HOST and GUEST are absolute paths to trusted local executables.
 CASE: agree, no-permission, damaged-invitation, truncated-invitation,
       damaged-request, wrong-comparison, damaged-welcome, truncated-welcome,
-      trailing-byte";
+      trailing-byte, guest-trailing-byte (not part of all)";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -69,7 +69,8 @@ fn plan(mut args: impl Iterator<Item = OsString>) -> Option<Plan> {
             if name == "all" {
                 Case::ALL.to_vec()
             } else {
-                vec![Case::ALL.into_iter().find(|case| name == case.name())?]
+                let mut known = Case::ALL.into_iter().chain([Case::GuestTrailingByte]);
+                vec![known.find(|case| name == case.name())?]
             }
         }
         Some(_) => return None,
@@ -122,7 +123,7 @@ fn refusal(mode: Mode, host: &Path, guest: &Path) -> Option<&'static str> {
     if !refuses_guest_role(host) {
         return Some("the host file did not refuse the guest role");
     }
-    (!acts_as_host(guest)).then_some("the guest file did not act as a host")
+    (!accepts_host_role(guest)).then_some("the guest file did not accept the host role")
 }
 
 fn main() -> ExitCode {
