@@ -201,9 +201,10 @@ fn session(
         require(talk.receive(&frame)? == Message::Close)?;
     }
 
+    // Protecting the close and framing it count against the same five seconds.
+    let close_end = time.before(&ends)?.wait(CLOSE_SECONDS)?;
     let mut close = framed(&talk.close()?, MAX_MESSAGE)?;
     close.push(0xf4);
-    let close_end = time.before(&ends)?.wait(CLOSE_SECONDS)?;
     let ends = [session_end, close_end];
     output.send(close, &mut time.live(&ends))?;
     drop(output);

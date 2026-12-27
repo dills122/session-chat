@@ -423,6 +423,8 @@ fn coordinate(
         fault,
         &host_done,
     );
+    // Without the host's finish, the guest relay must see disconnection before we join it.
+    drop(host_done);
     let from_guest = from_guest.join().map_err(|_| Refused)?;
     Ok([from_host?, from_guest?])
 }

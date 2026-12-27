@@ -14,7 +14,7 @@ use std::{
 const LAUNCHER: &str = env!("CARGO_BIN_EXE_stream-interop");
 
 /// Every file name that `stub` knows, and `exits` for the default.
-const STUBS: [&str; 26] = [
+const STUBS: [&str; 27] = [
     "exits",
     "flood",
     "stall",
@@ -37,6 +37,7 @@ const STUBS: [&str; 26] = [
     "talks-unfinished",
     "careless-guest",
     "missing-welcome",
+    "missing-host-finish",
     "prompt",
     "late-host",
     "late-guest",
@@ -112,7 +113,7 @@ const STUB_INVITATION: [u8; 3] = [0, 1, 7];
 
 /// Both roles of the whole script with one-byte objects and correct refusals.
 /// Gives the exit status, so that the caller can delay one side's exit.
-fn whole_script(host: bool) -> io::Result<i32> {
+fn whole_script(host: bool, omit_host_finish: bool) -> io::Result<i32> {
     let mut control = control()?;
     let mut input = io::stdin();
     let mut opt_in = [0; 16];
@@ -144,9 +145,16 @@ fn whole_script(host: bool) -> io::Result<i32> {
         }
         send(&STUB_FRAME)?;
         let replied = frame_arrives();
-        send(&closing)?;
+        send(if omit_host_finish {
+            &STUB_FRAME
+        } else {
+            &closing
+        })?;
         if !replied || !frame_arrives() {
             return Ok(14);
+        }
+        if omit_host_finish {
+            return Ok(0);
         }
     } else {
         let mut invitation = [0; STUB_INVITATION.len()];
@@ -249,8 +257,8 @@ fn stub() -> io::Result<()> {
         }
         Some("careless-guest") => careless_guest(host),
         Some("missing-welcome") => missing_welcome(host),
-        Some(name @ ("prompt" | "late-host" | "late-guest")) => {
-            let code = whole_script(host)?;
+        Some(name @ ("prompt" | "late-host" | "late-guest" | "missing-host-finish")) => {
+            let code = whole_script(host, name == "missing-host-finish")?;
             if name == if host { "late-host" } else { "late-guest" } {
                 thread::sleep(LATE);
             }
@@ -528,6 +536,11 @@ fn faults_are_delivered(copy: &(impl Fn(&str) -> PathBuf + Sync)) {
         (
             "missing-welcome",
             "truncated-welcome",
+            "refused at messages",
+        ),
+        (
+            "missing-host-finish",
+            "guest-trailing-byte",
             "refused at messages",
         ),
     ] {

@@ -75,10 +75,22 @@ test('only the expected exit status in time lets the next step run', () => {
   });
   const quiet = { stdio: 'ignore', say: () => {} };
   const run = (steps, limit = 20_000) => execute(process.execPath, steps, limit, quiet);
-  assert.equal(run([exits(0, 0), exits(1, 1)]), 2);
+  assert.equal(run([exits(0, 0), exits(0, 0)]), 2);
   assert.throws(() => run([exits(0, 0), exits(1, 0)]), /child: expected exit 0, got 1/);
   assert.throws(() => run([exits(0, 1)]), /expected exit 1, got 0/);
   const stalled = { name: 'stall', args: ['-e', 'setInterval(() => {}, 1000)'], expected: 0 };
   assert.throws(() => run([stalled], 500), /stall: the time limit passed/);
   assert.throws(() => execute(path.resolve('missing'), [exits(0, 0)], 20_000, quiet), /could not/);
+});
+
+test('a failed attempt cannot count as a wrong pair refused before launch', () => {
+  const wrong = plan({ original: 'o', host: 'h', guest: 'g' }, '3').at(-1);
+  const run = (line) => execute(process.execPath, [{
+    ...wrong, args: ['-e', `console.log(${JSON.stringify(line)}); process.exitCode = 1`],
+  }], 20_000, { stdio: 'ignore', say: () => {} });
+  const reason = 'reverse: FAILED before launch | the host file did not refuse the guest role';
+  assert.equal(run(reason), 1);
+  for (const line of ['', 'reverse agree: FAILED, refused at opt-in', `extra\n${reason}`]) {
+    assert.throws(() => run(line), /before launch/);
+  }
 });

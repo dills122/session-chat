@@ -1,5 +1,5 @@
 // Builds the real local stream programs from this checkout and runs them through
-// the launcher. DEMO.md is the contract. Exit status alone decides every step.
+// the launcher. DEMO.md is the contract.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -55,38 +55,54 @@ export function plan({ original, host, guest }, rounds) {
     ['independent host, original guest', ['reverse', host, original]],
     ['independent host, independent guest', ['pair', host, guest]],
   ];
+  const wrongGuest = 'the guest file did not refuse the host role';
   const wrong = [
-    ['one program given twice', ['pair', original, original]],
-    ['original given as the separate guest', ['pair', guest, original]],
-    ['host given as the guest', ['pair', original, host]],
-    ['guest given as the host', ['reverse', guest, original]],
+    ['one program given twice', ['pair', original, original], 'the two files could not be told apart'],
+    ['original given as the separate guest', ['pair', guest, original], wrongGuest],
+    ['host given as the guest', ['pair', original, host], wrongGuest],
+    ['guest given as the host', ['reverse', guest, original], 'the host file did not refuse the guest role'],
   ];
   return [
     ...combinations.flatMap(([name, files]) => runs.map((run) => ({
       name: `${name}, ${run.join(' ')}`, args: [...files, ...run], expected: 0,
     }))),
-    ...wrong.map(([name, args]) => ({ name: `${name}, must be refused`, args, expected: 1 })),
+    ...wrong.map(([name, args, reason]) => ({
+      name: `${name}, must be refused`, args, expected: 1,
+      refusal: `${args[0]}: FAILED before launch | ${reason}`,
+    })),
   ];
 }
 
 // One shared deadline. spawnSync treats a timeout of zero as none.
 function child(name, program, args, deadline, options) {
-  const timeout = Math.max(1, Math.ceil(deadline - performance.now()));
+  const timeout = Math.ceil(deadline - performance.now());
+  if (timeout <= 0) throw new Error(`${name}: the time limit passed`);
   const result = spawnSync(program, args, { cwd: ROOT, timeout, ...options });
+  if (program === 'cargo' && result.error?.code === 'ENOENT') {
+    throw new Error('cargo was not found. Install the pinned Rust toolchain first.');
+  }
   if (result.error?.code === 'ETIMEDOUT') throw new Error(`${name}: the time limit passed`);
   if (result.error) throw new Error(`${name}: could not start or read the program`);
   return result;
 }
 
-export function execute(launcher, steps, limit = RUN_LIMIT, { stdio, say } = {}) {
+export function execute(launcher, steps, limit = RUN_LIMIT, { stdio, say = console.log } = {}) {
   const deadline = performance.now() + limit;
-  for (const { name, args, expected } of steps) {
-    (say ?? console.log)(`\n${name}`);
-    const { status, signal } = child(name, launcher, args, deadline, {
-      stdio: stdio ?? ['ignore', 'inherit', 'inherit'],
-    });
+  for (const { name, args, expected, refusal } of steps) {
+    say(`\n${name}`);
+    // Exit 1 alone also covers failures after the opt-in.
+    const options = expected === 1
+      ? { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 1024 }
+      : { stdio: stdio ?? ['ignore', 'inherit', 'inherit'] };
+    const { status, signal, stdout } = child(name, launcher, args, deadline, options);
     if (status !== expected) {
       throw new Error(`${name}: expected exit ${expected}, got ${status ?? signal}`);
+    }
+    if (expected === 1) {
+      if (!refusal || stdout !== `${refusal}\n`) {
+        throw new Error(`${name}: expected the specific refusal before launch`);
+      }
+      say(refusal);
     }
   }
   return steps.length;
@@ -95,16 +111,10 @@ export function execute(launcher, steps, limit = RUN_LIMIT, { stdio, say } = {})
 // Cargo names the file it built, with any suffix or custom target folder.
 function build(name, { target, args }, deadline) {
   console.log(`building ${name}`);
-  let result;
-  try {
-    result = child(name, 'cargo', [
-      'build', '-j', '2', '--locked', '--offline', ...args,
-      '--message-format', 'json-render-diagnostics',
-    ], deadline, { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 2 ** 26 });
-  } catch (error) {
-    if (spawnSync('cargo', ['--version']).error?.code !== 'ENOENT') throw error;
-    throw new Error('cargo was not found. Install the pinned Rust toolchain first.');
-  }
+  const result = child(name, 'cargo', [
+    'build', '-j', '2', '--locked', '--offline', ...args,
+    '--message-format', 'json-render-diagnostics',
+  ], deadline, { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 2 ** 26 });
   if (result.status !== 0) {
     throw new Error(`${name}: the build failed. Nothing was fetched. DEMO.md says how to get missing dependencies.`);
   }
