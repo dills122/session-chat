@@ -5,7 +5,7 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Output, exit},
+    process::{Command, Output, Stdio, exit},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -222,6 +222,23 @@ fn passed(what: &str, output: &Output) {
     println!("process {what} ... ok");
 }
 
+/// Every file name that `stub` knows, and `exits` for the default.
+const STUBS: [&str; 13] = [
+    "exits",
+    "flood",
+    "stall",
+    "usage",
+    "silent-ten",
+    "noisy-usage",
+    "waits-ten",
+    "waits-usage",
+    "careless-guest",
+    "missing-welcome",
+    "prompt",
+    "late-host",
+    "late-guest",
+];
+
 const REFUSALS: [&str; 8] = [
     "no-permission",
     "damaged-invitation",
@@ -262,12 +279,14 @@ fn main() {
     }
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{}", std::process::id()));
     fs::create_dir_all(&folder).expect("folder");
-    let copy = |name: &str| {
-        let path = folder.join(format!("{name}{}", env::consts::EXE_SUFFIX));
-        fs::copy(env::current_exe().expect("self"), &path).expect("copy");
-        path
-    };
-    let (exits, flood, stall) = (copy("exits"), copy("flood"), copy("stall"));
+    // Copy every stub before any child starts. On Linux a child that is being
+    // started briefly holds each open file, and a file that is still open for
+    // writing cannot be run. That probably stopped some late guests in CI.
+    let path = |name: &str| folder.join(format!("{name}{}", env::consts::EXE_SUFFIX));
+    for name in STUBS {
+        fs::copy(env::current_exe().expect("self"), path(name)).expect("copy");
+    }
+    let (exits, flood, stall) = (path("exits"), path("flood"), path("stall"));
     let launcher = Path::new(LAUNCHER);
     // The watchdog takes 15 seconds, so let the quick checks run beside it.
     let beside = folder.clone();
@@ -288,17 +307,17 @@ fn main() {
     let run = launch(&[launcher, &exits], "pair");
     refused("guest that accepts any role", run, "host role", 5);
     for name in ["silent-ten", "noisy-usage"] {
-        let run = launch(&[launcher, &copy(name)], "pair");
+        let run = launch(&[launcher, &path(name)], "pair");
         refused(name, run, "host role", 5);
     }
     // These end only when their pipes close, which must not happen in time.
     for name in ["waits-ten", "waits-usage"] {
-        let run = launch(&[launcher, &copy(name)], "pair");
+        let run = launch(&[launcher, &path(name)], "pair");
         assert!(run.1 >= Duration::from_secs(3), "{name}: closed early");
         refused(name, run, "host role", 8);
     }
     // Exactly 2 without output passes the check, so only the attempt fails.
-    let run = launch(&[launcher, &copy("usage")], "pair");
+    let run = launch(&[launcher, &path("usage")], "pair");
     refused("exact usage refusal", run, "pair agree: FAILED", 5);
     let run = launch(&[&exits, launcher], "pair");
     refused("guest that never starts", run, "pair agree: FAILED", 5);
@@ -316,16 +335,28 @@ fn main() {
             "refused at messages",
         ),
     ] {
-        let run = launch_case(&[&copy(name)], "self-control", case);
+        let run = launch_case(&[&path(name)], "self-control", case);
         refused(name, run, text, 5);
     }
     // Prompt children pass every case. One late exit fails every refusal, and
     // an ordinary conversation keeps the full time.
-    let run = launch_case(&[&copy("prompt")], "self-control", "all");
+    let run = launch_case(&[&path("prompt")], "self-control", "all");
     passed("prompt pair, all cases", &run.0);
+    // The launcher hides why a child did not start, so first start both late
+    // stubs directly. Without pipes they end at once.
+    for name in ["late-host", "late-guest"] {
+        let mut stub = Command::new(path(name));
+        stub.arg("--child-host").stdin(Stdio::null());
+        stub.stdout(Stdio::null()).stderr(Stdio::null());
+        let status = stub
+            .status()
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(status.code(), Some(0), "{name}");
+        println!("process {name} starts ... ok");
+    }
     thread::scope(|scope| {
         for name in ["late-host", "late-guest"] {
-            let stub = copy(name);
+            let stub = path(name);
             for case in REFUSALS {
                 let stub = stub.clone();
                 scope.spawn(move || {
