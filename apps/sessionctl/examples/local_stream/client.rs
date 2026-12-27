@@ -41,14 +41,20 @@ struct Lab {
 }
 
 pub fn run(host: bool, script: Script) -> ExitCode {
+    let started = Instant::now();
     let (tx, rx) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let status = launch(host, script).unwrap_or(Status::NotStarted);
         let _ = tx.send(status);
     });
-    match rx.recv_timeout(LIMIT) {
-        Ok(status) => ExitCode::from(status as u8),
-        Err(_) => ExitCode::from(Status::Broken as u8),
+    ExitCode::from(outcome(&rx, started) as u8)
+}
+
+/// The worker's own result, if it came in time.
+fn outcome(worker: &Receiver<Status>, started: Instant) -> Status {
+    match worker.recv_timeout(LIMIT) {
+        Ok(status) if started.elapsed() < LIMIT => status,
+        _ => Status::Broken,
     }
 }
 
@@ -432,6 +438,13 @@ pub fn broken_is_not_refused() -> Result<()> {
         let mut refused = lab(Instant::now())?;
         require(refused.wait(&bad, u64::MAX).is_err() && refused.status == status)?;
         require(refused.live(0).is_err() && refused.status == status)?;
+
+        // A result counts only if it came before the time limit.
+        for (started, expected) in [(Instant::now(), status), (past, Status::Broken)] {
+            let (tx, result) = mpsc::sync_channel(1);
+            tx.send(status).map_err(|_| "result")?;
+            require(outcome(&result, started) == expected)?;
+        }
     }
     Ok(())
 }
