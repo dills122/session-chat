@@ -451,5 +451,15 @@ pub fn tests(selection: &super::selection::Selection<'_>) -> Result<()> {
             println!("ok");
         }
     }
+    let name = "local_stream::broken_is_not_refused";
+    if selection.includes(name) {
+        if selection.list {
+            println!("{name}: test");
+        } else {
+            print!("test {name} ... ");
+            super::client::broken_is_not_refused()?;
+            println!("ok");
+        }
+    }
     Ok(())
 }

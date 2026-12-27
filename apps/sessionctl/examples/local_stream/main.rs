@@ -33,6 +33,8 @@ fn random<const N: usize>() -> Result<[u8; N]> {
 #[repr(u8)]
 enum Status {
     Closed = 0,
+    /// The program failed, so this is no refusal and says nothing about membership.
+    Broken = 1,
     NotStarted = 10,
     Refused,
     CommittedWithoutReady,

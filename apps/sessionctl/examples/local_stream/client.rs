@@ -48,7 +48,7 @@ pub fn run(host: bool, script: Script) -> ExitCode {
     });
     match rx.recv_timeout(LIMIT) {
         Ok(status) => ExitCode::from(status as u8),
-        Err(_) => ExitCode::FAILURE,
+        Err(_) => ExitCode::from(Status::Broken as u8),
     }
 }
 
@@ -81,8 +81,12 @@ impl Lab {
         let elapsed = Instant::now()
             .checked_duration_since(self.origin)
             .ok_or("clock")?;
+        if elapsed >= LIMIT {
+            self.status = Status::Broken;
+            return Err("limit".into());
+        }
         let reading = self.clock.read(unix(), elapsed)?;
-        require(elapsed < LIMIT && reading.now < end)?;
+        require(reading.now < end)?;
         Ok(reading)
     }
 
@@ -95,7 +99,11 @@ impl Lab {
                     return result;
                 }
                 Err(RecvTimeoutError::Timeout) => (),
-                Err(RecvTimeoutError::Disconnected) => return Err("input".into()),
+                Err(RecvTimeoutError::Disconnected) => {
+                    // The worker died without a result, so nothing was refused.
+                    self.status = Status::Broken;
+                    return Err("input".into());
+                }
             }
         }
     }
@@ -384,4 +392,46 @@ impl<C: SessionMlsConfig> Chat<'_, C> {
         let message = self.messages.receive(&body, self.lab.live(deadline)?)?;
         require(message == expected)
     }
+}
+
+/// A dead worker or the time limit is never the refusal of the current phase.
+#[cfg(test)]
+pub fn broken_is_not_refused() -> Result<()> {
+    for status in [
+        Status::NotStarted,
+        Status::Refused,
+        Status::CommittedWithoutReady,
+        Status::JoinFailed,
+        Status::Ended,
+    ] {
+        let lab = |origin| -> Result<_> {
+            Ok(Lab {
+                policy: *pipes::OPT_IN,
+                origin,
+                clock: Clock::new(unix(), Duration::ZERO)?,
+                status,
+                script: Script::Original,
+            })
+        };
+        let (tx, dead) = mpsc::sync_channel::<Result<()>>(1);
+        let worker = thread::spawn(move || {
+            let _tx = tx;
+            panic!("synthetic")
+        });
+        require(worker.join().is_err())?;
+        let mut stopped = lab(Instant::now())?;
+        require(stopped.wait(&dead, u64::MAX).is_err() && stopped.status == Status::Broken)?;
+
+        let past = Instant::now().checked_sub(LIMIT).ok_or("clock")?;
+        let mut late = lab(past)?;
+        require(late.live(u64::MAX).is_err() && late.status == Status::Broken)?;
+
+        // A worker that reports a bad pipe, and an end in the profile, still refuse.
+        let (tx, bad) = mpsc::sync_channel::<Result<()>>(1);
+        tx.send(Err("synthetic".into()))?;
+        let mut refused = lab(Instant::now())?;
+        require(refused.wait(&bad, u64::MAX).is_err() && refused.status == status)?;
+        require(refused.live(0).is_err() && refused.status == status)?;
+    }
+    Ok(())
 }
