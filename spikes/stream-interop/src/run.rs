@@ -265,6 +265,24 @@ impl Drop for Process {
     }
 }
 
+/// The exit statuses, and whether every exit was seen before `limit`. The clock
+/// is read after the statuses, so a late exit never counts as one in time.
+fn exits<const N: usize>(
+    mut processes: [&mut Process; N],
+    start: Instant,
+    limit: Duration,
+) -> ([Option<i32>; N], bool) {
+    loop {
+        let ended = processes.iter_mut().all(|process| process.ended());
+        let codes = processes.each_mut().map(|process| process.code());
+        let in_time = start.elapsed() < limit;
+        if ended || !in_time {
+            return (codes, in_time);
+        }
+        thread::sleep(POLL);
+    }
+}
+
 #[derive(Default)]
 struct Progress {
     stage: Mutex<&'static str>,
@@ -445,12 +463,7 @@ pub fn attempt(
         Some(_) => limit,
         None => limit.min(start.elapsed() + GRACE),
     };
-    let mut both_ended = host.ended() && guest.ended();
-    while !both_ended && start.elapsed() < end {
-        thread::sleep(POLL);
-        both_ended = host.ended() && guest.ended();
-    }
-    let exits = [host.code(), guest.code()];
+    let (exits, in_time) = exits([&mut host, &mut guest], start, end);
     let frames = progress.frames();
     if let Some(finished) = finished {
         let outcome = Outcome {
@@ -461,11 +474,10 @@ pub fn attempt(
             frames,
             finished,
         };
-        if outcome == case.expected(script) {
-            return Ok(());
-        }
-        if !both_ended {
+        if !in_time {
             reason = "watchdog";
+        } else if outcome == case.expected(script) {
+            return Ok(());
         }
     }
     // Dropping both processes kills and reaps whatever is left.
@@ -514,10 +526,8 @@ fn ends_silently(process: &mut Process, mut output: ChildStdout, start: Instant)
     if !matches!(receiver.recv_timeout(left), Ok(Ok(()))) {
         return None;
     }
-    while !process.ended() && start.elapsed() < QUICK_LIMIT {
-        thread::sleep(POLL);
-    }
-    process.code()
+    let ([code], in_time) = exits([process], start, QUICK_LIMIT);
+    code.filter(|_| in_time)
 }
 
 #[cfg(test)]
@@ -583,6 +593,55 @@ mod tests {
             for code in codes {
                 assert!(numbering.end(code).is_none(), "{code}");
             }
+        }
+    }
+
+    #[test]
+    fn an_exit_seen_after_the_limit_is_late() {
+        let run = || {
+            let program = std::env::current_exe().expect("self");
+            let mut command = Command::new(program);
+            command.arg("--list").stdout(Stdio::null());
+            let mut process = Process(command.spawn().expect("child"));
+            assert!(process.0.wait().expect("exit").success());
+            process
+        };
+        let (mut one, mut two) = (run(), run());
+        let long = Duration::from_secs(60);
+        let both = [Some(0); 2];
+        let now = Instant::now();
+        assert_eq!(exits([&mut one, &mut two], now, long), (both, true));
+        // Both have ended with the right status, but the limit has passed.
+        let late = exits([&mut one, &mut two], now, Duration::ZERO);
+        assert_eq!(late, (both, false));
+    }
+
+    /// Every role check, in each mode and script, goes through this one function.
+    #[test]
+    fn a_role_check_seen_after_its_limit_gives_no_status() {
+        let late = Instant::now().checked_sub(QUICK_LIMIT).expect("clock");
+        for (start, expected) in [(Instant::now(), Some(0)), (late, None)] {
+            let program = std::env::current_exe().expect("self");
+            let mut command = Command::new(program);
+            command.arg("--list").stdout(Stdio::piped());
+            let mut process = Process(command.spawn().expect("child"));
+            let mut output = process.0.stdout.take().expect("output");
+            io::copy(&mut output, &mut io::sink()).expect("drained");
+            assert!(process.0.wait().expect("exit").success());
+            assert_eq!(ends_silently(&mut process, output, start), expected);
+        }
+    }
+
+    #[test]
+    fn only_an_ordinary_run_or_dialogue_gets_the_long_limit() {
+        for case in Case::ALL.into_iter().chain([Case::GuestTrailingByte]) {
+            let seconds = if case == Case::Agree { 15 } else { 3 };
+            assert_eq!(
+                case.limit(),
+                Duration::from_secs(seconds),
+                "{}",
+                case.name()
+            );
         }
     }
 }

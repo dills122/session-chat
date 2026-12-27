@@ -310,7 +310,8 @@ So none of these can pass as a refusal.
   and reaped. Each child also needs its own watchdog of at most 15 seconds, because
   the launcher cannot clean up if it is killed itself.
 - Each role check before a run and every case except `agree` have a limit of 3
-  seconds, which covers the exits too. That is shorter than the unchanged host's wait for
+  seconds, which covers the exits too. An exit that is seen at or after a limit fails,
+  even with the expected status. That is shorter than the unchanged host's wait for
   approval below. It is the launcher's own limit and changes no child's deadline or
   profile time. A dialogue runs as `agree` and keeps the full 15 seconds.
 - The unchanged host waits four seconds for its approval answer.
