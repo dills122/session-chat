@@ -156,6 +156,11 @@ focused suite, not independently replayable red-before-green commit evidence.
 | `DUR-AUTH-019` | authorization valid at staging but expired before provider storage callback | authorized persistence | reject under the database write lock; no MLS or outbox rows |
 | `DUR-AUTH-020` | valid authorized staging followed by a same-group storage callback before the originating provider write | unauthorized callback | reject and consume no membership/outbox authority |
 | `DUR-AUTH-021` | exact provider callback passed through a delegating storage wrapper that substitutes serialized group state or an ordered epoch record | authorized persistence | digest mismatch rejects before durable membership commit; no MLS or outbox rows |
+| `DUR-AUTH-022` | exact live authorization and Add, but an approval record that differs in any byte, length or method, or names another request | authorized staging | reject; no MLS or outbox rows; exact recovery records `Abandoned` and retains replay |
+| `DUR-AUTH-023` | exact record staged, then the row's request expiry or proof version changes before the write lock is held | authorized persistence | reject under the lock before the first write; no MLS or outbox rows |
+| `DUR-AUTH-024` | `MembershipOutcomeUnknown(tx)` with an inviter result whose record contradicts the row | exact recovery | conflict; attempt, invitation and result unchanged |
+| `DUR-AUTH-025` | `Committed` with an inviter result whose record contradicts the row | open | reject the retained store; stored bytes unchanged |
+| `DUR-AUTH-026` | `Committed` with the exact record | reopen and exact recovery | `Committed`; one membership and one Welcome |
 
 ## Assumptions
 
@@ -167,7 +172,8 @@ focused suite, not independently replayable red-before-green commit evidence.
    One owner keeps the attempt and its pending handle together from durable
    reservation until approval is recorded. It checks that both name the same
    invitation generation, request and KeyPackage before it uses the answer. The
-   store treats the approval record as opaque bytes.
+   store takes no part in the review. It checks the
+   [approval record](#approval-record) against its own authorization row.
 2. The MLS provider has prepared and applied exactly one Add, and supplies the
    complete post-Add snapshot required to reload that group without repeating
    the Add.
@@ -194,7 +200,7 @@ identifier. The committed record owns these bounded values:
 | Request fingerprint | exact 32-byte digest over the canonical protected request |
 | Group ID | non-empty, at most 255 bytes |
 | Epochs | `epoch_after == epoch_before + 1` |
-| Approval record | non-empty, at most 4 KiB |
+| Approval record | the exact [73-byte record](#approval-record) for an authorized commit, otherwise non-empty, at most 4 KiB |
 | MLS group snapshot | non-empty, at most 2 MiB |
 | Welcome envelope | non-empty, at most 64 KiB |
 | Deposit endpoint | non-empty, at most 4 KiB |
@@ -204,6 +210,51 @@ The model and future adapters use exact byte equality for idempotent recovery.
 Reusing a transaction ID with any different field is rejected. Reusing an
 invitation generation or join request under a different transaction is also
 rejected.
+
+### Approval record
+
+The approval record says which request was approved. It is history. It never
+grants membership. An authorized commit uses this fixed layout, which stays in
+one store and never crosses the wire.
+
+| Offset | Bytes | Field | Source in the durable authorization row |
+| ---: | ---: | --- | --- |
+| 0 | 1 | Admission method, `1` for secret capability | Proof version `1`, the HPKE PSK capability proof. No other version has a record. |
+| 1 | 16 | Invitation ID | Invitation ID |
+| 17 | 16 | Join request ID | Join request ID |
+| 33 | 32 | KeyPackage reference | KeyPackage reference |
+| 65 | 8 | Request expiry in Unix seconds, big-endian | Request expiry |
+
+**Rule.** The store derives these 73 bytes itself from the row named by the
+exact attempt and transaction IDs. The caller still supplies a record, and the
+two must be identical. Caller bytes, an earlier approval, the check at staging
+and a matching retained result cannot replace that comparison.
+
+| Where | What a mismatch does |
+| --- | --- |
+| Staging | `Conflict`. Nothing is staged. This is an early refusal only and does not replace the next check. |
+| Commit, under the write lock and before the first write | `Conflict`. No MLS, outbox, reservation or consumption is written. The attempt stays `MembershipOutcomeUnknown` until exact recovery abandons it. Replay values stay. |
+| Exact recovery, when the inviter result exists | `Conflict`. The attempt, invitation and result do not change. |
+| Open, for each `Committed` row and its result | `Rejected`. This check writes nothing, so the file keeps the evidence. |
+
+A committed authorization cannot be staged again. Recovery by transaction ID
+returns its result without another Add.
+
+Three cases are not checked:
+
+- `stage_inviter` and `stage_bound_inviter` have no authorization row. Their
+  record stays opaque, and a retry compares it byte for byte. They refuse any
+  generation in the opening-context ledger, so they cannot avoid the check.
+- After the invitation expires, compaction can remove the authorization row and
+  keep the inviter result. Nothing is then left to derive the record from, so
+  the store opens and recovers that result as before. This relaxes no other
+  check. An expired or removed row authorizes no request, approval or Add.
+- `recover_inviter` and Welcome delivery use a committed result without
+  comparing it again. Something else would have to change the file while the
+  store is open. Exact recovery and the next open refuse that change.
+
+Changing the layout or adding a method changes the record format. It needs a
+reviewed decision and a plan for retained stores.
 
 ## State transitions
 
@@ -305,10 +356,12 @@ The conformance suite must prove:
     the exact usable generation to `Available`; and
 11. `MembershipOutcomeUnknown` neither repeats MLS Add nor releases the
     invitation until exact transaction-ID recovery proves an allowed outcome;
-    and
 12. a concurrent proven-noncommit recovery fences a staged authorized writer,
     while known failure and ambiguous post-commit results finalize in the same
-    open scope.
+    open scope; and
+13. an authorized commit stores only the approval record derived from its own
+    authorization row, and a contradiction at commit, recovery or open changes
+    no durable state.
 
 ## Deferred durable adapter gate
 

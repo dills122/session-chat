@@ -746,7 +746,8 @@ the new Welcome mailbox.
 
 Relevant attacks and faults include an answer applied to a different pending
 request, an old answer reused after a cancel or an identical new request, a
-second use of one answer, and an approval recorded on another request's row.
+second use of one answer, an approval recorded on another request's row, and a
+membership stored with an approval record that names something else.
 A guest who holds a second invitation could benefit from such a mix-up, but
 cannot cause it alone. It needs a fault in the host's own composition.
 
@@ -761,6 +762,11 @@ keeps the live request and its durable row together until approval is recorded,
 and refuses a row that names another request. Equal identifiers alone do not
 show that a row belongs to this attempt.
 
+When membership commits, the store [derives the approval record](specs/INVITER_JOIN_TRANSACTION_V1.md#approval-record)
+from its own authorization row under the write lock. A record with another
+request, method, KeyPackage or expiry is refused before anything is written.
+Recovery and opening refuse a stored contradiction and leave it unchanged.
+
 Terminal hosts and scripted runs review one request at a time, so today this
 guards against a composition fault. It does not add support for several
 requests in one host.
@@ -772,8 +778,12 @@ What remains:
 - A compromised host process can answer any review it holds.
 - A policy, route or vault change does not end a review by itself. The owner of
   that change must cancel it.
-- The binding ends with the process. The stored approval record is history. The
-  store does not recompute it from the request when membership commits.
+- The binding ends with the process. The stored approval record is history. It
+  agrees with the authorization row, which cannot show what a person approved.
+- Someone with the database key can change the row and the record together.
+  Rows removed after the invitation expires can no longer be compared.
+- One contradictory record makes the whole store refuse to open. The other
+  results in it are unavailable until someone examines the file.
 
 Attacker story: Mallory and Bob hold different invitations and both requests
 are waiting. The host approves Bob, and a fault delivers that answer to
