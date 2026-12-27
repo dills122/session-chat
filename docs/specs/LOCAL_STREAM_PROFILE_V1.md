@@ -1,7 +1,7 @@
 # Proposed spec: local stream profile v1
 
 Proposed under [ADR 0040](../adr/0040-require-a-complete-profile-for-interoperability.md),
-checked against source at `94b882e`. **Not adopted. No client implements it.**
+checked against source at `94b882e`. **Not adopted.**
 "Must" describes what a client would have to do if it is adopted.
 
 It is the smallest complete profile for one experiment: two clients, written
@@ -12,6 +12,39 @@ for this case only and sets the [evidence](#evidence-before-any-claim) for G5.
 
 Existing sessions do not change. Application 1 with transport 1, RC10, the
 terminal and the update and removal tests keep their current behavior.
+
+### In-memory experiment under ADR 0040
+
+One implementation may exercise both roles in separate processes with
+synthetic data. This tests a subset of the proposal. It grants no storage,
+network or identity authority and cannot demonstrate interoperability.
+
+- Each role must opt in locally, use actual private anonymous pipes supplied
+  by a trusted parent and check the authenticated (2,2) pair. None of those
+  checks implies either of the others. No probing another profile on error.
+  The parent may allocate pipes before startup. Neither role may use a peer
+  stream until its own checks pass. Private control phases must be isolated
+  from peer frames, including on short reads, refusal and shutdown.
+- Each role owns a separate Unix and elapsed clock history. Use its raw
+  `U` for issue and future checks and to start waits, guarded `now` for
+  expiry. Require the request and response endpoint to end together before
+  reservation. A shorter endpoint also fails.
+- Only the current verified request can open a prompt. The parent must
+  obtain the comparison from the guest independently and answer once after
+  that prompt. Bind the response to this prompt on the private channel.
+  Reject even a partial early answer, queued answers, extra bytes, a wrong
+  comparison or timeout. Discard the reservation on refusal. No Add or
+  Welcome. No second attempt.
+- Stage one Add of the reviewed package. Commit membership and consume the
+  invitation together only after the exact group passes and the final time
+  and policy check succeeds. Discard a failed candidate without publishing
+  it. After commit a failed send, import or missing `ready` cannot undo it.
+  A failed import produces no `ready`. Never release rejected text.
+- Flush the final `close` then half-close that direction. Continue reading
+  independently until the peer's `close` and actual EOF. A parent forwarding
+  frames must close the corresponding pipe writer and check for trailing
+  output. A stall, early EOF or any byte after `close` prevents a clean result.
+  A shorter laboratory watchdog may abort any phase, never extend it.
 
 ## The pair
 

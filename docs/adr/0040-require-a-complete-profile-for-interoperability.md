@@ -54,6 +54,12 @@ rejection tests before anyone adopts it. The main choices are:
 
 A network profile must choose its own values. It cannot reuse this pair.
 
+The [in-memory experiment](../specs/LOCAL_STREAM_PROFILE_V1.md#in-memory-experiment-under-adr-0040)
+allows explicit laboratory entry points and focused process tests of one
+implementation in both roles. This leaves the decision proposed. Existing
+(1,1) entry points, the terminal and durable stores must still refuse (2,2).
+The experiment cannot substitute for independent clients or recovery tests.
+
 The pair grants no storage right to the guest and identifies nobody. The shared
 lifetime ceiling for all profiles is decided separately in
 [ADR 0041](0041-cap-total-leafnode-lifetime.md).
