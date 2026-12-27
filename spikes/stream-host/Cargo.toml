@@ -1,0 +1,46 @@
+[package]
+name = "stream-host"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Independent headless host for the proposed local stream profile"
+
+# This spike must never depend on a Session Chat crate. See README.md.
+[dependencies]
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }
+minicbor = { version = "=2.3.0", default-features = false, features = ["alloc"] }
+mls-rs = { version = "=0.56.0", default-features = false, features = [
+  "external_client",
+  "private_message",
+  "std",
+  "tree_index",
+] }
+mls-rs-crypto-awslc = { version = "=0.25.0", default-features = false, features = ["non-fips"] }
+zeroize = { version = "=1.9.0", default-features = false, features = ["alloc"] }
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "=0.1.11"
+
+[dev-dependencies]
+# The test guest seals with a different HPKE implementation than the host opens with.
+hpke = { version = "=0.14.1", default-features = false, features = ["aes", "alloc", "getrandom", "x25519"] }
+
+[patch.crates-io]
+# Third-party provider with updated AWS-LC pins. See docs/adr/0036.
+mls-rs-crypto-awslc = { path = "../../vendor/mls-rs-crypto-awslc" }
+
+[workspace]
+
+[profile.release]
+overflow-checks = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+todo = "deny"
+unimplemented = "deny"
