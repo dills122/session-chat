@@ -255,7 +255,8 @@ with status 20, and never extends a limit.
 
 Run on 2026-12-26 on macOS arm64 with Rust 1.97.1. Linux and Windows were
 neither built nor run for this record. The commit IDs name the author's branch
-history. A squashed merge would leave them out of `master`.
+history. Pull request #527 landed as the squashed commit `488eed7`, whose history
+does not contain them.
 
 | Item | Value |
 | --- | --- |

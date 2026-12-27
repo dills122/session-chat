@@ -1,8 +1,9 @@
 # Combined local demonstration
 
-One local checkout for running the original and independent local stream programs
-together. Laboratory work with synthetic data. Nothing here is adopted or
-published, and [ADR 0040](../../docs/adr/0040-require-a-complete-profile-for-interoperability.md)
+One command runs the original and independent local stream programs together
+from this repository. It is laboratory work on one computer with synthetic data.
+Nothing here is adopted, and
+[ADR 0040](../../docs/adr/0040-require-a-complete-profile-for-interoperability.md)
 stays proposed.
 
 ## Run it
@@ -78,14 +79,17 @@ node docs/specs/fixtures/local-stream-v1/check.mjs
 
 | Part | Exact source |
 | --- | --- |
-| Base: the guest pull request #527 with its review fixes, not merged | `76d1398` |
+| Base: the independent guest and launcher from pull request #527 | `76d1398`, in `master` as the squashed commit `488eed7` with the same files |
 | Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6`, with status 1 for a broken child or late result from `d22e375` and `061fbbc` |
 | Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369`, source `114d784`. Status 20 comes with the base. |
 | Launcher program | `8ffa6d4`, with the fault delivery and refusal limit from the base and later records up to `64af4bb` |
 | Public examples, net files only | `75f5ae6` |
 | [Independent host](../stream-host/README.md) with its [dialogue](../stream-host/README.md#dialogue-script) | `4c2b751`, source `dc41004`, with [status 1](../stream-host/README.md#exit-status) from `1b62fdc` and `b98e865` |
 
-Apart from that pull request, these commit IDs exist only in local branches.
+These IDs, and those in the records below, name the authors' commits. The history
+of `488eed7` contains none of the others. The branch that adds this page keeps them,
+except `75f5ae6`: only its final files were taken. If that branch is squashed too,
+`master` will not have them either.
 
 ## Evidence
 
@@ -123,7 +127,8 @@ four programs and these results stay as they are. The tests now write every stub
 before they start any child, because a CI run on Linux could not start some of them.
 They also start both late stubs directly, to show the system's error if that fails.
 The cause is likely but not confirmed. The changed tests pass on macOS, where the
-failure was never seen, and were not run on Linux here.
+failure was never seen, and were not run on Linux for this record. They passed in
+that pull request's Linux and Windows CI jobs.
 
 ### Reader fix and broken programs, at `449ed28`
 
@@ -274,5 +279,8 @@ not every way to fail. ADR 0040 stays proposed and
   is unverified on both sides.
 - The programs come from one project and share an MLS library, its provider and an
   Ed25519 library. Agreement says little about those.
-- The Rust checks in CI do not run this command, the independent host or a dialogue.
+- CI does not run this command or its self-tests, the independent host, the public
+  examples or a dialogue between two programs. Its Rust checks run the original's own
+  dialogues, with one program in both roles, and `pair --test all` with the original
+  host and the independent guest.
 - Nothing here covers a network, storage or recovery.
