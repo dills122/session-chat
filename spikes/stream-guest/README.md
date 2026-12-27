@@ -194,8 +194,9 @@ cargo build -j 2 --locked --offline --manifest-path spikes/stream-guest/Cargo.to
 ```
 
 The program is `target/guest-dialogue/debug/stream-guest`. **No launcher or host
-supported this script when it was written, so it has not yet run against the real
-host.** On 2026-12-27, on macOS arm64 with Rust 1.97.1, for source `114d784`:
+supported this script when it was written, so these first results do not include the
+real host.** The [launcher's record](../stream-interop/README.md#dialogue) has the later
+runs. On 2026-12-27, on macOS arm64 with Rust 1.97.1, for source `114d784`:
 
 - Seven new tests passed with the original 15. They run the real MLS session over
   real pipes against the small test host, inside one process. They cover all 16
@@ -298,7 +299,7 @@ Both sides share the MLS library, so agreement there says little.
   swap and a watchdog exit are not covered. **No secure erasure claim.**
 - Each script is fixed. Other texts and crossing messages are not exercised. A guest
   that closes first has met the small test host and, in the [launcher's
-  record](../stream-interop/README.md#dialogue), the original host.
+  record](../stream-interop/README.md#dialogue), the original and the separate host.
 - No storage, recovery, durable guest, network or real person comparing values.
 - Windows can report that a stream is a pipe but not that it is anonymous.
   Rust itself creates child pipes there with random names.

@@ -31,7 +31,7 @@ GUEST="$PWD/spikes/stream-guest/target/debug/stream-guest"
 ```
 
 The last line needs a launcher and guest that know the dialogue script. The ones
-on this branch do not.
+in this checkout do.
 
 Check the host alone:
 
@@ -237,7 +237,7 @@ belong to the first build and were not carried over.
 | --- | --- |
 | Host source | `dc41004`, committed before its first dialogue pairing. Contract `08fc5cc`. |
 | Host file | SHA-256 `404229e86ca0cf5e5ee2d29fdfe4612a9786321d5fb2a37b6965df1ed25f5f77`, plain `cargo build` |
-| Guest file | SHA-256 `355328332b2e2ebd68553a388d64951369e94edef2873e1dca98e9bf7b62c8bf`, the independent guest's dialogue build, supplied already built. Its source commit was not checked here. |
+| Guest file | SHA-256 `355328332b2e2ebd68553a388d64951369e94edef2873e1dca98e9bf7b62c8bf`, the independent guest's dialogue build, supplied already built. Its builder later confirmed the source as `114d784`. |
 | Launcher | Built from `1c792e4` |
 
 - **First attempt passed**, with three rounds and the host closing. Rounds 1, 3 and

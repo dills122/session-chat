@@ -43,14 +43,17 @@ export function parse(args) {
 
 // Every launcher run, in order. `expected` is its exit status.
 export function plan({ original, host, guest }, rounds) {
-  const cases = [['--test', 'all'], ['--test', 'guest-trailing-byte']];
-  const all = [...cases, ['--dialogue', rounds, 'host'], ['--dialogue', rounds, 'guest']];
+  const runs = [
+    ['--test', 'all'],
+    ['--test', 'guest-trailing-byte'],
+    ['--dialogue', rounds, 'host'],
+    ['--dialogue', rounds, 'guest'],
+  ];
   const combinations = [
-    ['original host, original guest (control)', ['self-control', original], all],
-    ['original host, independent guest', ['pair', original, guest], all],
-    // The independent host has no dialogue yet.
-    ['independent host, original guest', ['reverse', host, original], cases],
-    ['independent host, independent guest', ['pair', host, guest], cases],
+    ['original host, original guest (control)', ['self-control', original]],
+    ['original host, independent guest', ['pair', original, guest]],
+    ['independent host, original guest', ['reverse', host, original]],
+    ['independent host, independent guest', ['pair', host, guest]],
   ];
   const wrong = [
     ['one program given twice', ['pair', original, original]],
@@ -59,7 +62,7 @@ export function plan({ original, host, guest }, rounds) {
     ['guest given as the host', ['reverse', guest, original]],
   ];
   return [
-    ...combinations.flatMap(([name, files, runs]) => runs.map((run) => ({
+    ...combinations.flatMap(([name, files]) => runs.map((run) => ({
       name: `${name}, ${run.join(' ')}`, args: [...files, ...run], expected: 0,
     }))),
     ...wrong.map(([name, args]) => ({ name: `${name}, must be refused`, args, expected: 1 })),
@@ -130,7 +133,7 @@ function main() {
       Object.entries(PROGRAMS).map(([name, program]) => [name, build(name, program, deadline)]),
     );
     const count = execute(files.launcher, plan(files, options.rounds));
-    console.log(`\ndemo: ${count} of ${count} steps as expected | 4 of 4 combinations, dialogue in 2 of 4 | peer identity unverified on both sides`);
+    console.log(`\ndemo: ${count} of ${count} steps as expected | 4 of 4 combinations | peer identity unverified on both sides`);
     return 0;
   } catch (error) {
     console.error(`demo: FAILED | ${error.message}`);

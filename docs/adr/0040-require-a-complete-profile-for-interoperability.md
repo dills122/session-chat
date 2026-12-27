@@ -65,7 +65,7 @@ documents without the existing client's source, has completed the same script
 with the unchanged host. A separate [host](../../spikes/stream-host/README.md),
 also written from the documents, has completed it with the unchanged guest and
 with that separate guest. Each covers one role only. All use the same MLS library,
-provider and Ed25519 library, on one computer and with one script. These runs
+provider and Ed25519 library, on one computer and with two fixed scripts. These runs
 do not decide what counts as independent. This decision stays proposed, and
 [#514](https://github.com/dills122/session-chat/issues/514) stays open.
 

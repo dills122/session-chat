@@ -7,7 +7,7 @@ stays proposed.
 
 ## Run it
 
-From any folder, with Node, the pinned Rust toolchain and the locked
+From the repository root, with Node, the pinned Rust toolchain and the locked
 dependencies already available:
 
 ```sh
@@ -16,12 +16,11 @@ node spikes/stream-interop/demo.mjs
 
 It builds the real programs from this checkout, then runs them through the
 [launcher](README.md) and stops at the first failure. For each
-[combination](#status) it does:
+[combination](#combinations) it does:
 
 1. `--test all`: two normal runs around eight refusal cases
 2. `--test guest-trailing-byte`
-3. One [dialogue](README.md#dialogue-script) with each side closing first, if both
-   programs have it
+3. One [dialogue](README.md#dialogue-script) with each side closing first
 
 It also gives the launcher four wrong file pairs, which must be refused. Every
 run starts fresh processes and a fresh session.
@@ -68,27 +67,23 @@ their own offline check. It starts none of these programs:
 node docs/specs/fixtures/local-stream-v1/check.mjs
 ```
 
-## Status
+## Combinations
 
-All four host and guest combinations run the original script. **Only the two with
-the original host run a dialogue.** The independent host does not have it yet.
-
-| Host | Guest | Launcher mode | Original script | Dialogue |
-| --- | --- | --- | --- | --- |
-| Original | Original | `self-control`, one program in both roles | Yes | Yes |
-| Original | Independent | `pair` | Yes | Yes |
-| Independent | Original | `reverse` | Yes | Not yet |
-| Independent | Independent | `pair` | Yes | Not yet |
+| Host | Guest | Launcher mode |
+| --- | --- | --- |
+| Original | Original | `self-control`, one program in both roles. **Control only.** |
+| Original | Independent | `pair` |
+| Independent | Original | `reverse` |
+| Independent | Independent | `pair` |
 
 | Part | Exact source |
 | --- | --- |
 | Base, with the published guest, role check and its CI steps | `86bea03` |
 | Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6` |
-| Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369` |
-| Launcher with every mode and the dialogue | `1c792e4` |
+| Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369`, source `114d784` |
+| Launcher program | `8ffa6d4`, with later records up to `64af4bb` |
 | Public examples, net files only | `75f5ae6` |
-| [Independent host](../stream-host/README.md), baseline | `ca2693f` |
-| Independent host's dialogue, final guest | Not included |
+| [Independent host](../stream-host/README.md) with its [dialogue](../stream-host/README.md#dialogue-script) | `4c2b751`, source `dc41004` |
 
 These commit IDs exist only in local branches. The full 64-dialogue record belongs
 to the [launcher's evidence](README.md#evidence), not to this command.

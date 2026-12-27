@@ -393,7 +393,7 @@ These are separate records of the same commit. Neither is the build above.
 | Host build | Launcher | Notes |
 | --- | --- | --- |
 | `3f78b0cf7e9f0a01` | `abe8408`, `20b01a48305dc00a` | Interim. The first `reverse` run of all, which passed. |
-| `98c509eac5e48f7b` | `8ffa6d4` | Run from a copy. Why the two builds differ is not settled. |
+| `98c509eac5e48f7b` | `8ffa6d4` | Run from a copy. The host's author traced the different hashes to `cargo test`, which links the debug file again, unlike a plain `cargo build`. |
 
 Both gave the results in the first table with Original A and both guests. The
 interim launcher still had a weaker role check in `pair`. It let the separate
@@ -406,7 +406,6 @@ with one launcher and in one project. Neither side's identity was verified. The
 launcher counted frames. The texts, their order and who closed first rest on what the
 two programs checked. No fault was made during a dialogue, and no texts crossed.
 **It is not an independent cryptographic stack.** All programs use the same MLS
-library, MLS provider and Ed25519 library. The host's own page, on the local branch
-`codex/independent-stream-host`, and the [guest's](../stream-guest/README.md#shared-libraries)
-list what is shared. Linux and Windows were not run. ADR 0040 stays proposed and
+library, MLS provider and Ed25519 library. The [host's](../stream-host/README.md#shared-libraries) and
+[guest's](../stream-guest/README.md#shared-libraries) pages list what is shared. Linux and Windows were not run. ADR 0040 stays proposed and
 #514 stays open.
