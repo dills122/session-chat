@@ -150,6 +150,77 @@ fn request_with(
 }
 
 #[test]
+fn local_stream_invitation_authenticates_the_pair_and_requires_explicit_selection() {
+    let claims =
+        CapabilityInvitationV2Claims::new(base_claims(), INVITATION_KEY_ID, HPKE_PUBLIC_KEY)
+            .unwrap();
+    let mut bytes = SignedCapabilityInvitationV2::sign_local_stream(claims, &signing_key())
+        .unwrap()
+        .encode_canonical()
+        .unwrap();
+    assert_eq!(&bytes[..9], &[0x92, 2, 2, 1, 1, 1, 2, 2, 0x50]);
+    let signed = SignedCapabilityInvitationV2::decode_and_verify_local_stream(&bytes).unwrap();
+    assert_eq!(
+        signed.application_protocol_version(),
+        ApplicationProtocolVersion::V2
+    );
+    assert_eq!(signed.transport_profile(), TransportProfile::LocalStream);
+    assert!(SignedCapabilityInvitationV2::decode_and_verify(&bytes).is_err());
+    assert!(ApplicationProtocolVersion::try_from(2).is_err());
+    assert!(TransportProfile::try_from(2).is_err());
+
+    for pair in [[1, 2], [2, 1], [3, 3], [1, 1]] {
+        bytes[6..8].copy_from_slice(&pair);
+        assert_eq!(
+            SignedCapabilityInvitationV2::decode_and_verify_local_stream(&bytes).err(),
+            Some(WireError::Malformed)
+        );
+    }
+    assert_eq!(
+        SignedCapabilityInvitationV2::decode_and_verify(&bytes).err(),
+        Some(WireError::InvalidSignature)
+    );
+    let mut old = decode_hex(INVITATION_V2_HEX);
+    assert!(SignedCapabilityInvitationV2::decode_and_verify_local_stream(&old).is_err());
+    old[6..8].fill(2);
+    assert_eq!(
+        SignedCapabilityInvitationV2::decode_and_verify_local_stream(&old).err(),
+        Some(WireError::InvalidSignature)
+    );
+}
+
+#[test]
+fn local_stream_request_requires_all_three_fields_and_equal_expiry() {
+    let mut bytes = decode_hex(INNER_HEX);
+    assert!(CapabilityJoinRequest::decode_local_stream(&bytes).is_err());
+    let offsets = top_level_field_offsets(&bytes);
+    let endpoint = offsets[20];
+    let fields = [offsets[18], offsets[19], endpoint + 3];
+    for index in fields {
+        bytes[index] = 2;
+    }
+    let request = CapabilityJoinRequest::decode_local_stream(&bytes).unwrap();
+    assert!(request.encode_canonical().unwrap() == bytes);
+    assert!(CapabilityJoinRequest::decode_canonical(&bytes).is_err());
+    assert!(LocalWelcomeDepositEndpoint::decode_canonical(&bytes[endpoint..]).is_err());
+    assert!(LocalWelcomeDepositEndpoint::decode_local_stream(&bytes[endpoint..]).is_ok());
+    for index in fields {
+        for foreign in [0, 1, 3] {
+            bytes[index] = foreign;
+            assert!(CapabilityJoinRequest::decode_local_stream(&bytes).is_err());
+        }
+        bytes[index] = 2;
+    }
+    for end in [EXPIRES_AT - 1, EXPIRES_AT + 1] {
+        *bytes.last_mut().unwrap() = end as u8;
+        assert_eq!(
+            CapabilityJoinRequest::decode_local_stream(&bytes).err(),
+            Some(WireError::ResponseEndpointExpiryMismatch)
+        );
+    }
+}
+
+#[test]
 fn round_trips_and_authenticates_the_signed_invitation_v2_contract() {
     let encoded = invitation_v2()
         .encode_canonical()

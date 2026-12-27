@@ -128,6 +128,8 @@ impl TryFrom<u16> for JoinRequestSchemaVersion {
 pub enum ApplicationProtocolVersion {
     /// Phase 1 Session Chat application selection.
     V1 = 1,
+    /// Proposed ADR 0040 laboratory selection. Only explicit stream APIs accept it.
+    V2 = 2,
 }
 
 impl TryFrom<u16> for ApplicationProtocolVersion {
@@ -149,6 +151,33 @@ impl TryFrom<u16> for ApplicationProtocolVersion {
 pub enum TransportProfile {
     /// Deterministic in-process delivery only.
     LocalMemory = 1,
+    /// Proposed ADR 0040 in-memory experiment, always paired with application 2.
+    LocalStream = 2,
+}
+
+// One closed choice determines both authenticated fields. The public TryFrom
+// conversions remain restricted to the original (1,1) profile.
+impl TransportProfile {
+    pub(crate) const fn application(self) -> ApplicationProtocolVersion {
+        match self {
+            Self::LocalMemory => ApplicationProtocolVersion::V1,
+            Self::LocalStream => ApplicationProtocolVersion::V2,
+        }
+    }
+
+    pub(crate) fn require_pair(self, decoder: &mut Decoder<'_>) -> Result<(), WireError> {
+        let application = decoder.u16().map_err(|_| WireError::Malformed)?;
+        if application != self.application() as u16 {
+            return Err(WireError::UnsupportedApplicationProtocolVersion(
+                application,
+            ));
+        }
+        let transport = decoder.u16().map_err(|_| WireError::Malformed)?;
+        if transport != self as u16 {
+            return Err(WireError::UnsupportedTransportProfile(transport));
+        }
+        Ok(())
+    }
 }
 
 impl TryFrom<u16> for TransportProfile {
@@ -469,6 +498,7 @@ impl SignedCapabilityInvitation {
 /// A canonical version 2 capability invitation carrying protected-join context.
 #[derive(Eq, PartialEq)]
 pub struct SignedCapabilityInvitationV2 {
+    profile: TransportProfile,
     claims: CapabilityInvitationV2Claims,
     inviter_verifying_key: [u8; VERIFYING_KEY_BYTES],
     signature: [u8; SIGNATURE_BYTES],
@@ -480,11 +510,28 @@ impl SignedCapabilityInvitationV2 {
         claims: CapabilityInvitationV2Claims,
         signing_key: &SigningKey,
     ) -> Result<Self, WireError> {
+        Self::sign_for(TransportProfile::LocalMemory, claims, signing_key)
+    }
+
+    /// Signs only the proposed (2,2) in-memory laboratory profile.
+    pub fn sign_local_stream(
+        claims: CapabilityInvitationV2Claims,
+        signing_key: &SigningKey,
+    ) -> Result<Self, WireError> {
+        Self::sign_for(TransportProfile::LocalStream, claims, signing_key)
+    }
+
+    fn sign_for(
+        profile: TransportProfile,
+        claims: CapabilityInvitationV2Claims,
+        signing_key: &SigningKey,
+    ) -> Result<Self, WireError> {
         let inviter_verifying_key = signing_key.verifying_key().to_bytes();
-        let signing_input = signing_input_v2(&claims, &inviter_verifying_key)?;
+        let signing_input = signing_input_v2(profile, &claims, &inviter_verifying_key)?;
         let signature = signing_key.sign(signing_input.as_slice()).to_bytes();
 
         Ok(Self {
+            profile,
             claims,
             inviter_verifying_key,
             signature,
@@ -524,13 +571,13 @@ impl SignedCapabilityInvitationV2 {
     /// Returns the fixed application selection.
     #[must_use]
     pub const fn application_protocol_version(&self) -> ApplicationProtocolVersion {
-        ApplicationProtocolVersion::V1
+        self.profile.application()
     }
 
     /// Returns the fixed local transport profile.
     #[must_use]
     pub const fn transport_profile(&self) -> TransportProfile {
-        TransportProfile::LocalMemory
+        self.profile
     }
 
     /// Returns the fixed capability admission mode.
@@ -605,6 +652,7 @@ impl SignedCapabilityInvitationV2 {
         encode_fields_v2(
             &mut encoder,
             SIGNED_INVITATION_V2_FIELDS,
+            self.profile,
             &self.claims,
             &self.inviter_verifying_key,
         )?;
@@ -622,13 +670,28 @@ impl SignedCapabilityInvitationV2 {
         Ok(encoded)
     }
 
-    /// Decodes canonical version 2 bytes and strictly verifies their signature.
+    /// Decodes canonical version 2 bytes and strictly verifies their (1,1) signature.
     pub fn decode_and_verify(bytes: &[u8]) -> Result<Self, WireError> {
+        Self::decode_for(bytes, TransportProfile::LocalMemory)
+    }
+
+    /// Reject foreign stream invitations before decoding claims or checking signatures.
+    pub fn decode_and_verify_local_stream(bytes: &[u8]) -> Result<Self, WireError> {
+        Self::decode_for(bytes, TransportProfile::LocalStream)
+    }
+
+    fn decode_for(bytes: &[u8], profile: TransportProfile) -> Result<Self, WireError> {
         if bytes.len() > MAX_SIGNED_INVITATION_BYTES {
             return Err(WireError::WireObjectTooLarge {
                 actual: bytes.len(),
                 maximum: MAX_SIGNED_INVITATION_BYTES,
             });
+        }
+
+        if profile == TransportProfile::LocalStream
+            && !bytes.starts_with(&[0x92, 2, 2, 1, 1, 1, 2, 2, 0x50])
+        {
+            return Err(WireError::Malformed);
         }
 
         let mut decoder = Decoder::new(bytes);
@@ -648,8 +711,7 @@ impl SignedCapabilityInvitationV2 {
         SignatureSuite::try_from(decoder.u16().map_err(|_| WireError::Malformed)?)?;
         InvitationEncryptionSuite::try_from(decoder.u16().map_err(|_| WireError::Malformed)?)?;
         JoinRequestSchemaVersion::try_from(decoder.u16().map_err(|_| WireError::Malformed)?)?;
-        ApplicationProtocolVersion::try_from(decoder.u16().map_err(|_| WireError::Malformed)?)?;
-        TransportProfile::try_from(decoder.u16().map_err(|_| WireError::Malformed)?)?;
+        profile.require_pair(&mut decoder)?;
 
         let invitation_id = decode_fixed::<INVITATION_ID_BYTES>(
             &mut decoder,
@@ -697,6 +759,7 @@ impl SignedCapabilityInvitationV2 {
         let claims =
             CapabilityInvitationV2Claims::new(base, invitation_key_id, hpke_recipient_public_key)?;
         let invitation = Self {
+            profile,
             claims,
             inviter_verifying_key,
             signature,
@@ -709,8 +772,11 @@ impl SignedCapabilityInvitationV2 {
 
         let verifying_key = VerifyingKey::from_bytes(&invitation.inviter_verifying_key)
             .map_err(|_| WireError::InvalidVerifyingKey)?;
-        let signing_input =
-            signing_input_v2(&invitation.claims, &invitation.inviter_verifying_key)?;
+        let signing_input = signing_input_v2(
+            profile,
+            &invitation.claims,
+            &invitation.inviter_verifying_key,
+        )?;
         verifying_key
             .verify_strict(
                 signing_input.as_slice(),
@@ -767,6 +833,7 @@ fn encode_fields(
 }
 
 fn signing_input_v2(
+    profile: TransportProfile,
     claims: &CapabilityInvitationV2Claims,
     inviter_verifying_key: &[u8; VERIFYING_KEY_BYTES],
 ) -> Result<Zeroizing<Vec<u8>>, WireError> {
@@ -774,6 +841,7 @@ fn signing_input_v2(
     encode_fields_v2(
         &mut encoder,
         UNSIGNED_INVITATION_V2_FIELDS,
+        profile,
         claims,
         inviter_verifying_key,
     )?;
@@ -790,6 +858,7 @@ fn signing_input_v2(
 fn encode_fields_v2(
     encoder: &mut Encoder<Vec<u8>>,
     field_count: u64,
+    profile: TransportProfile,
     claims: &CapabilityInvitationV2Claims,
     inviter_verifying_key: &[u8; VERIFYING_KEY_BYTES],
 ) -> Result<(), WireError> {
@@ -802,8 +871,8 @@ fn encode_fields_v2(
             encoder.u16(InvitationEncryptionSuite::X25519HkdfSha256Aes128GcmPsk as u16)
         })
         .and_then(|encoder| encoder.u16(JoinRequestSchemaVersion::V1 as u16))
-        .and_then(|encoder| encoder.u16(ApplicationProtocolVersion::V1 as u16))
-        .and_then(|encoder| encoder.u16(TransportProfile::LocalMemory as u16))
+        .and_then(|encoder| encoder.u16(profile.application() as u16))
+        .and_then(|encoder| encoder.u16(profile as u16))
         .and_then(|encoder| encoder.bytes(&claims.base.invitation_id))
         .and_then(|encoder| encoder.u64(claims.base.issued_at_unix_seconds))
         .and_then(|encoder| encoder.u64(claims.base.expires_at_unix_seconds))
