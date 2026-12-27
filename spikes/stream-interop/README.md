@@ -21,7 +21,7 @@ store or protocol decoder. It moves bounded bytes and checks exit statuses.
 | `self-control` | Original | The same file | **Control only** |
 
 `pair` passes only if the two files have different contents, the guest file
-refuses the host role, and the run shows the expected phases, frame counts,
+[rejects the host role](#arguments), and the run shows the expected phases, frame counts,
 half-closes, EOFs and exit statuses. The launcher cannot read the messages. Each
 program checks the script and reports the result only through its exit status.
 
@@ -146,7 +146,9 @@ cargo test --manifest-path spikes/stream-interop/Cargo.toml --target-dir target/
 
 The tests cover frame limits, forwarding, control removal, and children that exit
 early, write too much, stall or accept the wrong role. They need no host or guest.
-The root workspace and its automated checks do not include this crate.
+The root workspace does not include this crate. The
+[Rust checks](../../.github/actions/rust/action.yml) run these tests, then
+`pair --test all` with the [independent guest](../stream-guest/README.md).
 
 ## Dialogue script
 
@@ -219,15 +221,20 @@ an invitation or a key:
 | `reverse` | Host | Guest | Kept open | Exactly 2, wrong arguments |
 | `reverse` | Guest | Host | Closed at once | Exactly 10, not started: it knows the role but got no permission |
 
-A program with one role must therefore reject wrong arguments before it reads or
-waits for any pipe. Silence and any nonzero status would not be enough. A program
-that knows the role can also end that way, for example with 10 once its pipes
-close. The last row stops a guest-only program from passing `agree` as the original.
+A program with one role must therefore reject wrong arguments **before it reads or
+waits for any pipe**. Any other status, any output or a longer wait fails before
+launch, and a program still running after five seconds is killed and reaped.
+
+Silence and any nonzero status would not be enough. A program that knows the role
+waits for its opt-in, so with open pipes it runs out of time. Closed pipes or a wrong
+opt-in would hide that, because a real host also refuses those silently, with 10.
+The last row stops a guest-only program from passing `agree` as the original.
 
 **Scope.** These checks catch a file given in the wrong place, the original, and
 a rebuilt copy of a program with both roles. They do not catch a program that
-pretends, such as one that hides a role behind another argument or status 2. They
-say nothing about shared source. `self-control` has no role check.
+pretends, such as one that hides a role behind another argument or status 2. **They do
+not show who wrote a program or that it shares no source.** `self-control` has no
+role check, because its one file has both roles.
 
 ### Phases
 

@@ -64,3 +64,29 @@ runs:
         RUSTDOCFLAGS: -D warnings
       shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: cargo doc --workspace --all-features --no-deps --locked --offline
+
+    # These two spikes have their own workspaces, so --workspace leaves them out.
+    # Every locked guest dependency is also in the root lockfile.
+    - name: Test the independent stream guest and its launcher
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: >-
+        cargo fetch --locked --manifest-path spikes/stream-guest/Cargo.toml &&
+        cargo test --locked --offline --manifest-path spikes/stream-guest/Cargo.toml --target-dir target &&
+        cargo test --locked --offline --manifest-path spikes/stream-interop/Cargo.toml --target-dir target
+
+    # The test profile lets the host reuse the dependencies built above.
+    - name: Build the unchanged host and the independent guest
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: >-
+        cargo build --profile test --workspace --all-features --example local_stream --locked --offline &&
+        cargo build --locked --offline --manifest-path spikes/stream-guest/Cargo.toml --target-dir target
+
+    - name: Run the independent guest with the unchanged host
+      if: runner.os != 'Windows'
+      shell: bash
+      run: target/debug/stream-interop pair "$PWD/target/debug/examples/local_stream" "$PWD/target/debug/stream-guest" --test all
+
+    - name: Run the independent guest with the unchanged host on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: ./target/debug/stream-interop.exe pair "$PWD/target/debug/examples/local_stream.exe" "$PWD/target/debug/stream-guest.exe" --test all

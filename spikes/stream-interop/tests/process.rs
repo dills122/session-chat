@@ -12,11 +12,12 @@ use std::{
 
 const LAUNCHER: &str = env!("CARGO_BIN_EXE_stream-interop");
 
-const STUBS: [&str; 19] = [
+const STUBS: [&str; 20] = [
     "exits",
     "flood",
     "stall",
     "waits",
+    "waits-two",
     "silent-ten",
     "silent-two",
     "noisy-two",
@@ -53,10 +54,11 @@ fn stub() -> io::Result<()> {
                 thread::sleep(Duration::from_millis(20));
             }
         }
-        // What the original does as a guest: silent until its pipes close.
-        Some("waits") => {
+        // What the original does as a guest: silent until its pipes close. The
+        // second would look like a usage refusal if they closed too early.
+        Some(name @ ("waits" | "waits-two")) => {
             io::stdin().read_to_end(&mut Vec::new())?;
-            exit(10)
+            exit(if name == "waits" { 10 } else { 2 })
         }
         Some("silent-ten") => exit(10),
         Some("silent-two") => exit(2),
@@ -175,6 +177,12 @@ fn refused(what: &str, (output, elapsed): (Output, Duration), text: &str, within
     println!("process {what} ... ok");
 }
 
+/// These end only when their pipes close, which must not happen in time.
+fn waited(name: &str, run: &(Output, Duration)) {
+    let held = !name.starts_with("waits") || run.1 >= Duration::from_secs(5);
+    assert!(held, "{name}: closed early");
+}
+
 fn beats(folder: &Path) -> Vec<(PathBuf, u64)> {
     let mut found: Vec<_> = fs::read_dir(folder)
         .expect("folder")
@@ -207,11 +215,13 @@ fn reverse_checks_both_roles(
     let host_text = "host file did not refuse the guest role";
     for (name, within) in [
         ("waits", 10),
+        ("waits-two", 10),
         ("silent-ten", 5),
         ("noisy-two", 5),
         ("exits", 5),
     ] {
         let run = launch(&[&copy(name), launcher], "reverse");
+        waited(name, &run);
         refused(&format!("reverse host {name}"), run, host_text, within);
     }
     let guest_text = "guest file did not accept the host role";
@@ -239,8 +249,14 @@ fn reverse_checks_both_roles(
 
 fn pair_checks_the_guest(folder: &Path, launcher: &Path, copy: &(impl Fn(&str) -> PathBuf + Sync)) {
     let text = "guest file did not refuse the host role";
-    for (name, within) in [("waits", 10), ("silent-ten", 5), ("noisy-two", 5)] {
+    for (name, within) in [
+        ("waits", 10),
+        ("waits-two", 10),
+        ("silent-ten", 5),
+        ("noisy-two", 5),
+    ] {
         let run = launch(&[launcher, &copy(name)], "pair");
+        waited(name, &run);
         refused(&format!("pair guest {name}"), run, text, within);
     }
     let run = launch(&[launcher, &copy("tells-pair")], "pair");

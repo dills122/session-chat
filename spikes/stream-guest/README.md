@@ -47,8 +47,10 @@ cargo clippy -j 2 --locked --offline --manifest-path spikes/stream-guest/Cargo.t
 cargo tree --locked --offline --manifest-path spikes/stream-guest/Cargo.toml --target all
 ```
 
-The tree must name no Session Chat crate. The root workspace and its
-automated checks do not include this one.
+The tree must name no Session Chat crate. The root workspace does not include
+this one. The [Rust checks](../../.github/actions/rust/action.yml) run both spikes'
+tests and `pair --test all` as separate steps on Linux, Windows and macOS. They do not
+run Clippy or the format check here.
 
 ## Sources
 
@@ -261,6 +263,12 @@ history. A squashed merge would leave them out of `master`.
   host was run as a build from its author's checkout and as a build from the
   guest's branch with the build commands above. The guest and launcher files were
   identical throughout.
+- On 2026-12-27 the same guest and launcher sources also passed `--test all`, 10
+  of 10, on the same system with the host at `2d87e11`.
+- Those runs used a weaker [role check](../stream-interop/README.md#arguments), which
+  also accepted a host that refused silently. The unchanged guest passes the stricter
+  check in `cecb880`, and `--test all` with it, 10 of 10. The original host, a copy
+  and a separate build of it each fail that check when given as the guest.
 - 25 of 25 further fresh pairs passed with the first host.
 - 15 guest tests passed. They use a small test peer written from the same
   documents, with each refusal beside a passing control. They cover the
