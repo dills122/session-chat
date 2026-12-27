@@ -32,11 +32,14 @@ impl Source for Shifted {
     }
 }
 
-/// Refuses at one chosen step and counts the rest.
-struct Denies(Option<Step>);
+/// Refuses at one chosen step, after a pause.
+struct Denies(Option<Step>, Duration);
 
 impl Policy for Denies {
     fn allows(&mut self, step: Step) -> bool {
+        if self.0 == Some(step) {
+            std::thread::sleep(self.1);
+        }
         self.0 != Some(step)
     }
 }
@@ -56,6 +59,10 @@ impl Rig {
     }
 
     fn start(script: Script, denied: Option<Step>, limit: Duration) -> Self {
+        Self::with(script, Denies(denied, Duration::ZERO), limit)
+    }
+
+    fn with(script: Script, mut policy: Denies, limit: Duration) -> Self {
         let (control_in, control) = pipe().unwrap();
         let (peer, to_host) = pipe().unwrap();
         let (from_host, output) = pipe().unwrap();
@@ -69,7 +76,7 @@ impl Rig {
                 output,
                 control: control_in,
             };
-            run(streams, source, script, &mut Denies(denied), &seen, limit).is_ok()
+            run(streams, source, script, &mut policy, &seen, limit).is_ok()
         });
         Self {
             control: Some(control),
@@ -280,6 +287,18 @@ fn the_laboratory_limit_is_never_a_refusal_in_any_phase() {
             greeted.rig.ends(false, BROKEN);
         });
     });
+}
+
+#[test]
+fn a_refusal_after_the_laboratory_limit_is_not_a_refusal() {
+    let limit = Duration::from_secs(1);
+    for (pause, phase) in [(Duration::ZERO, REFUSED), (limit, BROKEN)] {
+        let mut rig = Rig::with(Script::Original, Denies(Some(Step::Prompt), pause), limit);
+        let invitation = rig.invitation();
+        let guest = Guest::new(&invitation);
+        rig.send(&Ask::new(&invitation, &guest, I).seal());
+        rig.ends(false, phase);
+    }
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! One run, in the order of the README's phase table.
 
 use crate::{
-    Refused, Result,
+    Result,
     admission::Issued,
     clock::{Clock, Now, Source},
     group::{Candidate, nonzero},
@@ -59,19 +59,15 @@ pub struct Streams<P, O, C> {
 }
 
 /// Profile time plus the shorter laboratory limit.
-struct Time<'p, S> {
+struct Time<S> {
     clock: Clock<S>,
     started: Instant,
     limit: Duration,
-    phase: &'p AtomicI32,
 }
 
-impl<S: Source> Time<'_, S> {
+impl<S: Source> Time<S> {
     fn before(&mut self, ends: &[u64]) -> Result<Now> {
-        if self.started.elapsed() >= self.limit {
-            self.phase.store(BROKEN, Ordering::SeqCst);
-            return Err(Refused);
-        }
+        require(self.started.elapsed() < self.limit)?;
         let now = self.clock.read()?;
         require(ends.iter().all(|&end| now.before(end)))?;
         Ok(now)
@@ -92,7 +88,8 @@ fn tagged(prefix: &[u8], rest: &[u8]) -> Zeroizing<Vec<u8>> {
     Zeroizing::new([prefix, rest].concat())
 }
 
-/// Runs one session. `phase` always holds the status for a failure right now.
+/// Runs one session and leaves the status for a failure in `phase`. A failure
+/// after the laboratory limit is broken, whatever caused it.
 pub fn run(
     streams: Streams<
         impl Read + Send + 'static,
@@ -105,11 +102,31 @@ pub fn run(
     phase: &AtomicI32,
     limit: Duration,
 ) -> Result<()> {
+    let started = Instant::now();
+    let result = session(streams, source, script, policy, phase, (started, limit));
+    if result.is_err() && started.elapsed() >= limit {
+        phase.store(BROKEN, Ordering::SeqCst);
+    }
+    result
+}
+
+/// `phase` always holds the status for a refusal right now.
+fn session(
+    streams: Streams<
+        impl Read + Send + 'static,
+        impl Write + Send + 'static,
+        impl Read + Send + 'static,
+    >,
+    source: impl Source,
+    script: Script,
+    policy: &mut dyn Policy,
+    phase: &AtomicI32,
+    (started, limit): (Instant, Duration),
+) -> Result<()> {
     let mut time = Time {
-        started: Instant::now(),
+        started,
         clock: Clock::start(source)?,
         limit,
-        phase,
     };
 
     // Local permission, then time, then keys. No peer stream is touched yet.
