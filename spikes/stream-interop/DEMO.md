@@ -78,7 +78,7 @@ node docs/specs/fixtures/local-stream-v1/check.mjs
 
 | Part | Exact source |
 | --- | --- |
-| Base: the guest pull request #527, not merged, with its role check, CI steps and review fixes | `b4edf34` |
+| Base: the guest pull request #527, not merged, with its role check, CI steps and review fixes | `5f7d724` |
 | Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6`, with status 1 for a broken child from `d22e375` |
 | Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369`, source `114d784` |
 | Launcher program | `8ffa6d4`, with later records up to `64af4bb` |
@@ -91,6 +91,29 @@ Apart from that pull request, these commit IDs exist only in local branches.
 
 All records are from 2026-12-27 on macOS arm64 with Rust 1.97.1 and Node 22.23.4.
 Builds reused this checkout's own Cargo output.
+
+### Late refusals, at `af4e3b5`
+
+From `5f7d724`, the launcher fails a refusal case unless both children end within
+[3 seconds](README.md#limits). Scratch copies of the three programs did everything
+correctly but exited 4 seconds late. One child was late in each run, or both in the
+one-program control:
+
+| Run, over all seven placements of the late program | Previous launcher | This launcher |
+| --- | ---: | ---: |
+| The nine refusal cases | 63 of 63 accepted | 0 of 63 accepted |
+| A normal run and an eight-round dialogue with each closer | Not run | 21 of 21 completed |
+
+With the unbroken programs, all 36 refusal runs passed, each in half a second or
+less. The command passed all 20 steps with 3 rounds. The broken runs below were not
+repeated, and the open guest fault described there is **still open**.
+
+| Program | SHA-256 starts with |
+| --- | --- |
+| Launcher | `bd71d8c7f28aaa53` |
+| Original | `afda0c08e27e7c87` |
+| Independent host | `b9d23af8e81a6c08` |
+| Independent guest | `960af33f3d631443` |
 
 ### Broken runs and undelivered faults, at `061fbbc`
 
