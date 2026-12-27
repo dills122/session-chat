@@ -1,3 +1,8 @@
+#[path = "../../../fuzz/replay.rs"]
+mod replay;
+#[path = "support/local_stream.rs"]
+mod scenario;
+
 use session_protocol::{
     OpaqueEnvelope,
     local_stream::{Clock, Frame, Message, Messages, Reading, StreamError, session_end},
@@ -7,6 +12,46 @@ use std::time::Duration;
 const READY: &[u8] = &[0x87, 1, 6, 2, 2, 0, 1, 0x40];
 const HI: &[u8] = &[0x87, 1, 6, 2, 2, 1, 2, 0x42, b'h', b'i'];
 const CLOSE: &[u8] = &[0x87, 1, 6, 2, 2, 2, 3, 0x40];
+
+#[test]
+fn every_parser_accepts_and_refuses_its_synthetic_controls() {
+    use scenario::Outcome::*;
+    let seeds = replay::seeds(include_str!("../../../fuzz/seeds/local_stream.hex"));
+    let outcomes: Vec<_> = seeds.iter().flat_map(|s| scenario::check(s)).collect();
+    assert_eq!(
+        outcomes,
+        [
+            Ready,
+            Text,
+            Close,
+            BadBody,
+            Frame(true),
+            Frame(false),
+            Envelope(true),
+            Envelope(false),
+            Invitation(true),
+            Invitation(false),
+            Request(true),
+            Request(false),
+            Endpoint(true),
+            Endpoint(false),
+        ]
+    );
+}
+
+#[test]
+#[should_panic(expected = "wrong body header")]
+fn catches_a_decoder_accepting_a_mixed_pair() {
+    let mut mixed = READY.to_vec();
+    mixed[4] = 1;
+    scenario::verify_body(&mixed, 0, Message::Ready);
+}
+
+#[test]
+#[ignore = "private local discovery corpus"]
+fn replay_local_fuzz_corpus() {
+    replay::compare(scenario::LIMIT, scenario::check);
+}
 
 fn at(unix: u64) -> Reading {
     Clock::new(Some(unix), Duration::ZERO)

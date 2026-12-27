@@ -33,6 +33,12 @@ export const targets = {
       'crates/session-admission/src/lib.rs', 'crates/session-core/src/lib.rs',
       'crates/session-crypto-hpke/src/lib.rs', 'crates/session-crypto-mls/src/lib.rs'],
   },
+  local_stream: {
+    // Selector, then at most one byte beyond the 24 KiB inner request bound.
+    crate: 'session-protocol', test: 'local_stream', limit: 24578, baseline: 14,
+    paths: [envelope, 'crates/session-protocol/src/local_stream.rs',
+      'crates/session-protocol/src/invitation.rs', 'crates/session-protocol/src/protected_join.rs'],
+  },
 };
 
 // Stable replay counts accepted vectors for invitations and distinct

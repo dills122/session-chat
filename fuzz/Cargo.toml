@@ -81,5 +81,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "local_stream"
+path = "fuzz_targets/local_stream.rs"
+test = false
+doc = false
+bench = false
+
 [profile.release]
 overflow-checks = true
