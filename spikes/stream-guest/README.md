@@ -9,7 +9,8 @@ stays proposed. It is one role only, so it does not close
 [#514](https://github.com/dills122/session-chat/issues/514).
 
 This page is the contract. It was committed before the source, at `7252a01`.
-Only [Build and run](#build-and-run) and [Evidence](#evidence) came later.
+[Build and run](#build-and-run), [Evidence](#evidence) and the
+[dialogue extension](#dialogue-extension) came later.
 
 ## Build and run
 
@@ -137,6 +138,74 @@ when it was written.
 
 No other diagnostic exists. The code names the phase and never the reason.
 
+## Dialogue extension
+
+**On the local branch `codex/stream-guest-dialogue` only.** This section was
+committed before its source. It adds a longer fixed script to the same guest, for
+laboratory runs with several messages each way. It changes no profile rule, frame,
+control byte or time, and `--child-guest` behaves exactly as before.
+
+```text
+stream-guest --dialogue-guest N CLOSER
+```
+
+Exactly these three arguments. `N` is one digit from `1` to `8`. `CLOSER` is
+the word `host` or `guest`. Signs, leading zeros, spaces, other case, prefixes,
+suffixes and extra arguments exit with 2 before any input. So does
+`--dialogue-host`, because **this program has no host role**. Neither argument is
+secret, and the opt-in, invitation and comparison still use the control pipe only.
+
+[Phases](#phases) 1 to 9 and the [exit statuses](#exit-status) are unchanged. Then
+for each `i` from 1 to `N`, in order:
+
+| Sender | Text, exact and with no quotation marks or line end |
+| --- | --- |
+| Host | `synthetic question i of N` |
+| Guest | `synthetic answer i of N` |
+
+Both numbers are ordinary decimal digits, for example `synthetic question 2 of 3`.
+
+| Closer | After answer `N` |
+| --- | --- |
+| `host` | The guest waits for the host's `close`, answers `close`, half-closes with `f4`, then waits for the end of input. |
+| `guest` | The guest sends `close` and `f4` at once, then waits for the host's `close` and the end of input. |
+
+- **Counts after the Welcome** are the same for both closers: `N + 2` frames from the
+  guest and `N + 1` from the host. The guest reads no further frame.
+- **Each message must match** in kind, text and position. An early `close`, another
+  text, a repeat, an extra text, a missing `close`, a cut frame or bytes after
+  `close` end the run with 12. A shorter conversation never exits with 0.
+- **Turns.** The host has nothing to send until it has the guest's `ready` or
+  answer. Host bytes, or an end of input, already waiting just before the guest
+  sends `ready`, an answer or its own first `close` end the run. As with other early
+  input, this catches only what can be seen.
+- **Time.** The guest's own `close` starts the 5-second wait for the host's `close` and the
+  end of input. The session end and the one 15-second watchdog still cover
+  the whole run. No message extends them.
+
+The profile lets messages cross. This script does not, so the turn rule belongs
+to the laboratory and not to the profile.
+
+Build it outside the original guest's folder, so that both programs stay available:
+
+```sh
+cargo build -j 2 --locked --offline --manifest-path spikes/stream-guest/Cargo.toml --target-dir target/guest-dialogue
+```
+
+The program is `target/guest-dialogue/debug/stream-guest`. **No launcher or host
+supported this script when it was written, so it has not yet run against the real
+host.** On 2026-12-27, on macOS arm64 with Rust 1.97.1, for source `114d784`:
+
+- Seven new tests passed with the original 15. They run the real MLS session over
+  real pipes against the small test host, inside one process. They cover all 16
+  combinations of `N` and closer with exact frame counts, a cut before every host
+  message, other, repeated and extra texts, early input, bytes after `close`, a
+  missing end of input, and the exact invocations.
+- 11 wrong invocations ended with 2, and nine starts without permission or with a bad
+  length ended with 10. None gave any output.
+- `--child-guest` in this program passed one normal pair and `--test all`, 10 of 10,
+  with the unchanged launcher `e6b0341` and host `bf8be41`.
+
 ## Checks
 
 One failure ends the run. There is no retry, resume or second attempt.
@@ -181,7 +250,7 @@ history. A squashed merge would leave them out of `master`.
 
 | Item | Value |
 | --- | --- |
-| Guest source | `0f30a7f`, committed before its first run against the host. Unchanged since. |
+| Guest source | `0f30a7f`, committed before its first run against the host. The [dialogue extension](#dialogue-extension) is later and has its own results. |
 | First host | `local_stream` example at `30d9117`, unmodified |
 | Second host | The same example at `bf8be41`, merged here without edits |
 | Launcher | `e6b0341`, by a separate author |
@@ -220,8 +289,8 @@ Both sides share the MLS library, so agreement there says little.
 - The guest does not know the host's ready end. It sends `ready` at once.
 - Buffers that this crate owns are cleared on drop where they hold secrets. Library copies,
   swap and a watchdog exit are not covered. **No secure erasure claim.**
-- The script is fixed. Other texts, crossing messages and a guest that closes
-  first are not exercised.
+- Each script is fixed. Other texts and crossing messages are not exercised, and a
+  guest that closes first has met only the small test host.
 - No storage, recovery, durable guest, network or real person comparing values.
 - Windows can report that a stream is a pipe but not that it is anonymous.
   Rust itself creates child pipes there with random names.
