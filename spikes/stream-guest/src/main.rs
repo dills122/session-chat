@@ -73,10 +73,16 @@ fn supervise(work: impl FnOnce(&AtomicU8) -> Result<()> + Send + 'static, limit:
     let started = thread::Builder::new().spawn(move || {
         let _ = done.send(work(&shared));
     });
-    match started.map(|_| outcome.recv_timeout(limit)) {
-        Ok(Ok(Ok(()))) => 0,
-        Ok(Ok(Err(Refused))) => phase.load(Ordering::SeqCst),
-        _ => NO_RESULT,
+    // `None` for a failed start, a crash that drops `done`, and the watchdog.
+    let result = started.ok().and_then(|_| outcome.recv_timeout(limit).ok());
+    status(result, phase.load(Ordering::SeqCst))
+}
+
+fn status(result: Option<Result<()>>, phase: u8) -> u8 {
+    match result {
+        Some(Ok(())) => 0,
+        Some(Err(Refused)) => phase,
+        None => NO_RESULT,
     }
 }
 

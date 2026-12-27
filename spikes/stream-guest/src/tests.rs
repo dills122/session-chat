@@ -482,12 +482,19 @@ fn messages_follow_one_exact_sequence() {
 
 #[test]
 fn a_crash_or_a_stall_is_not_a_refusal() {
-    use crate::{ENDED, JOIN_FAILED, NO_RESULT, NOT_STARTED, supervise};
+    use crate::{ENDED, JOIN_FAILED, NO_RESULT, NOT_STARTED, status, supervise};
     use std::{
         sync::atomic::{AtomicU8, Ordering},
         thread,
         time::Duration,
     };
+
+    // A start that fails leaves no result either, in whatever phase.
+    for phase in [NOT_STARTED, JOIN_FAILED, ENDED] {
+        assert_eq!(status(None, phase), NO_RESULT);
+        assert_eq!(status(Some(Err(Refused)), phase), phase);
+        assert_eq!(status(Some(Ok(())), phase), 0);
+    }
 
     let long = Duration::from_secs(10);
     assert_eq!(supervise(|_| Ok(()), long), 0);
