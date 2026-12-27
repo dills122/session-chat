@@ -297,6 +297,12 @@ Any other status fails the run.
 
 ### Limitations
 
+- **The role check in `pair` is weaker than those in `reverse`.** It sends the
+  opt-in, closes the pipes and accepts any silent, nonzero exit. A strict host can
+  refuse closed pipes the same way. The separate host does so with status 10, passes
+  the check as a guest and then fails the run. A strict program with both roles
+  could pass. Confirm by hand that a `pair` guest ends `--child-host` with 2.
+
 - Output names only the case, the last stage, frame counts and exit statuses. It
   never includes lengths, paths, tags, challenges, comparisons or frame contents.
 - Private bytes pass through ordinary launcher memory, which is not wiped.
@@ -312,3 +318,41 @@ Any other status fails the run.
   `guest-trailing-byte`.
 - The original's status for wrong arguments is not 2. It is started only with
   its two valid arguments.
+
+## Evidence
+
+**Interim.** Run on 2026-12-27 on macOS arm64 only, before the separate host's author
+had confirmed that build. No dialogue has run between real clients yet.
+
+| File | Source | SHA-256 starts with |
+| --- | --- | --- |
+| Launcher | `abe8408` | `20b01a48305dc00a` |
+| Original | `local_stream` example at `bf8be41` | `40e3cef9f1de8e4a` |
+| Separate host | `1a2cbf3` | `3f78b0cf7e9f0a01` |
+| Separate guest | `0f30a7f` | `07dfbaa027e5470d` |
+| Separate guest, dialogue build | `114d784` | `355328332b2e2ebd` |
+
+The launcher commit was built here. The other commits are as their builders
+reported them. Every file was unchanged after the runs.
+
+| Host | Guest | Mode | Result |
+| --- | --- | --- | --- |
+| Original | Original | `self-control`, control only | All passed |
+| Original | Separate, both builds | `pair` | All passed |
+| Separate | Original | `reverse` | All passed |
+| Separate | Separate, both builds | `pair` | All passed |
+
+"All passed" means one normal run, `--test all` with 10 of 10,
+`guest-trailing-byte`, and one more normal run after everything else. The first
+`reverse` run and the first run of the two separate programs passed on the first attempt.
+
+These wrong combinations failed: the original or the separate guest as a `reverse`
+host, the separate guest as a `reverse` guest, the original or the separate host
+as a `pair` guest, one file twice, and `--dialogue` with builds that lack it.
+
+This shows each role filled by a second program for one fixed script on one
+computer. **It is not an independent cryptographic stack.** All programs use the same
+MLS library, MLS provider and Ed25519 library. The host's own page, on the
+local branch `codex/independent-stream-host`, and the [guest's](../stream-guest/README.md#shared-libraries)
+list what is shared.
+Linux and Windows were not run. ADR 0040 stays proposed and #514 stays open.
