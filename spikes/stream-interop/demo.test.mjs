@@ -37,16 +37,19 @@ test('a missing toolchain fails with a short reason', () => {
   assert.doesNotMatch(stderr, /at .*demo\.mjs:/);
 });
 
-test('each combination runs every case and both closers', () => {
-  const [original, guest] = ['original', 'guest'].map((name) => path.resolve(name));
-  const steps = plan({ original, guest }, '5');
-  for (const files of [['self-control', original], ['pair', original, guest]]) {
-    for (const run of [
-      ['--test', 'all'],
-      ['--test', 'guest-trailing-byte'],
-      ['--dialogue', '5', 'host'],
-      ['--dialogue', '5', 'guest'],
-    ]) {
+test('each combination runs every case, and both closers where both programs can', () => {
+  const [original, host, guest] = ['original', 'host', 'guest'].map((name) => path.resolve(name));
+  const steps = plan({ original, host, guest }, '5');
+  const cases = [['--test', 'all'], ['--test', 'guest-trailing-byte']];
+  const dialogues = [['--dialogue', '5', 'host'], ['--dialogue', '5', 'guest']];
+  for (const [files, runs] of [
+    [['self-control', original], [...cases, ...dialogues]],
+    [['pair', original, guest], [...cases, ...dialogues]],
+    // This host has no dialogue yet.
+    [['reverse', host, original], cases],
+    [['pair', host, guest], cases],
+  ]) {
+    for (const run of runs) {
       const args = JSON.stringify([...files, ...run]);
       const found = steps.filter((step) => JSON.stringify(step.args) === args);
       assert.deepEqual(found.map((step) => step.expected), [0], args);
@@ -54,9 +57,14 @@ test('each combination runs every case and both closers', () => {
   }
   assert.deepEqual(
     steps.filter((step) => step.expected !== 0).map(({ args, expected }) => [args, expected]),
-    [[['pair', original, original], 1], [['pair', guest, original], 1]],
+    [
+      [['pair', original, original], 1],
+      [['pair', guest, original], 1],
+      [['pair', original, host], 1],
+      [['reverse', guest, original], 1],
+    ],
   );
-  assert.equal(steps.length, 10);
+  assert.equal(steps.length, 16);
 });
 
 test('only the expected exit status in time lets the next step run', () => {

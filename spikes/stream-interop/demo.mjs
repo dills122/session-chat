@@ -27,6 +27,7 @@ const PROGRAMS = {
     ],
   },
   original: { target: 'local_stream', args: ['-p', 'sessionctl', '--example', 'local_stream'] },
+  host: { target: 'stream-host', args: manifest('stream-host') },
   guest: { target: 'stream-guest', args: manifest('stream-guest') },
 };
 
@@ -41,23 +42,27 @@ export function parse(args) {
 }
 
 // Every launcher run, in order. `expected` is its exit status.
-export function plan({ original, guest }, rounds) {
+export function plan({ original, host, guest }, rounds) {
+  const cases = [['--test', 'all'], ['--test', 'guest-trailing-byte']];
+  const all = [...cases, ['--dialogue', rounds, 'host'], ['--dialogue', rounds, 'guest']];
   const combinations = [
-    ['original host, original guest (control)', ['self-control', original]],
-    ['original host, independent guest', ['pair', original, guest]],
+    ['original host, original guest (control)', ['self-control', original], all],
+    ['original host, independent guest', ['pair', original, guest], all],
+    // The independent host has no dialogue yet.
+    ['independent host, original guest', ['reverse', host, original], cases],
+    ['independent host, independent guest', ['pair', host, guest], cases],
   ];
-  const runs = [
-    ['--test', 'all'],
-    ['--test', 'guest-trailing-byte'],
-    ['--dialogue', rounds, 'host'],
-    ['--dialogue', rounds, 'guest'],
+  const wrong = [
+    ['one program given twice', ['pair', original, original]],
+    ['original given as the separate guest', ['pair', guest, original]],
+    ['host given as the guest', ['pair', original, host]],
+    ['guest given as the host', ['reverse', guest, original]],
   ];
   return [
-    ...combinations.flatMap(([name, files]) => runs.map((run) => ({
+    ...combinations.flatMap(([name, files, runs]) => runs.map((run) => ({
       name: `${name}, ${run.join(' ')}`, args: [...files, ...run], expected: 0,
     }))),
-    { name: 'one program given twice, must be refused', args: ['pair', original, original], expected: 1 },
-    { name: 'programs in the wrong roles, must be refused', args: ['pair', guest, original], expected: 1 },
+    ...wrong.map(([name, args]) => ({ name: `${name}, must be refused`, args, expected: 1 })),
   ];
 }
 
@@ -125,7 +130,7 @@ function main() {
       Object.entries(PROGRAMS).map(([name, program]) => [name, build(name, program, deadline)]),
     );
     const count = execute(files.launcher, plan(files, options.rounds));
-    console.log(`\ndemo: ${count} of ${count} steps as expected | 2 of 4 planned combinations, no independent host yet | peer identity unverified on both sides`);
+    console.log(`\ndemo: ${count} of ${count} steps as expected | 4 of 4 combinations, dialogue in 2 of 4 | peer identity unverified on both sides`);
     return 0;
   } catch (error) {
     console.error(`demo: FAILED | ${error.message}`);
