@@ -21,6 +21,10 @@ use storage_sqlcipher::{
 };
 use zeroize::Zeroizing;
 
+#[path = "approval_record/host.rs"]
+#[allow(dead_code)] // This target uses only part of the shared host.
+mod host;
+
 const NOW: u64 = 1_900_000_000;
 
 #[derive(Default)]
@@ -338,6 +342,49 @@ fn inviter_storage_statements_emit_only_the_frozen_order() {
             (Checkpoint::InviterBeforeShadowFinalize, 0),
         ]
     );
+}
+
+/// The observer reports each write as it happens. A request row that changed
+/// after staging must stop the Add before the first one.
+#[test]
+fn a_changed_approval_row_stops_the_add_before_its_first_write() {
+    let written = [
+        (Checkpoint::InviterBeforeBegin, 0),
+        (Checkpoint::InviterAfterGroupUpsert, 0),
+        (Checkpoint::InviterAfterEpochInsert, 0),
+        (Checkpoint::InviterAfterJoinInsert, 0),
+        (Checkpoint::InviterAfterReservationConsumed, 0),
+        (Checkpoint::InviterBeforeCommit, 0),
+        (Checkpoint::InviterAfterCommitReturn, 0),
+    ];
+    for (by, reply, checkpoints) in [
+        (0, host::COMMITTED, &written[..]),
+        (1, host::REFUSED_AT_COMMIT, &written[..1]),
+    ] {
+        let database = TestDatabase::new("approval-checkpoints");
+        let transport = Arc::new(AcknowledgingTransport::default());
+        let observer =
+            FaultObserver::new(case_id(), Scenario::InviterTransaction, transport.clone());
+        let host = host::Host::prepare(
+            fault_testing::create(&database.0, host::vault_key(), observer)
+                .expect("fault-observed store"),
+        );
+        let guest = host::Guest::new(host.invite(), 1, host::NOW, host::NOW + 100);
+        let request = guest.request;
+        let membership = host.authorize(&request);
+        assert!(observed_checkpoints(&transport).is_empty());
+
+        let answer = host.add(
+            guest,
+            &request.record(),
+            PersistenceFault::None,
+            Some(membership),
+            || host::shift_row(&database.0, &request.transaction, "request_expires_at", by),
+        );
+
+        assert_eq!(answer, reply);
+        assert_eq!(observed_checkpoints(&transport), checkpoints);
+    }
 }
 
 #[test]
