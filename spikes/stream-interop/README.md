@@ -319,21 +319,24 @@ Any other status fails the run.
 
 ## Evidence
 
-Run on 2026-12-27 on macOS arm64 only, with Rust 1.97.1. The separate host has no
-dialogue yet, so **no dialogue has run with a separate host.**
+Run on 2026-12-27 on macOS arm64 only, with Rust 1.97.1.
 
 | Short name | File | Source | SHA-256 starts with |
 | --- | --- | --- | --- |
 | | Launcher | `8ffa6d4` | `0db706dad908c80e` |
 | Original A | `local_stream` example | `bf8be41` | `40e3cef9f1de8e4a` |
 | Original B | The same with the dialogue | `2de11f6` | `0160d7455692037e` |
-| Host | Separate host | `1a2cbf3` | `f72e5f1eeffbb8da` |
+| Host A | Separate host | `1a2cbf3` | `f72e5f1eeffbb8da` |
+| Host B | The same with the dialogue | `dc41004` | `404229e86ca0cf5e` |
 | Guest A | Separate guest | `0f30a7f` | `07dfbaa027e5470d` |
 | Guest B | The same with the dialogue | `114d784` | `355328332b2e2ebd` |
 
-The launcher and this host were built for these runs, the host from a clean checkout
+The launcher and Host A were built for these runs, Host A from a clean checkout
 of that exact commit with its own target folder, locked and offline. The other
 commits are as their builders reported them. No file changed during the runs.
+
+No run was repeated to get a pass: every result below is the only attempt at that
+run in its set.
 
 ### Original script
 
@@ -341,8 +344,8 @@ commits are as their builders reported them. No file changed during the runs.
 | --- | --- | --- | --- |
 | Original A, B | The same file | `self-control`, control only | All passed |
 | Original A, B | Guest A, B | `pair`, all four combinations | All passed |
-| Host | Original A, B | `reverse` | All passed |
-| Host | Guest A, B | `pair` | All passed |
+| Host A, B | Original A, B | `reverse`, all four combinations | All passed |
+| Host A, B | Guest A, B | `pair`, all four combinations | All passed |
 
 "All passed" means one normal run, `--test all` with 10 of 10,
 `guest-trailing-byte`, and one more normal run after everything else.
@@ -353,26 +356,36 @@ commits are as their builders reported them. No file changed during the runs.
 | --- | --- | --- | --- |
 | Original B | The same file | `self-control`, control only | 16 of 16 |
 | Original B | Guest B | `pair` | 16 of 16 |
-| Host | Original B | `reverse` | **Not run**, the host lacks the dialogue |
-| Host | Guest B | `pair` | **Not run**, the host lacks the dialogue |
+| Host B | Original B | `reverse` | 16 of 16 |
+| Host B | Guest B | `pair` | 16 of 16 |
 
-Sixteen means every `N` from 1 to 8 with each closer, once. A normal run of the
-original script passed afterward. The first `pair` dialogue passed on the first attempt.
+Sixteen means every `N` from 1 to 8 with each closer. A normal run of the original
+script passed afterward. The first two rows were run twice, before and after Host B was
+available, with the same result.
+
+**First attempts.** Every first run here passed, in both scripts and every row. For the
+two separate programs these were not the first runs ever. The host's author ran both
+scripts with a separate guest earlier and reports that the first attempts passed.
+The author's page records no run with the original's guest.
 
 ### Wrong combinations
 
-Refused before the run: an original or a separate guest as a `reverse` host, a
-separate guest as a `reverse` guest, an original or the separate host as a `pair`
-guest, and one file twice. Dialogues refused the same mistakes where the files support
-them. With this host, which lacks the dialogue, they failed at the invitation.
+Refused before the run, with the original script and with a three-round dialogue
+for each closer: Original B or Guest B as a `reverse` host, Guest B as a `reverse`
+guest, Original B or Host B as a `pair` guest, and Host B given twice. The other
+builds were refused the same way in the original script. A dialogue with
+Host A, which lacks it, failed at the invitation and did not fall back.
 
-### Earlier builds of the same host commit
+Host B ends the guest role, in both scripts, and dialogue arguments that are missing,
+extra or out of range with 2 and no output.
 
-These are separate records. Neither is the build above.
+### Earlier builds of Host A
+
+These are separate records of the same commit. Neither is the build above.
 
 | Host build | Launcher | Notes |
 | --- | --- | --- |
-| `3f78b0cf7e9f0a01` | `abe8408`, `20b01a48305dc00a` | Interim. The first `reverse` run and the first run of the two separate programs, both passed on the first attempt. |
+| `3f78b0cf7e9f0a01` | `abe8408`, `20b01a48305dc00a` | Interim. The first `reverse` run of all, which passed. |
 | `98c509eac5e48f7b` | `8ffa6d4` | Run from a copy. Why the two builds differ is not settled. |
 
 Both gave the results in the first table with Original A and both guests. The
@@ -381,8 +394,10 @@ host through as a guest, and only the run itself then failed.
 
 ### What this does not show
 
-Each role has been filled by a second program, for one fixed script and, in the
-guest role only, for the dialogue. It is one computer, one launcher and one project.
+Each role has been filled by a second program, for two fixed scripts, on one computer,
+with one launcher and in one project. Neither side's identity was verified. The
+launcher counted frames. The texts, their order and who closed first rest on what the
+two programs checked. No fault was made during a dialogue, and no texts crossed.
 **It is not an independent cryptographic stack.** All programs use the same MLS
 library, MLS provider and Ed25519 library. The host's own page, on the local branch
 `codex/independent-stream-host`, and the [guest's](../stream-guest/README.md#shared-libraries)
