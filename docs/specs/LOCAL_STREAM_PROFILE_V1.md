@@ -15,7 +15,8 @@ terminal and the update and removal tests keep their current behavior.
 
 ### In-memory experiment under ADR 0040
 
-One implementation may exercise both roles in separate processes with
+The [headless example](../../apps/sessionctl/README.md#headless-local-stream-lab)
+exercises both roles in separate processes with
 synthetic data. This tests a subset of the proposal. It grants no storage,
 network or identity authority and cannot demonstrate interoperability.
 
@@ -293,21 +294,24 @@ missing.
 
 ### MLS choices
 
-All of these fit `mls-rs` 0.56.0 with the features already enabled. That comes
-from reading its source, not from a test of this profile. "New check" means
-our code does not do it yet.
+The laboratory uses pinned `mls-rs` 0.56.0. The host constructs the sole Add
+without PSKs and checks the result. The guest can check the Welcome recipient,
+GroupInfo signer, extensions and resulting tree. It cannot inspect the unsent
+Commit or independently check the private GroupSecrets PSK list and path
+secret through this provider. A successful import does not prove those
+properties of an arbitrary host.
 
 | Topic | Choice | Pinned library |
 | --- | --- | --- |
 | Suite and identity | MLS 1.0, ciphersuite 1, Basic, fresh random 32-byte identity | Enforced today |
 | Capabilities | Exactly those values. No extensions, proposals or unknown values. | Enforced today |
-| Group | Fresh random nonzero 32-byte ID, no group extensions, one [exact roster](#the-group-both-sides-check) | Readable on both sides. New check. |
+| Group | Fresh random nonzero 32-byte ID, no group extensions, one [exact roster](#the-group-both-sides-check) | Checked on both sides in the lab |
 | Add commit | One Add, no path, no PSK. Never sent. The host's leaf keeps its KeyPackage lifetime. | Default for a single Add |
-| Welcome | One recipient. The ratchet tree is the only GroupInfo extension. | Recipient list is public. New guest check. |
-| After joining | One epoch. No commit, proposal, update, removal, external join or resumption. | New check, before the library sees the message |
+| Welcome | One recipient. The ratchet tree is the only GroupInfo extension. | Guest checks the public recipient list before import |
+| After joining | One epoch. No commit, proposal, update, removal, external join or resumption. | Lab checks the header before the library sees the message |
 | Messages | MLS PrivateMessage with empty authenticated data | Enforced today |
 | Padding | Send with the library default. Accept any valid padding that fits the frame. | Default |
-| Order and sender | Next sequence number, from the other member's leaf | Sender leaf is readable. New check. |
+| Order and sender | Next sequence number, from the other member's leaf | Lab checks sender and sequence after decryption |
 
 #### The group both sides check
 
@@ -547,7 +551,8 @@ and adopts nothing else on this page.
 
 ## Evidence before any claim
 
-Nothing here is evidence yet. Each item needs a passing control first.
+The single-implementation process checks do not satisfy this list.
+Each item needs a passing control first.
 
 1. **Fixed bytes.** Independent encoders and decoders agree on the examples
    above and on every one-field change. (1,1) fixtures stay identical.

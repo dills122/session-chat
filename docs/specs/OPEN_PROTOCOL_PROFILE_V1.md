@@ -31,6 +31,10 @@ One host invites one guest with a private capability. No account is involved.
 This page calls the set `private-capability-two-person`. **That name is for
 documents only.** Never send it, parse it or treat it as negotiated.
 
+The limits, paths and gaps below describe (1,1). The opt-in
+[local stream experiment](../../apps/sessionctl/README.md#headless-local-stream-lab)
+uses (2,2) in memory. Neither profile accepts the other.
+
 | Choice | Only accepted value | Defined in |
 | --- | --- | --- |
 | Invitation | Schema 2, Ed25519 strict signature, single use | [Invitation v2](PROTECTED_CAPABILITY_JOIN_V1.md#signed-capability-invitation-v2) |
@@ -391,11 +395,12 @@ interoperability. That needs two independent implementations of one profile
 
 [Proposed ADR 0040](../adr/0040-require-a-complete-profile-for-interoperability.md)
 asks for G1–G6 to be settled together under new values. The proposed
-[local stream profile](LOCAL_STREAM_PROFILE_V1.md) proposes answers to G1–G4 and
-G6 for one laboratory case, two headless clients on one computer. **It does not
-settle G5.** It only lists the evidence needed, and no complete vectors exist
-for it. All the gaps above stay open for the profile on this page and for
-every network.
+[local stream profile](LOCAL_STREAM_PROFILE_V1.md) addresses G1–G4 and G6
+for one synthetic script with separate host and guest processes on one
+computer. Both roles use the same implementation. The guest cannot inspect
+the unsent Commit or every private GroupSecrets field. **G5 remains open.**
+There are no independent clients or complete vectors. The experiment adopts
+no profile and leaves the gaps above open for (1,1) and every network.
 
 ## Proposed rules, not in force
 

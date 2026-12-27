@@ -437,6 +437,10 @@ It has these assumptions and limits:
   value from the host's own output approves anyone. The host cannot detect it.
 - **Nobody's identity is verified.** The comparison ties approval to one
   KeyPackage only. A complete replacement invitation is still valid and signed.
+- **The guest sees only the Welcome.** The provider exposes the signer and
+  joined tree. Its API hides the GroupSecrets PSK list and path secret, and
+  the host keeps its Commit. The guest cannot independently verify all of
+  the host's construction choices.
 - **Copied session state exposes the rest of that session.** One epoch means no
   key update. Short limits reduce the exposure and do not repair it.
 - **A wrong clock at startup is not detected.** Nor is a sleep that a set-back
