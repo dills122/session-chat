@@ -82,7 +82,9 @@ cargo test --manifest-path spikes/stream-interop/Cargo.toml --target-dir target/
 
 The tests cover frame limits, forwarding, control removal, and children that exit
 early, write too much, stall or accept the wrong role. They need no host or guest.
-The root workspace and its automated checks do not include this crate.
+The root workspace does not include this crate. The
+[Rust checks](../../.github/actions/rust/action.yml) run these tests, then
+`pair --test all` with the [independent guest](../stream-guest/README.md).
 
 ## Control boundary
 

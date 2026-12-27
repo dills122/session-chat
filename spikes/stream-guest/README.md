@@ -46,8 +46,10 @@ cargo clippy -j 2 --locked --offline --manifest-path spikes/stream-guest/Cargo.t
 cargo tree --locked --offline --manifest-path spikes/stream-guest/Cargo.toml --target all
 ```
 
-The tree must name no Session Chat crate. The root workspace and its
-automated checks do not include this one.
+The tree must name no Session Chat crate. The root workspace does not include
+this one. The [Rust checks](../../.github/actions/rust/action.yml) run both spikes'
+tests and `pair --test all` as separate steps on Linux, Windows and macOS. They do not
+run Clippy or the format check here.
 
 ## Sources
 
