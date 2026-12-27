@@ -140,6 +140,9 @@ frame bytes, lengths, challenges, comparisons, timings or paths.
 A case passes only if its fault was really delivered and is the only reason to stop. A
 guest that accepts the damaged invitation must not be stopped by an early end of
 control. `truncated-welcome` fails if the host ends without sending a Welcome.
+**Every case except `agree` fails unless both children end within 3 seconds of
+launch.** A child that misses the fault can wait for more input, and then ends with
+the same status when its own time runs out or the other child gives up.
 
 ### Checking the launcher
 
@@ -219,7 +222,7 @@ also starts a file in the role that it should, or should not, know. These starts
 script as the run. **They send no opt-in**, so no program has permission to create
 an invitation or a key:
 
-| Mode | File | Role | Pipes | Must end within 5 seconds, without output, with |
+| Mode | File | Role | Pipes | Must end within 3 seconds, without output, with |
 | --- | --- | --- | --- | --- |
 | `pair` | Guest | Host | Kept open | Exactly 2, wrong arguments |
 | `reverse` | Host | Guest | Kept open | Exactly 2, wrong arguments |
@@ -227,7 +230,7 @@ an invitation or a key:
 
 A program with one role must therefore reject wrong arguments **before it reads or
 waits for any pipe**. Any other status, any output or a longer wait fails before
-launch, and a program still running after five seconds is killed and reaped.
+launch, and a program still running after three seconds is killed and reaped.
 
 Silence and any nonzero status would not be enough. A program that knows the role
 waits for its opt-in, so with open pipes it runs out of time. Closed pipes or a wrong
@@ -306,8 +309,10 @@ So none of these can pass as a refusal.
 - One attempt lasts at most 15 seconds from launch, then both children are killed
   and reaped. Each child also needs its own watchdog of at most 15 seconds, because
   the launcher cannot clean up if it is killed itself.
-- Each role check before a run lasts at most five seconds, then the child is
-  killed and reaped.
+- Each role check before a run and every case except `agree` have a limit of 3
+  seconds, which covers the exits too. That is shorter than the unchanged host's wait for
+  approval below. It is the launcher's own limit and changes no child's deadline or
+  profile time. A dialogue runs as `agree` and keeps the full 15 seconds.
 - The unchanged host waits four seconds for its approval answer.
 - Any failure ends the attempt at once. Every attempt starts two new processes
   with new pipes. Nothing is retried, resumed or stored.
@@ -321,6 +326,8 @@ So none of these can pass as a refusal.
 - The launcher sees a comparison that is sent too early only when the run also
   refuses. The `damaged-request` case checks this: a guest that answers without
   being asked fails it.
+- The launcher sees only an exit status. It cannot tell a refusal from a crash if a
+  child reports both with the same status.
 - The refusal cases change bytes blindly. A validly signed foreign pair, and
   early, queued or withheld approval, are covered by the original host's own
   tests. **No launcher case covers them for a separate host.**

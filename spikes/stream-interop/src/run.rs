@@ -17,10 +17,12 @@ use crate::wire::{self, Fault, Refused, Result};
 
 /// Covers launch, every phase and both exits. It can only end a run.
 const LIMIT: Duration = Duration::from_secs(15);
+/// For each role check and every refusal, where both children must stop at once. It
+/// ends before a child that only waits could give the same exit status. The
+/// shortest such wait is four seconds, for the original host's approval.
+const QUICK_LIMIT: Duration = Duration::from_secs(3);
 /// After a failure, time for closed pipes to end the children by themselves.
 const GRACE: Duration = Duration::from_millis(500);
-/// Covers one start in the opposite role, before any run.
-const ROLE_LIMIT: Duration = Duration::from_secs(5);
 /// The published status for wrong arguments.
 const WRONG_ARGUMENTS: i32 = 2;
 /// The published status of either role without permission.
@@ -144,6 +146,14 @@ impl Case {
             Self::TruncatedWelcome => "truncated-welcome",
             Self::TrailingByte => "trailing-byte",
             Self::GuestTrailingByte => "guest-trailing-byte",
+        }
+    }
+
+    /// From launch to both exits. A dialogue is always `Agree`.
+    fn limit(self) -> Duration {
+        match self {
+            Self::Agree => LIMIT,
+            _ => QUICK_LIMIT,
         }
     }
 
@@ -422,7 +432,8 @@ pub fn attempt(
     thread::spawn(move || {
         let _ = sender.send(coordinate(host_ports, guest_ports, case, script, &shared));
     });
-    let left = LIMIT.saturating_sub(start.elapsed());
+    let limit = case.limit();
+    let left = limit.saturating_sub(start.elapsed());
     let (finished, mut reason) = match receiver.recv_timeout(left) {
         Ok(Ok(finished)) => (Some(finished), "unexpected result"),
         Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => (None, "refused"),
@@ -431,8 +442,8 @@ pub fn attempt(
     let stage = progress.stage();
     // Every launcher pipe is closed now, unless the watchdog fired.
     let end = match finished {
-        Some(_) => LIMIT,
-        None => LIMIT.min(start.elapsed() + GRACE),
+        Some(_) => limit,
+        None => limit.min(start.elapsed() + GRACE),
     };
     let mut both_ended = host.ended() && guest.ended();
     while !both_ended && start.elapsed() < end {
@@ -499,11 +510,11 @@ fn ends_silently(process: &mut Process, mut output: ChildStdout, start: Instant)
     thread::spawn(move || {
         let _ = sender.send(wire::eof(&mut output));
     });
-    let left = ROLE_LIMIT.saturating_sub(start.elapsed());
+    let left = QUICK_LIMIT.saturating_sub(start.elapsed());
     if !matches!(receiver.recv_timeout(left), Ok(Ok(()))) {
         return None;
     }
-    while !process.ended() && start.elapsed() < ROLE_LIMIT {
+    while !process.ended() && start.elapsed() < QUICK_LIMIT {
         thread::sleep(POLL);
     }
     process.code()

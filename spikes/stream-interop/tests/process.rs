@@ -13,7 +13,7 @@ use std::{
 
 const LAUNCHER: &str = env!("CARGO_BIN_EXE_stream-interop");
 
-const STUBS: [&str; 22] = [
+const STUBS: [&str; 26] = [
     "exits",
     "flood",
     "stall",
@@ -36,6 +36,10 @@ const STUBS: [&str; 22] = [
     "talks-unfinished",
     "careless-guest",
     "missing-welcome",
+    "prompt",
+    "late-host",
+    "late-guest",
+    "talks-late",
 ];
 
 /// The control pipe, which a child inherits as its standard error.
@@ -93,6 +97,79 @@ fn missing_welcome(host: bool) -> io::Result<()> {
     io::stdin().read_to_end(&mut Vec::new())?;
     exit(13)
 }
+
+const STUB_INVITATION: [u8; 3] = [0, 1, 7];
+
+/// Both roles of the whole script with one-byte objects and correct refusals.
+/// Gives the exit status, so that the caller can delay one side's exit.
+fn whole_script(host: bool) -> io::Result<i32> {
+    let mut control = control()?;
+    let mut input = io::stdin();
+    let mut opt_in = [0; 16];
+    control.read_exact(&mut opt_in)?;
+    if opt_in != *b"local-stream-2-2" {
+        return Ok(10);
+    }
+    // A frame that is missing, cut or changed is refused.
+    let mut frame_arrives = || {
+        let mut frame = [0; STUB_FRAME.len()];
+        input.read_exact(&mut frame).is_ok() && frame == STUB_FRAME
+    };
+    let closing = [&STUB_FRAME[..], &[0xf4]].concat();
+    let answer = [b'0'; 64];
+    if host {
+        send(&[&[0xf1][..], &STUB_INVITATION].concat())?;
+        if !frame_arrives() {
+            return Ok(11);
+        }
+        send(&[&[0xf3][..], &[7; 32]].concat())?;
+        let mut approval = Vec::new();
+        control.read_to_end(&mut approval)?;
+        if approval != [&[7; 32][..], &answer].concat() {
+            return Ok(11);
+        }
+        send(&STUB_FRAME)?;
+        if !frame_arrives() {
+            return Ok(12);
+        }
+        send(&STUB_FRAME)?;
+        let replied = frame_arrives();
+        send(&closing)?;
+        if !replied || !frame_arrives() {
+            return Ok(14);
+        }
+    } else {
+        let mut invitation = [0; STUB_INVITATION.len()];
+        if control.read_exact(&mut invitation).is_err() || invitation != STUB_INVITATION {
+            return Ok(10);
+        }
+        send(&STUB_FRAME)?;
+        let mut question = Vec::new();
+        control.read_to_end(&mut question)?;
+        if question != [0xf2] {
+            return Ok(13);
+        }
+        send(&[&[0xf2][..], &answer].concat())?;
+        if !frame_arrives() {
+            return Ok(13);
+        }
+        send(&STUB_FRAME)?;
+        if !frame_arrives() {
+            return Ok(14);
+        }
+        send(&STUB_FRAME)?;
+        if !frame_arrives() {
+            return Ok(14);
+        }
+        send(&closing)?;
+    }
+    let ended = input.read(&mut [0])? == 0;
+    Ok(if ended { 0 } else { 14 })
+}
+
+/// Longer than a refusal may take, and no longer than the original host's wait
+/// for approval, which is the shortest one that could end with a refusal status.
+const LATE: Duration = Duration::from_secs(4);
 
 fn stub() -> io::Result<()> {
     let host = env::args().any(|arg| arg == "--child-host");
@@ -154,10 +231,21 @@ fn stub() -> io::Result<()> {
             }
             let frames = rounds.parse::<usize>().map_err(io::Error::other)? + 2;
             // Without permission, or without a peer, it has not started.
-            exit(imitate(name, host, frames).map_or(10, |()| 0))
+            let code = imitate(name, host, frames).map_or(10, |()| 0);
+            if name == "talks-late" {
+                thread::sleep(LATE);
+            }
+            exit(code)
         }
         Some("careless-guest") => careless_guest(host),
         Some("missing-welcome") => missing_welcome(host),
+        Some(name @ ("prompt" | "late-host" | "late-guest")) => {
+            let code = whole_script(host)?;
+            if name == if host { "late-host" } else { "late-guest" } {
+                thread::sleep(LATE);
+            }
+            exit(code)
+        }
         _ => Ok(()),
     }
 }
@@ -236,8 +324,54 @@ fn refused(what: &str, (output, elapsed): (Output, Duration), text: &str, within
 
 /// These end only when their pipes close, which must not happen in time.
 fn waited(name: &str, run: &(Output, Duration)) {
-    let held = !name.starts_with("waits") || run.1 >= Duration::from_secs(5);
+    let held = !name.starts_with("waits") || run.1 >= Duration::from_secs(3);
     assert!(held, "{name}: closed early");
+}
+
+fn passed(what: &str, output: &Output) {
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{what}: {shown}");
+    println!("process {what} ... ok");
+}
+
+const REFUSALS: [&str; 9] = [
+    "no-permission",
+    "damaged-invitation",
+    "truncated-invitation",
+    "damaged-request",
+    "wrong-comparison",
+    "damaged-welcome",
+    "truncated-welcome",
+    "trailing-byte",
+    "guest-trailing-byte",
+];
+
+/// One late exit fails every refusal. An ordinary conversation, in either
+/// script, keeps the full time.
+fn late_exits_fail_every_refusal(copy: &(impl Fn(&str) -> PathBuf + Sync)) {
+    thread::scope(|scope| {
+        for name in ["late-host", "late-guest"] {
+            let stub = copy(name);
+            for case in REFUSALS {
+                let stub = stub.clone();
+                scope.spawn(move || {
+                    let run = launch_case(&[&stub], "self-control", case);
+                    refused(&format!("{name}, {case}"), run, "FAILED, watchdog at", 8);
+                });
+            }
+            scope.spawn(move || {
+                let run = launch_case(&[&stub], "self-control", "agree");
+                assert!(run.1 >= LATE, "{name}: not late");
+                passed(&format!("{name}, agree"), &run.0);
+            });
+        }
+        scope.spawn(|| {
+            let script = ["--dialogue", "8", "guest"];
+            let run = launch_with(&[&copy("talks-late")], "self-control", &script);
+            assert!(run.1 >= LATE, "talks-late: not late");
+            passed("late dialogue", &run.0);
+        });
+    });
 }
 
 fn beats(folder: &Path) -> Vec<(PathBuf, u64)> {
@@ -516,6 +650,13 @@ fn main() {
         scope.spawn(|| faults_are_delivered(&copy));
         scope.spawn(|| dialogues_need_every_frame(launcher, &copy));
     });
+    // Prompt children pass every case, before the late ones load the computer.
+    let prompt = copy("prompt");
+    for case in ["all", "guest-trailing-byte"] {
+        let run = launch_case(&[&prompt], "self-control", case);
+        passed(&format!("prompt pair, {case}"), &run.0);
+    }
+    late_exits_fail_every_refusal(&copy);
 
     let usage = Command::new(LAUNCHER)
         .args(["pair", "relative", "relative"])
