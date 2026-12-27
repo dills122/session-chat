@@ -14,7 +14,7 @@ store or protocol decoder. It moves bounded bytes and checks exit statuses.
 ## What a pass means
 
 `pair` passes only if the two files have different contents, the guest file
-refuses the host role, and the run shows the expected phases, frame counts,
+[rejects the host role](#arguments), and the run shows the expected phases, frame counts,
 half-closes, EOFs and exit statuses. The launcher cannot read the messages. Each
 program checks the script and reports the result only through its exit status.
 
@@ -108,9 +108,28 @@ three handles is a terminal, and must never write diagnostics there or to handle
 ### Arguments
 
 The host is started with `--child-host` and the guest with `--child-guest`. A
-`pair` guest must end any other argument with a nonzero status and no output.
-The launcher starts it once with `--child-host` and the opt-in to check this. That
-catches the original example, or a rebuilt copy of it, given as the guest.
+`pair` guest must reject any other argument **before it reads or waits for a pipe**:
+exit status 2 and no output.
+
+Before a `pair` run the launcher checks this once. It starts the guest file with
+`--child-host`, sends nothing, not even the opt-in, and **keeps every pipe open**.
+
+| The guest file | Result |
+| --- | --- |
+| Exits with exactly 2 and writes nothing | The run starts |
+| Exits with any other status, even silently | Failed before launch |
+| Writes anything | Failed before launch |
+| Has not ended after 5 seconds | Killed, reaped, failed before launch |
+
+A program that supports the host role waits for its opt-in here, so it runs out of
+time. Closed pipes or a wrong opt-in would not show the difference: a real host
+also refuses those silently, with 10. Without the opt-in no program creates an
+invitation for this check.
+
+This catches the original example, a rebuilt copy of it and a client with both
+roles that is given as the guest by mistake. **It does not show who wrote the guest or
+that it shares no source**, and a program written to deceive can pass it.
+`self-control` skips this check, because its one file has both roles.
 
 ### Phases
 
@@ -175,6 +194,7 @@ Any other status fails the run.
 - One attempt lasts at most 15 seconds from launch, then both children are killed
   and reaped. Each child also needs its own watchdog of at most 15 seconds, because
   the launcher cannot clean up if it is killed itself.
+- The role check before a `pair` run has its own limit of 5 seconds.
 - The unchanged host waits four seconds for its approval answer.
 - Any failure ends the attempt at once. Every attempt starts two new processes
   with new pipes. Nothing is retried, resumed or stored.
