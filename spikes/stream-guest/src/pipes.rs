@@ -82,6 +82,18 @@ fn is_private_pipe(stream: &File) -> bool {
 enum Event {
     Data(Zeroizing<Vec<u8>>),
     End,
+    /// The pipe reported an error, which is a real refusal.
+    Error,
+}
+
+/// This program lost a reader or could not start it. That says nothing about the
+/// peer, so crash the run, which `supervise` reports without a phase.
+fn reader_lost() -> ! {
+    panic!("a local reader was lost")
+}
+
+pub fn started<T>(reader: io::Result<T>) -> T {
+    reader.unwrap_or_else(|_| reader_lost())
 }
 
 /// Reads one pipe on its own thread, so that a blocked write cannot stop
@@ -94,32 +106,29 @@ pub struct Inbox {
 }
 
 impl Inbox {
-    pub fn open(mut pipe: impl Read + Send + 'static) -> Result<Self> {
+    pub fn open(mut pipe: impl Read + Send + 'static) -> Self {
         let (sender, events) = sync_channel(4);
-        thread::Builder::new()
-            .spawn(move || {
-                let mut chunk = Zeroizing::new([0; CHUNK]);
-                loop {
-                    let event = match pipe.read(chunk.as_mut_slice()) {
-                        Ok(0) => Event::End,
-                        Ok(length) => Event::Data(Zeroizing::new(chunk[..length].to_vec())),
-                        Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                        // Dropping the sender reports the failure.
-                        Err(_) => return,
-                    };
-                    let last = matches!(event, Event::End);
-                    if sender.send(event).is_err() || last {
-                        return;
-                    }
+        started(thread::Builder::new().spawn(move || {
+            let mut chunk = Zeroizing::new([0; CHUNK]);
+            loop {
+                let event = match pipe.read(chunk.as_mut_slice()) {
+                    Ok(0) => Event::End,
+                    Ok(length) => Event::Data(Zeroizing::new(chunk[..length].to_vec())),
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => Event::Error,
+                };
+                let last = !matches!(event, Event::Data(_));
+                if sender.send(event).is_err() || last {
+                    return;
                 }
-            })
-            .map_err(|_| Refused)?;
-        Ok(Self {
+            }
+        }));
+        Self {
             events,
             held: Zeroizing::default(),
             used: 0,
             ended: false,
-        })
+        }
     }
 
     /// Exactly `length` bytes, before `end`.
@@ -174,10 +183,14 @@ impl Inbox {
 
     /// Refuses anything that is already waiting, including an end of input.
     pub fn quiet(&mut self) -> Result<()> {
-        let empty = self.used == self.held.len() && !self.ended;
-        (empty && matches!(self.events.try_recv(), Err(TryRecvError::Empty)))
-            .then_some(())
-            .ok_or(Refused)
+        if self.used < self.held.len() || self.ended {
+            return Err(Refused);
+        }
+        match self.events.try_recv() {
+            Err(TryRecvError::Empty) => Ok(()),
+            Err(TryRecvError::Disconnected) => reader_lost(),
+            Ok(_) => Err(Refused),
+        }
     }
 
     /// Replaces the spent chunk with the next one.
@@ -199,8 +212,9 @@ impl Inbox {
                     self.ended = true;
                     return Ok(());
                 }
+                Ok(Event::Error) => return Err(Refused),
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Err(Refused),
+                Err(RecvTimeoutError::Disconnected) => reader_lost(),
             }
         }
     }
@@ -244,7 +258,7 @@ mod tests {
     fn inbox(bytes: &[u8]) -> (Inbox, Clock, u64) {
         let mut clock = Clock::start().unwrap();
         let end = clock.read().unwrap().unix + 5;
-        (Inbox::open(Trickle(bytes.to_vec())).unwrap(), clock, end)
+        (Inbox::open(Trickle(bytes.to_vec())), clock, end)
     }
 
     #[test]
@@ -280,7 +294,7 @@ mod tests {
     #[test]
     fn an_open_silent_pipe_times_out() {
         let (reader, _writer) = io::pipe().unwrap();
-        let mut inbox = Inbox::open(reader).unwrap();
+        let mut inbox = Inbox::open(reader);
         let mut clock = Clock::start().unwrap();
         let end = clock.read().unwrap().unix + 1;
         assert_eq!(inbox.quiet(), Ok(()));
