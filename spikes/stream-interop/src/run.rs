@@ -186,6 +186,24 @@ impl Drop for Process {
     }
 }
 
+/// The exit statuses, and whether every exit was seen before `limit`. The clock
+/// is read after the statuses, so a late exit never counts as one in time.
+fn exits<const N: usize>(
+    mut processes: [&mut Process; N],
+    start: Instant,
+    limit: Duration,
+) -> ([Option<i32>; N], bool) {
+    loop {
+        let ended = processes.iter_mut().all(|process| process.ended());
+        let codes = processes.each_mut().map(|process| process.code());
+        let in_time = start.elapsed() < limit;
+        if ended || !in_time {
+            return (codes, in_time);
+        }
+        thread::sleep(POLL);
+    }
+}
+
 #[derive(Default)]
 struct Progress {
     stage: Mutex<&'static str>,
@@ -353,12 +371,7 @@ pub fn attempt(
         Some(_) => limit,
         None => limit.min(start.elapsed() + GRACE),
     };
-    let mut both_ended = host.ended() && guest.ended();
-    while !both_ended && start.elapsed() < end {
-        thread::sleep(POLL);
-        both_ended = host.ended() && guest.ended();
-    }
-    let exits = [host.code(), guest.code()];
+    let (exits, in_time) = exits([&mut host, &mut guest], start, end);
     let frames = progress.frames();
     if let Some(finished) = finished {
         let outcome = Outcome {
@@ -366,11 +379,10 @@ pub fn attempt(
             frames,
             finished,
         };
-        if outcome == case.expected(codes) {
-            return Ok(());
-        }
-        if !both_ended {
+        if !in_time {
             reason = "watchdog";
+        } else if outcome == case.expected(codes) {
+            return Ok(());
         }
     }
     // Dropping both processes kills and reaps whatever is left.
@@ -406,8 +418,30 @@ pub fn rejects_host_role(guest: &Path) -> bool {
     if !matches!(receiver.recv_timeout(left), Ok(Ok(()))) {
         return false;
     }
-    while !process.ended() && start.elapsed() < QUICK_LIMIT {
-        thread::sleep(POLL);
+    exits([&mut process], start, QUICK_LIMIT) == ([Some(USAGE)], true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_exit_seen_after_the_limit_is_late() {
+        let run = || {
+            let program = std::env::current_exe().expect("self");
+            let mut command = Command::new(program);
+            command.arg("--list").stdout(Stdio::null());
+            let mut process = Process(command.spawn().expect("child"));
+            assert!(process.0.wait().expect("exit").success());
+            process
+        };
+        let (mut one, mut two) = (run(), run());
+        let long = Duration::from_secs(60);
+        let both = [Some(0); 2];
+        let now = Instant::now();
+        assert_eq!(exits([&mut one, &mut two], now, long), (both, true));
+        // Both have ended with the right status, but the limit has passed.
+        let late = exits([&mut one, &mut two], now, Duration::ZERO);
+        assert_eq!(late, (both, false));
     }
-    process.code() == Some(USAGE)
 }
