@@ -49,7 +49,9 @@ cargo fetch --locked --manifest-path spikes/stream-host/Cargo.toml
 
 Builds may take up to 30 minutes in total and all runs up to five. The command
 takes no message text and shows only Cargo's output, the launcher's status lines
-and the SHA-256 of each program. It decides by exit status alone.
+and the SHA-256 of each program. A normal step needs exit 0. Each wrong file
+pair needs both exit 1 and the exact `FAILED before launch` line for that mode
+and reason. A failure after launch also gives exit 1 and fails the demo.
 
 Check the command itself. This builds nothing and starts none of the programs:
 
@@ -82,9 +84,9 @@ node docs/specs/fixtures/local-stream-v1/check.mjs
 | Base: the independent guest and launcher from pull request #527 | `76d1398`, in `master` as the squashed commit `488eed7` with the same files |
 | Original client's [dialogue](../../apps/sessionctl/README.md#dialogue-script) | `2de11f6`, with status 1 for a broken child or late result from `d22e375` and `061fbbc` |
 | Independent guest's [dialogue](../stream-guest/README.md#dialogue-extension) | `63ae369`, source `114d784`. Status 20 comes with the base. |
-| Launcher program | `8ffa6d4`, with the fault delivery and refusal limit from the base and later records up to `64af4bb` |
+| Launcher program | `8ffa6d4`, with the fault delivery and refusal limit from the base, later records up to `64af4bb` and the missing finish fix in `6b2dfaf` |
 | Public examples, net files only | `75f5ae6` |
-| [Independent host](../stream-host/README.md) with its [dialogue](../stream-host/README.md#dialogue-script) | `4c2b751`, source `dc41004`, with [status 1](../stream-host/README.md#exit-status) from `1b62fdc` and `b98e865` |
+| [Independent host](../stream-host/README.md) with its [dialogue](../stream-host/README.md#dialogue-script) | `4c2b751`, source `dc41004`, with [status 1](../stream-host/README.md#exit-status) from `1b62fdc` and `b98e865` and the close deadline fix in `6b2dfaf` |
 
 These IDs, and those in the records below, name the authors' commits. The history
 of `488eed7` contains none of the others. The branch that adds this page keeps them,
@@ -97,7 +99,29 @@ All records are from 2026-12-27 on macOS arm64 with Rust 1.97.1 and Node 22.23.4
 Builds reused this checkout's own Cargo output. The first record is the current one.
 Each later one belongs to its own commit and builds.
 
-### Current record, at `2bf9eaa`
+### Current record, at `6b2dfaf`
+
+The host starts its five seconds before protecting its own close. If the host
+omits its finish marker, the launcher releases the waiting guest relay before
+joining it. The demo now checks the reason for each wrong file pair and stops
+on a Cargo error without starting a second Cargo process.
+
+All eight lengths passed all 20 steps with the same four files.
+
+| Program | SHA-256 starts with |
+| --- | --- |
+| Launcher | `0f89589e3fefbb52` |
+| Original | `a58a9e0f5b9dab24` |
+| Independent host | `ced41897d0cf38d0` |
+| Independent guest | `dcc215aed438889a` |
+
+All 64 dialogues completed, including 16 one-program controls. All 288 refusal
+cases ended as expected, including 32 without permission. All 32 wrong file
+pairs gave their expected pre-launch result. Earlier demo runs checked only
+exit 1 for those pairs, which by itself cannot show when the failure happened.
+The broken programs from the earlier records were not rerun for this build.
+
+### Exit cutoff, at `2bf9eaa`
 
 This adds `2d7cfb5`, in which the launcher reads the clock after it sees each exit. An
 exit seen at or after a limit now always fails, in every role check, case and dialogue.
@@ -116,8 +140,8 @@ length from 1 to 8 passed all 20 steps: **64 of 64 dialogues**, 16 of them in th
 one-program control.
 
 **Expected refusals.** In those same runs, all 288 refusal cases ended as expected
-within the 3-second limit, 32 of them without permission. All 32 wrong file pairs were
-refused before a run.
+within the 3-second limit, 32 of them without permission. All 32 wrong file pairs
+gave exit 1.
 
 The launcher's own tests cover the new cutoff with a child that has already ended and a
 limit that has passed. The broken programs below were not run with this launcher.
@@ -134,7 +158,7 @@ that pull request's Linux and Windows CI jobs.
 
 This adds `799084e`, in which the independent guest reports a lost reader thread as
 status 20. All runs below used these four files, or scratch copies of the same sources
-with one failure built in. The host has the same source as the current one, but a later
+with one failure built in. The host has the same source as at `2bf9eaa`, but a later
 build linked it again and changed its hash:
 
 | Program | SHA-256 starts with |
@@ -150,7 +174,7 @@ each closer: **64 of 64 dialogues**, 16 of them in the one-program control.
 
 **Expected refusals.** In those same eight runs, all 288 refusal cases ended as
 expected within the 3-second limit, 32 of them without permission. All 32 wrong
-file pairs were refused before a run.
+file pairs gave exit 1.
 
 **Broken programs.** The [54 runs described below](#broken-runs-and-undelivered-faults-at-061fbbc)
 were repeated with new builds. **None was accepted**, and all normal controls passed.
@@ -257,7 +281,7 @@ for n in 1 2 3 4 5 6 7 8; do node spikes/stream-interop/demo.mjs --rounds "$n" |
 Each run passed all 20 steps, in 19 to 28 seconds with dependencies already built.
 Every combination completed all eight lengths with each closer: **64 of 64
 dialogues**, 16 of them in the one-program control. Beside them, all 32 sets of
-ten cases passed and all 32 wrong file pairs were refused.
+ten cases passed and all 32 wrong file pairs gave exit 1.
 
 ### First integrated runs, at `635184e`
 
