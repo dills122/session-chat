@@ -23,6 +23,7 @@ node_modules/
 fast-smoke-*/
 session-smoke-*/
 /spikes/sqlcipher-inviter-store/target/
+/spikes/stream-guest/target/
 
 # CCE (code-context-engine)
 # CCE local cache (per-machine, not for version control)
