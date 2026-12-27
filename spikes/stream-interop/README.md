@@ -319,47 +319,72 @@ Any other status fails the run.
 
 ## Evidence
 
-Run on 2026-12-27 on macOS arm64 only. **No dialogue has run between real clients
-yet.**
+Run on 2026-12-27 on macOS arm64 only, with Rust 1.97.1. The separate host has no
+dialogue yet, so **no dialogue has run with a separate host.**
 
-| File | Source | SHA-256 starts with |
-| --- | --- | --- |
-| Launcher | `8ffa6d4` | `0db706dad908c80e` |
-| Original | `local_stream` example at `bf8be41` | `40e3cef9f1de8e4a` |
-| Separate host, confirmed by its author | `1a2cbf3` | `98c509eac5e48f7b` |
-| Separate guest | `0f30a7f` | `07dfbaa027e5470d` |
-| Separate guest, dialogue build | `114d784` | `355328332b2e2ebd` |
+| Short name | File | Source | SHA-256 starts with |
+| --- | --- | --- | --- |
+| | Launcher | `8ffa6d4` | `0db706dad908c80e` |
+| Original A | `local_stream` example | `bf8be41` | `40e3cef9f1de8e4a` |
+| Original B | The same with the dialogue | `2de11f6` | `0160d7455692037e` |
+| Host | Separate host | `1a2cbf3` | `f72e5f1eeffbb8da` |
+| Guest A | Separate guest | `0f30a7f` | `07dfbaa027e5470d` |
+| Guest B | The same with the dialogue | `114d784` | `355328332b2e2ebd` |
 
-The launcher commit was built here. The other commits are as their builders
-reported them. Every file was unchanged after the runs. The confirmed host was
-run from a copy with that exact hash, because its build folder had another build
-at the usual path.
+The launcher and this host were built for these runs, the host from a clean checkout
+of that exact commit with its own target folder, locked and offline. The other
+commits are as their builders reported them. No file changed during the runs.
 
-An earlier **interim** set used launcher `abe8408` (`20b01a48305dc00a`) and a host
-build that its author had not confirmed (`3f78b0cf7e9f0a01`). It gave the same
-results, including the first `reverse` run and the first run of the two separate
-programs, which both passed on the first attempt. That launcher still had a
-weaker role check in `pair`. It let the separate host through as a guest, and
-only the run itself then failed. `8ffa6d4` refuses it before the run.
+### Original script
 
 | Host | Guest | Mode | Result |
 | --- | --- | --- | --- |
-| Original | Original | `self-control`, control only | All passed |
-| Original | Separate, both builds | `pair` | All passed |
-| Separate | Original | `reverse` | All passed |
-| Separate | Separate, both builds | `pair` | All passed |
+| Original A, B | The same file | `self-control`, control only | All passed |
+| Original A, B | Guest A, B | `pair`, all four combinations | All passed |
+| Host | Original A, B | `reverse` | All passed |
+| Host | Guest A, B | `pair` | All passed |
 
 "All passed" means one normal run, `--test all` with 10 of 10,
 `guest-trailing-byte`, and one more normal run after everything else.
 
-These wrong combinations were refused before the run: the original or the separate
-guest as a `reverse` host, the separate guest as a `reverse` guest, the original or
-the separate host as a `pair` guest, and one file twice. In the interim set,
-`--dialogue` failed with builds that lack it.
+### Dialogue
 
-This shows each role filled by a second program for one fixed script on one
-computer. **It is not an independent cryptographic stack.** All programs use the same
-MLS library, MLS provider and Ed25519 library. The host's own page, on the
-local branch `codex/independent-stream-host`, and the [guest's](../stream-guest/README.md#shared-libraries)
-list what is shared.
-Linux and Windows were not run. ADR 0040 stays proposed and #514 stays open.
+| Host | Guest | Mode | Result |
+| --- | --- | --- | --- |
+| Original B | The same file | `self-control`, control only | 16 of 16 |
+| Original B | Guest B | `pair` | 16 of 16 |
+| Host | Original B | `reverse` | **Not run**, the host lacks the dialogue |
+| Host | Guest B | `pair` | **Not run**, the host lacks the dialogue |
+
+Sixteen means every `N` from 1 to 8 with each closer, once. A normal run of the
+original script passed afterward. The first `pair` dialogue passed on the first attempt.
+
+### Wrong combinations
+
+Refused before the run: an original or a separate guest as a `reverse` host, a
+separate guest as a `reverse` guest, an original or the separate host as a `pair`
+guest, and one file twice. Dialogues refused the same mistakes where the files support
+them. With this host, which lacks the dialogue, they failed at the invitation.
+
+### Earlier builds of the same host commit
+
+These are separate records. Neither is the build above.
+
+| Host build | Launcher | Notes |
+| --- | --- | --- |
+| `3f78b0cf7e9f0a01` | `abe8408`, `20b01a48305dc00a` | Interim. The first `reverse` run and the first run of the two separate programs, both passed on the first attempt. |
+| `98c509eac5e48f7b` | `8ffa6d4` | Run from a copy. Why the two builds differ is not settled. |
+
+Both gave the results in the first table with Original A and both guests. The
+interim launcher still had a weaker role check in `pair`. It let the separate
+host through as a guest, and only the run itself then failed.
+
+### What this does not show
+
+Each role has been filled by a second program, for one fixed script and, in the
+guest role only, for the dialogue. It is one computer, one launcher and one project.
+**It is not an independent cryptographic stack.** All programs use the same MLS
+library, MLS provider and Ed25519 library. The host's own page, on the local branch
+`codex/independent-stream-host`, and the [guest's](../stream-guest/README.md#shared-libraries)
+list what is shared. Linux and Windows were not run. ADR 0040 stays proposed and
+#514 stays open.
