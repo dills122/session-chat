@@ -5,8 +5,8 @@ surprises us. It feeds the decision about our own mailbox protocol, which has
 not been made.
 
 Each entry says how we know. **Read** means we read it in the project's own
-documents or source. **Tested** means we ran it and kept the result. Nothing
-here has been tested yet.
+documents or source. **Tested** means we ran it and kept the result. Most entries
+are only read so far.
 
 ## How to add one
 
@@ -52,7 +52,7 @@ looked closely at real networks.
 | L2 | [Nostr, nostr](https://crates.io/crates/nostr) 0.45.12 | Active and widely used. The matching client library, nostr-sdk, calls itself alpha and opens its own connections. | Use `nostr` for messages, pinned. Open connections ourselves so that nothing bypasses Tor. |
 | L3 | [SimpleX, smp-rs](https://crates.io/crates/smp-rs) 0.99.3 | About a month old, 39 downloads, includes its own encryption code | Do not depend on it. Write the few commands we need from the public specification and compare results with theirs. |
 | L4 | SimpleX server certificates | A server can use Ed25519 or Ed448. We have not shown that our TLS library accepts Ed448. | Test before building the adapter |
-| L6 | SimpleX connection check | A client should compare the session ID with a TLS value called tls-unique. rustls 0.23.49 does not expose it. | Our client cannot make this check today. Choose before building the adapter: another TLS library, a change to rustls, or accept it and say so. |
+| L6 | SimpleX connection check | A client should compare the server's session ID with a TLS value called tls-unique. Read: rustls 0.23.49 computes this value and has no function that gives it. Tested on our server: the session ID equals the last value ("Finished") that our side sends in the TLS greeting. OpenSSL gives it. A small wrapper around the key functions that we hand to rustls sees it too. | Our test client does not make this check. It still checks the server's certificates and signature. Choose before building the adapter: (1) that wrapper, which needs no change to rustls but depends on the order of its steps; (2) another TLS library, such as OpenSSL; (3) a change to rustls; (4) accept it, use each mailbox key with one server only, and say so. |
 | L5 | One SQLite for Tor and our storage | Tor's library accepts rusqlite 0.36 up to, but not including, 0.43. We use 0.42.0. A program can hold only one copy. | Works on paper today. Upgrade both together. |
 
 SimpleX's own code is AGPL and ours is MIT. Read its specification and run its

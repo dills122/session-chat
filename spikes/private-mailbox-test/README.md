@@ -24,9 +24,12 @@ A NIP-42 client must name the relay `ws://relay.example/`, however it connects.
 
     cargo test --locked
 
-These stay on this computer. Three more tests use the public Tor network, so they
-run only when asked. They try to reach our own relay, and one random address that
-nobody runs. Start the servers first. They can take a few minutes.
+Start the servers first: the SimpleX tests use our own server. These tests stay on
+this computer.
+
+Three more tests use the public Tor network, so they run only when asked. They try
+to reach our own relay, and one random address that nobody runs. They can take a
+few minutes.
 
     cargo test --locked --test path -- --ignored
 

@@ -4,6 +4,7 @@
 pub mod object;
 pub mod path;
 pub mod servers;
+pub mod smp;
 
 use std::fmt;
 
@@ -13,7 +14,7 @@ pub enum TestError {
     TorUnavailable,
     /// No connection could be opened, or it ended while nothing was being sent.
     Closed,
-    /// The connection ended during a send. The message may not have arrived.
+    /// A send ended without a definite answer. The message may not have arrived.
     Uncertain,
     /// The server said no. The text is the server's own, so do not trust it.
     Refused(String),
@@ -21,6 +22,8 @@ pub enum TestError {
     Full,
     /// The server is not the one that we were told to expect.
     Identity,
+    /// The server offers only these versions of its protocol, and we speak none.
+    Version { oldest: u16, newest: u16 },
     /// Somebody broke the rules: the server, or our own caller.
     Protocol(&'static str),
 }
@@ -35,6 +38,10 @@ impl fmt::Display for TestError {
             Self::Refused(reason) => write!(f, "the server refused: {reason:?}"),
             Self::Full => f.write_str("mailbox full"),
             Self::Identity => f.write_str("this is not the expected server"),
+            Self::Version { oldest, newest } => write!(
+                f,
+                "the server speaks other versions of its protocol: {oldest} to {newest}"
+            ),
             Self::Protocol(what) => f.write_str(what),
         }
     }
