@@ -3,6 +3,7 @@
 
 pub mod object;
 pub mod path;
+pub mod relay;
 pub mod servers;
 pub mod smp;
 

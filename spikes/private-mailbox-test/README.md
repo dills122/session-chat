@@ -24,8 +24,12 @@ A NIP-42 client must name the relay `ws://relay.example/`, however it connects.
 
     cargo test --locked
 
-Start the servers first: the SimpleX tests use our own server. These tests stay on
-this computer.
+Start the servers first: the SimpleX and Nostr tests use our own servers. These tests
+stay on this computer.
+
+To see what our relay does when it is asked to delete a message or a mailbox:
+
+    cargo test --locked --test nostr_relay delete_requests -- --nocapture
 
 Three more tests use the public Tor network, so they run only when asked. They try
 to reach our own relay, and one random address that nobody runs. They can take a
