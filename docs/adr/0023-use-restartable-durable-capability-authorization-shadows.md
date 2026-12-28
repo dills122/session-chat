@@ -1,7 +1,8 @@
 # ADR 0023: Use restartable durable capability-authorization shadows
 
 Status: accepted and implemented at the SQLCipher storage boundary and in the
-headless capability-admission composition
+headless capability-admission composition; exception for
+public cards proposed in [ADR 0043](0043-admit-a-guest-through-a-public-card.md), not in force
 
 Date: 2026-09-03
 

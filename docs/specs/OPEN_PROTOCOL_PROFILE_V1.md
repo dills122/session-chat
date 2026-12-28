@@ -208,6 +208,10 @@ The right column is what `mls-rs` 0.56.0 or our store happens to do. It is
 | Past epochs | Nothing | Memory store keeps 3. SQLCipher store never deletes them. |
 | Padding, key update schedule, resumption PSK | Nothing | Library padding steps. No schedule. PSK retention not chosen. |
 
+[ADR 0045](../adr/0045-allow-longer-key-packages-for-public-cards.md), proposed and not in
+force, would allow 604,800 s and an earlier start for [public cards](PUBLIC_CARD_V1.md) only.
+This profile keeps 3,600 s.
+
 ### Who can see what
 
 Content stays inside HPKE and MLS. Metadata depends on where you stand.

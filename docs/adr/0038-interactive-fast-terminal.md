@@ -1,6 +1,7 @@
 # ADR 0038 — One interactive Fast conversation
 
-Status: accepted for the terminal laboratory
+Status: accepted for the terminal laboratory; exception for
+public cards proposed in [ADR 0043](0043-admit-a-guest-through-a-public-card.md), not in force
 
 Date: 2026-12-12
 

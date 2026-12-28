@@ -1,7 +1,8 @@
 # ADR 0022: Use a provider-neutral, non-authorizing approval context
 
 Status: accepted; Phase 1 approval seam implemented; amended to
-[bind one answer to one live review](#amendment-bind-one-answer-to-one-live-review)
+[bind one answer to one live review](#amendment-bind-one-answer-to-one-live-review); exception for
+public cards proposed in [ADR 0043](0043-admit-a-guest-through-a-public-card.md), not in force
 
 Date: 2026-08-20
 

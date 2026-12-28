@@ -1,6 +1,7 @@
 # ADR 0015: Bind transport adapters to versioned profiles
 
-Status: accepted; generalized dispatch/lifecycle, memory conformance, and first LocalV1 binding slice implemented
+Status: accepted; generalized dispatch/lifecycle, memory conformance, and first LocalV1 binding slice implemented; exception for
+public cards proposed in [ADR 0044](0044-require-tor-and-separate-mailboxes-per-direction.md), not in force
 
 Date: 2026-08-20
 

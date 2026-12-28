@@ -15,7 +15,8 @@ a reporter and a source who already have a trusted introduction. The
 [29 scenarios](plans/FIRST_CONTACT_SCENARIOS.md) also cover maintainers,
 civil society contacts and self-hosted groups. Use invented data in the
 existing headless and terminal tools. The experimental builds are unsuitable
-for sensitive conversations.
+for sensitive conversations. [Public card chat](#public-card-chat) is a separate
+program that runs next to this one.
 
 ### Build queue
 
@@ -52,7 +53,44 @@ change the protocol phases below.
 | [3 · Independent trust decisions](https://github.com/dills122/session-chat/milestone/3) | After [#480](https://github.com/dills122/session-chat/issues/480), run the synthetic provider [#483](https://github.com/dills122/session-chat/issues/483), recipient research [#485](https://github.com/dills122/session-chat/issues/485) and Welcome ownership [#486](https://github.com/dills122/session-chat/issues/486) in parallel. Welcome recovery also depends on [#479](https://github.com/dills122/session-chat/issues/479). Prove provider isolation [#484](https://github.com/dills122/session-chat/issues/484) after [#481](https://github.com/dills122/session-chat/issues/481) and [#483](https://github.com/dills122/session-chat/issues/483). |
 
 Keep the live bridge in Phase 2, durable services in Phase 3 and Private
-route and wallet experiments in Phases 5–6.
+route and wallet experiments in Phases 5–6. Public card chat has its own order
+and waits for none of these phases.
+
+### Public card chat
+
+**A new program next to RC10.** It changes no RC10 format, code or test. The project
+owner approved the [design](plans/PUBLIC_CARD_CHAT.md) on 2026-12-28. Nothing is
+built. Nobody outside the project has reviewed it. Its decisions,
+[ADR 0043](adr/0043-admit-a-guest-through-a-public-card.md),
+[ADR 0044](adr/0044-require-tor-and-separate-mailboxes-per-direction.md) and
+[ADR 0045](adr/0045-allow-longer-key-packages-for-public-cards.md), are proposed and
+not in force.
+
+| Part | What | Needs first |
+| --- | --- | --- |
+| 1. [Decisions and formats](plans/PUBLIC_CARD_FORMATS.md) | ADRs, exact formats, limits, threat model and formal model. Written as proposals. | Owner approval |
+| 2. [Throwaway network test](plans/PUBLIC_CARD_NETWORK_TEST.md) | One locked test message over Tor to someone offline, through SimpleX and through Nostr. Never shipped. | Owner approval |
+| 3. Groundwork | Crates, the connection interface, mailbox facts and closing, a Tor profile and one shared test set | 2 |
+| 4. SimpleX adapter | Our own small client, from the public specification | 3 |
+| 5. Nostr adapter | A library for messages, our own connection | 3 |
+| 6. Tor path | The one component that opens connections | 3 |
+| 7. Host storage | Card keys, waiting messages, records, a passphrase and key destruction | 3 |
+| 8. Vouching | Website, full address and test list | 1 reviewed, 6 |
+| 9. Joining and chat | Headless, on an in-memory mailbox | 1 reviewed, 3 |
+| 10. Putting it together | The new terminal program and the three mailbox pairings | 4 to 9 |
+
+Parts 1 and 2 run at the same time. Parts 4 to 7 only carry or store locked bytes,
+so they do not wait for the outside review. **Parts 8 and 9 wait for it.** No vouching
+or joining code comes before that review. The [design](plans/PUBLIC_CARD_CHAT.md#done-when)
+says when the program is done.
+
+These stay on the roadmap:
+
+- **Independent clients and self-hosting.** Step 7 of the build queue continues. Anyone
+  should be able to write a client for public cards or run a mailbox for them.
+- **A mailbox of our own, later.** The [mailbox lessons](MAILBOX_LESSONS.md) decide
+  whether it is worth building and what it must do better.
+- **A mixnet, later,** as a slower choice than Tor.
 
 ### Terminal and release status
 
@@ -245,6 +283,8 @@ operator diversity, cover traffic, and real deployment conditions.
 An independently scoped Tor/Arti onion-mailbox experiment may evaluate a
 separately named low-latency Private Interactive profile. It is not a fallback
 from Private Mixnet and does not inherit a mixnet traffic-analysis claim.
+[Public card chat](#public-card-chat) does not wait for that experiment. It requires
+Tor in a profile of its own, only connects out and hosts no onion address.
 
 ## Phase 6: credential admission experiment
 

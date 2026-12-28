@@ -7,6 +7,9 @@ first client. A working component is evidence only for the path tested.
 ## Where to start
 
 - [Where Session Chat is going](DIRECTION.md), draft, proposes the next priority.
+- [Public card chat](plans/PUBLIC_CARD_CHAT.md) is a new program next to RC10. The design is
+  approved. Nothing is built, and nobody outside the project has reviewed it. See its
+  [parts and order](ROADMAP_V2.md#public-card-chat).
 - [Mailbox lessons](MAILBOX_LESSONS.md) is a running list of what other networks teach us.
 - [Product goals](PRODUCT_V2.md) define the use cases and limits.
 - [Roadmap](ROADMAP_V2.md#build-queue) sets priorities and phase gates.

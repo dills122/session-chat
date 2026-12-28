@@ -1,6 +1,7 @@
 # ADR 0007: Sign capability invitations with Ed25519
 
-Status: accepted for the Phase 1 invitation contract
+Status: accepted for the Phase 1 invitation contract; exception for
+public cards proposed in [ADR 0043](0043-admit-a-guest-through-a-public-card.md), not in force
 
 Date: 2026-08-16
 
