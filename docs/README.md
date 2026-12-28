@@ -132,19 +132,22 @@ Later changes need their own evidence.
   [0014 Protected capability join](adr/0014-use-hpke-psk-and-a-local-welcome-deposit-for-phase-1.md),
   [0022 Provider-neutral approval context](adr/0022-use-a-provider-neutral-approval-context.md),
   [0023 Durable capability authorization](adr/0023-use-restartable-durable-capability-authorization-shadows.md),
-  [0039 Offline GitHub invitation preview](adr/0039-preview-github-targeting-offline.md).
+  [0039 Offline GitHub invitation preview](adr/0039-preview-github-targeting-offline.md),
+  [0043 Public card admission, proposed](adr/0043-admit-a-guest-through-a-public-card.md).
 - MLS — [0011 Superseded OpenMLS](adr/0011-select-openmls-for-the-phase-1-laboratory.md),
   [0012 Current MLS implementation](adr/0012-select-mls-rs-for-the-phase-1-laboratory.md),
   [0013 Provider-neutral message interface](adr/0013-use-a-provider-neutral-message-session-interface.md),
   [0031 Durable MLS Add binding](adr/0031-separate-transient-and-durable-mls-add-results.md),
   [0033 One-shot transient MLS identities](adr/0033-make-transient-mls-identities-one-shot.md),
-  [0041 Maximum leaf lifetime](adr/0041-cap-total-leafnode-lifetime.md).
+  [0041 Maximum leaf lifetime](adr/0041-cap-total-leafnode-lifetime.md),
+  [0045 Longer KeyPackages for public cards, proposed](adr/0045-allow-longer-key-packages-for-public-cards.md).
 - Transport — [0010 Mailbox authority](adr/0010-use-right-specific-mailbox-capabilities.md),
   [0015 Profile-bound transport](adr/0015-bind-transport-adapters-to-versioned-profiles.md),
   [0024 Iroh Fast online link](adr/0024-use-iroh-for-the-fast-online-link.md),
   [0032 Unbound adapter checkpoint rejection](adr/0032-reject-unbound-adapter-checkpoints.md),
   [0037 Offline Fast handoff import](adr/0037-import-fast-handoffs-offline.md),
-  [0038 Interactive Fast terminal](adr/0038-interactive-fast-terminal.md).
+  [0038 Interactive Fast terminal](adr/0038-interactive-fast-terminal.md),
+  [0044 Tor and a mailbox for each direction, proposed](adr/0044-require-tor-and-separate-mailboxes-per-direction.md).
 - Storage and platforms — [0016 Session-scoped sealed vault](adr/0016-use-a-session-scoped-sealed-vault-contract.md),
   [0017 Durable storage laboratory](adr/0017-use-sqlcipher-for-the-durable-storage-laboratory.md),
   [0018 Cross-platform client baseline](adr/0018-require-cross-platform-local-app-baselines.md),
