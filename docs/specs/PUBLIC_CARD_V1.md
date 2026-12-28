@@ -139,6 +139,7 @@ has small order, and check the equation without multiplying by the cofactor.
 | Digest | Over |
 | --- | --- |
 | Card digest | The whole card file, including its signature |
+| Mailbox digest | One encoded [mailbox address](#mailbox-address-type-11), from its first byte `85` to its last, exactly as it stands inside the signed card. It is never encoded again, and never taken from what a mailbox or adapter reports. |
 | First message digest | The 15,000 locked bytes |
 | Welcome digest | The bytes of the Welcome field |
 
@@ -227,7 +228,8 @@ put such data in `info`. `info` is raw bytes, not CBOR:
 common       = 00 02 | 00 02 | 00 03 | 00 03      suite, admission mode, application, transport
 
 first message  ASCII("session-chat/first-message-hpke/v1") || 00 || common ||
-               card digest[32] || opening key[32]
+               card digest[32] || opening key[32] ||
+               mailbox digest[32] of the card mailbox that the guest chose
 
 answer         ASCII("session-chat/answer-hpke/v1") || 00 || common ||
                card digest[32] || first message digest[32] || request ID[16] || reply key[32]
@@ -236,7 +238,7 @@ chat object    ASCII("session-chat/chat-object-hpke/v1") || 00 || common ||
                group ID[32] || reader key of the receiving mailbox[32]
 ```
 
-They are 107, 148 and 105 bytes long.
+They are 139, 148 and 105 bytes long.
 
 | Moved from | To | Why it fails |
 | --- | --- | --- |
@@ -246,14 +248,15 @@ They are 107, 148 and 105 bytes long.
 | Answer | The guest's own mailbox after joining | Same key, other label |
 | Chat object from one direction | The other direction | Each direction has its own reader key |
 | Chat object from one chat | Another chat | Other reader key and group ID |
-| First message | A second mailbox of the same card | **It still opens.** The mailbox is not bound on purpose, and the [repeat check](#host-checks-a-first-message) shows the request once. |
+| First message | Another mailbox of the same card | Other mailbox digest |
 
 **The reader knows which label to try.** A card's mailbox holds only first
 messages for that one card. A guest's mailbox uses the answer label until the
 guest joins, and the chat label after that. A chat object that the guest's app handles
 before it joins is therefore dropped. A host's chat mailbox uses only the chat label.
-Never try a second label or key. A wrong key, label, tag, padding or encoding all have the
-same result: the object is dropped.
+For a first message, the host uses only the address of the mailbox that it collected the
+object from. Never try a second label, key or address. A wrong key, label, address, tag,
+padding or encoding all have the same result: the object is dropped.
 
 ## Objects
 
@@ -335,7 +338,7 @@ A public file of at most 16,384 bytes. 15 items.
 | 10 | Epoch | 1 | Any other, or not the joined group's |
 | 11 | Host's member signature key | Bytes 32 | Does not decode, small order, the guest's own key, the card's signing key, or not leaf 0's |
 | 12 | Guest's member signature key | Bytes 32 | Not the guest's own key, or not leaf 1's |
-| 13 | Host's chat mailbox | [Mailbox address](#mailbox-address-type-11) | A refused address, or the guest's own mailbox |
+| 13 | Host's chat mailbox | [Mailbox address](#mailbox-address-type-11) | A refused address, the guest's own mailbox, or a kind that is [neither of the two allowed](#host-accepts) |
 | 14 | Reader key for that mailbox | Bytes 32 | Breaks the [X25519 rule](#x25519-public-keys), or the guest's own reply key |
 | 15 | End time | Integer, below 2^64 | Not the request's end time, or not after `now` |
 | 16 | Signature | Bytes 64 | Not valid for the card's signing key under the statement label |
@@ -379,7 +382,7 @@ kind 1 or 2 that the app cannot use is still well formed.
 | --- | --- |
 | Card | **Skips that address.** It checks the five outer items, never reads the details, and tells the person how many mailboxes it skipped. It refuses the card only if no mailbox that it can use is left (C10). |
 | First message | Refuses it, like every kind that the [card does not list](#guest-sends-a-first-message) |
-| Statement | Refuses it. There is only one address, so nothing would be left to use. |
+| Statement | Refuses it, like every kind that is [neither of the two allowed](#host-accepts) |
 
 **This is the one exception to the rule that an unknown value is refused.** It lets old
 apps keep working when a later version of this page adds a kind. A new kind needs no new
@@ -606,9 +609,12 @@ The host's app does this in order. It stops at the first failure.
 2. Use the signing key that this address already has, or make one. An address has
    one signing key at a time.
 3. Make a new opening key and one new mailbox on each of the 1 to 4 servers that
-   the person chose. **A mailbox belongs to one card only.** It is never on two.
+   the person chose. **A mailbox belongs to one card only.** It is never on two, and the
+   card gives it only one address. A message locked for one address of a mailbox would
+   not open under another.
 4. Sign the card. Run the guest's checks C3 to C8 on it.
-5. Save the card, both private keys and the rights to its mailboxes in one step.
+5. Save the card, both private keys and the rights to its mailboxes in one step. With
+   each right, save which address on the card it belongs to.
 6. Only then give the person the file and the full address.
 
 The file is the card's exact bytes. The person puts it at
@@ -775,7 +781,7 @@ apps can work together on a real network only after the test has fixed these byt
 
 | | SimpleX | Nostr |
 | --- | --- | --- |
-| Connection | SMP version 19 over TLS 1.3. The server's certificate must match position 6. | WebSocket at path `/`. TLS with a public certificate, or none if the server name ends in `.onion`. |
+| Connection | SMP version 19 over TLS 1.3. The server's certificate must match the server identity in the address. | WebSocket at path `/`. TLS with a public certificate, or none if the server name ends in `.onion`. |
 | Mailbox | A queue of the "contact" kind. With the other kind, a visitor could lock others out. | A new key pair. The relay must refuse to show the mailbox to anyone else. The app tests that by reading without a login. It logs in only with that mailbox's own key. It uses no relay that needs a login to drop off. |
 | One object | The 15,000 bytes in one message, with a new sender key and no authorization | One event of kind 1059 with a new signing key, a `p` tag and an `expiration` tag. The object is inside as base64, in NIP-44 version 2. |
 | "Full" | `ERR QUOTA` | None known |
@@ -817,7 +823,7 @@ exists. The host can still open messages to it.
 | --- | --- | --- | --- |
 | S1 | The person writes the text, picks one mailbox on the card that the app can use and one server for replies. The text meets the [rules](#text). **The server for replies is of a kind that the card lists and the app can use.** | What to fix, such as "The card's owner may not be able to answer there. Choose another server for replies." | The text on screen. No mailbox was made or contacted. |
 | S2 | Make a new chat mailbox | "Could not make a mailbox for replies. Nothing was sent." | Perhaps an empty mailbox. The app asks it to close. |
-| S3 | Make a new request ID, member identity, KeyPackage and reply key. Lock the object. Keep the exact 15,000 bytes. | "Something went wrong. Nothing was sent." | As S2 |
+| S3 | Make a new request ID, member identity, KeyPackage and reply key. Lock the object for the chosen mailbox. Keep the exact 15,000 bytes. | "Something went wrong. Nothing was sent." | As S2 |
 | S4 | Wait a random 0 to 300 seconds, and say so | — | The person can cancel, as S2 |
 | S5 | The card and the request are still live | "This card has ended. Nothing was sent." | As S2 |
 | S6 | Drop off the bytes in the chosen mailbox | See the [guest's states](#guest-one-request) | See there |
@@ -847,7 +853,7 @@ record and sends nothing. **The guest is not told.**
 | No. | Check |
 | --- | --- |
 | H1 | Exactly 15,000 bytes |
-| H2 | Opens with the opening key and `info` of the card that this mailbox belongs to |
+| H2 | Opens with the opening key and `info` of the card that this mailbox belongs to, and with this mailbox's address as it stands in that card. No other address is tried. |
 | H3 | Padding and encoding. The fixed values at positions 0 to 4. For every other item only its type and size, and for the address only those of its five outer items. |
 | H4 | The card digest is that card's |
 | H5 | issue <= `now` < end, end − issue is 1 to 604,800, and issue is before the card's end |
@@ -856,8 +862,9 @@ record and sends nothing. **The guest is not told.**
 | H8 | The [KeyPackage](#keypackage). Its start and end equal the message's issue and end times. |
 | H9 | **Repeats.** Neither the request ID nor the KeyPackage's init key is in a record of *any* of the host's cards whose opening key still exists |
 
-If all pass, the app saves two things in one step: the exact 15,000 bytes, and a
-record of the request ID and the init key. Then it confirms pickup and shows the message:
+If all pass, the app saves two things in one step: the exact 15,000 bytes with the card
+and mailbox that they came from, and a record of the request ID and the init key. Then it
+confirms pickup and shows the message:
 
 ```text
 1 new message from someone unnamed. Nothing proves who sent it.
@@ -869,11 +876,18 @@ record of the request ID and the init key. Then it confirms pickup and shows the
 The record holds the init key and not the KeyPackage's bytes, because a guest can sign the
 same keys again and get other bytes.
 
-- **The same first message in two mailboxes of one card:** the first copy is saved.
-  The second fails H9. The host sees it once.
-- **Same request ID, other content:** fails H9 too.
+- **The same first message twice in one mailbox:** the second fails H9. The host sees it
+  once.
+- **A copy in another mailbox of the card:** fails H2 there, whichever arrives first.
+  Nothing is shown and no record is kept. The original still opens in its own mailbox.
+- **One request ID or one KeyPackage in two requests:** the second fails H9, also if they
+  went to two mailboxes or two cards.
 - **A message to a card that was replaced:** H2 uses that card's own opening key, so
   it still opens.
+
+**What the operator of a card's mailbox can still do:** delay a first message, drop it,
+repeat it in its own mailbox, or give the locked bytes to others. They cannot open them
+without the card's opening key.
 
 **Ignore all waiting messages.** The app must offer this, because a flood can fill the 200
 places. It says how many messages it would erase and asks once. It covers exactly the
@@ -889,11 +903,16 @@ them again. 500 rounds of 200 on one card also use up its 100,000 records.
 | A0 | The app can still use the guest's kind of mailbox. It could when it made the card, so this fails only if it has lost that adapter since. Checked before [accept] is offered. | The message, with "This app cannot use their mailbox, so you cannot answer", and only [ignore] | The message waits. Its KeyPackage is unused. |
 | A1 | A person accepts this one message, in a review that this run opened | — | Ignoring erases the message, keeps the record and sends nothing |
 | A2 | Run H5 and H8 again | "This message has expired" | The record. The message is erased. |
-| A3 | Make the host's chat mailbox and reader key | "Could not make a mailbox. Nothing was sent." | The message waits again. **The acceptance is gone** and the person must decide again. |
+| A3 | Make the host's chat mailbox and reader key. **The mailbox is of the kind of the guest's chat mailbox, or of the card mailbox where the first message opened.** | "Could not make a mailbox. Nothing was sent." | The message waits again. **The acceptance is gone** and the person must decide again. |
 | A4 | Run H5 and H8 again. Make a new identity and group. Add the exact KeyPackage once. Run the [group check](#group). | "This message cannot be accepted" | As A3. The group is erased. |
 | A5 | Sign the statement. Its end time is the request's. Lock the answer once. | As A4 | As A4 |
 | A6 | Save the mark "used" for this request and erase the waiting message, in one step. **No byte of the answer leaves before the save is known to have worked.** | "Checking whether this was saved" | Ask the store. Not saved: as A3. Saved: go on. Never add again on a guess. |
 | A7 | Drop off the answer in the guest's mailbox | See the [host's states](#host-one-request) | See there |
+
+**Why the guest limits the host's kind.** The guest's app reads from the first of these two
+mailboxes and has written to the second, so it can use both kinds. The host knows the
+second for certain, because a first message opens only in the mailbox that it was locked
+for. The two people can still read from different networks, if the card lists both kinds.
 
 ### Guest checks an answer
 
@@ -903,7 +922,7 @@ them again. 500 rounds of 200 on one card also use up its 100,000 records.
 | R2 | Opens with the reply key and the answer `info` of this request | Nothing | As R1 |
 | R3 | Padding and encoding. The fixed values at answer positions 0 to 3 and statement positions 0 to 5. For every other item only its type and size, and for the address only those of its five outer items. | Nothing | As R1 |
 | R4 | The statement's signature is valid for the card's signing key. Its card, first message and Welcome digests match. | Nothing | As R1 |
-| R5 | Every other rule for [statement](#acceptance-statement-type-10) positions 9 to 15 that can be checked before joining, including all rules for the address. The app can use the host's kind of mailbox. | "Your message was accepted, but this chat cannot start", with the reason, such as "your app cannot use their mailbox" or "it came too late" | The request ends. The join attempt is unused. |
+| R5 | Every other rule for [statement](#acceptance-statement-type-10) positions 9 to 15 that can be checked before joining, including all rules for the address. **The host's mailbox is of the kind of the guest's own chat mailbox, or of the card mailbox that the guest wrote to.** Any other kind is refused, even if the app can use it. | "Your message was accepted, but this chat cannot start", with the reason, such as "their app chose a kind of mailbox that this chat does not allow" or "it came too late" | The request ends. The join attempt is unused. |
 | R6 | The Welcome starts with `00 01 00 03`, uses ciphersuite 1 and names one recipient: the guest's own KeyPackage reference | "The reply does not fit your message. This chat cannot start." | As R5 |
 | R7 | `now` is before the request's end. Open the Welcome. **This uses the one join attempt.** | As R6 | The request ends. The host may show two members. |
 | R8 | The [group check](#group) | As R6 | As R7. The group is erased. |
@@ -1025,7 +1044,7 @@ host's other cards, and the repeat check H9 covers every card whose opening key 
 | | The app can no longer use the guest's kind of mailbox (A0) | Offers no [accept] | The message, and that it cannot be answered | Waiting |
 | | Accept | A2 to A6 | "Accepted. Waiting for them to join." | Answered |
 | | The request's end | Erases the message. Keeps the record. | "Expired" | Closed |
-| | The app restarts | Loads the saved bytes. Runs H1 to H8 again. Skips H9, because loading is not a repeat. Opens a fresh review. | The message again | Waiting |
+| | The app restarts | Loads the saved bytes, and the card and mailbox that they came from. Runs H1 to H8 again. Skips H9, because loading is not a repeat. Opens a fresh review. | The message again | Waiting |
 | | One of H1 to H8 fails after a restart | Erases the message. Keeps the record. Sends nothing. | "A waiting message has expired or cannot be read" | Closed |
 | Accepting, before A6 is saved | The app restarts | Finds no "used" mark. The guest was not added in any group that left the app. **The acceptance is gone.** | The message again, for a new decision. An empty chat mailbox may be left on its server. | Waiting |
 | Answered | Drop-off accepted | Sends the answer no more | "Waiting for them to join" | Answered |
@@ -1050,7 +1069,8 @@ Locking the same answer again would give other bytes, and is not a retry.
 | | Give different cards, a redirect, a huge or compressed file | C1 or C2 |
 | | Refuse, or note when a Tor visitor came | Cannot be stopped |
 | Card's mailbox | Read or change a first message | Fails H2 |
-| | Copy it, or repeat it in another mailbox | H9 shows it once |
+| | Repeat it in its own mailbox | H9 shows it once |
+| | Put a copy in another mailbox of the card, or give the locked bytes to others | It does not open there (H2). Nobody can open it without the card's opening key. Someone who puts it back in the right mailbox only repeats it (H9). |
 | | Say "full" and keep it | The guest may write again. The host may see two messages and could accept both. The guest can no longer read a reply to the first. |
 | | Say "accepted" and drop it, or hold it back | The guest waits in vain. Neither person can tell. |
 | | Fill the queue, or let others do so | Real people are blocked. This stays the largest open problem. |
@@ -1155,22 +1175,22 @@ padding byte that is not zero, and an all-zero encapsulated key.
 | S2, S3 | No chat mailbox. No random numbers. In both, nothing is sent. |
 | S4, S5 | Cancel during the wait. The card ends during the wait. |
 | S6 | Lost connection, then a retry: same bytes, same mailbox. **The true answer arriving while that retry runs, in both orders with its result.** "Full" and "refused" at the first try, and "full" after an unclear one. No other mailbox is ever contacted without a person. |
-| H1 to H4 | Random bytes, 14,999 bytes, an answer or chat object in a card's mailbox, a message for a second card of the same host, a foreign digest inside a well-locked object |
+| H1 to H4 | Random bytes, 14,999 bytes, an answer or chat object in a card's mailbox, a message for a second card of the same host, a foreign digest inside a well-locked object. **A copy of a first message in the card's other mailbox, before and after the original arrives: the copy shows nothing and leaves no record, and the original opens.** An object locked for an address that is on no card of this host. |
 | H5 | Guest clock 4 minutes and 300 seconds ahead (accepted). Issue one second after `now`. At the end. 604,801 seconds. Issue at the card's end. **A message to a replaced card, up to the last second (accepted).** |
 | H6 | Invalid UTF-8, a surrogate, 2,001 characters. Text with controls and direction marks is shown cleaned. 2,001 characters that cleaning would cut to 2,000 (refused). U+200B alone and U+3164 alone (accepted, and visible as a message). |
 | H7 | Each address refusal. Kind 3. Kind 2 when this card lists only kind 1, also if another live card of the same host lists kind 2. Kind 2 through a kind 1 mailbox when the card lists both (accepted). A small-order reply key. The guest's server must see no contact before an acceptance. |
 | H8 | Each KeyPackage rule broken alone. 604,801 seconds. Times that differ from the message by one second. A 7-day package offered to another profile. |
-| H9 | **The same bytes in two mailboxes: shown once.** The same ID with other text, the same KeyPackage with another ID, and the same init key signed again in a new KeyPackage. Each on the same card, on a second live card and after a restart. |
+| H9 | **The same bytes twice in one mailbox: shown once.** The same ID with other text, the same KeyPackage with another ID, and the same init key signed again in a new KeyPackage. Each in the same mailbox, in the card's other mailbox, on a second live card and after a restart. |
 | Limits | **199 waiting, then a batch of 50 valid messages: one is taken and 49 are not opened, recorded or confirmed.** The next is collected after one is ignored. 99,999 records, then a batch of 50. At 200 waiting a second card also stops. At 100,000 records a second card goes on. "Ignore all" with a message arriving meanwhile, which stays. |
-| Restart | A waiting message that ended while the app was closed, and one whose saved bytes were changed: erased, record kept |
+| Restart | A waiting message that ended while the app was closed, one whose saved bytes were changed, and one whose saved mailbox was changed: erased, record kept. Two messages from two mailboxes of one card: both open again. |
 | A0 | The host's app loses the adapter for a kind on its card while a message waits: shown, no [accept], KeyPackage unused |
 | A1 | An acceptance from before a restart, for another message, or given twice |
 | A2, A4 | The request ends during the review, and between A2 and A4 |
-| A3, A5 | The mailbox or the lock fails: no Add is saved and the person decides again |
+| A3, A5 | The mailbox or the lock fails: no Add is saved and the person decides again. The guest wrote to kind 1 and reads from kind 1, and the card lists both: the host's app does not make a kind 2 mailbox. |
 | A6 | A stop just before and just after the save. An unknown result. No answer byte before the save, and never a second Add. |
 | A7 | Retries carry identical bytes to one mailbox, and stop at the request's end |
 | R1 to R4 | 1,000 junk objects, a statement with a wrong item type, an answer to another request, a statement by another key, each digest changed. **Then the true answer still joins.** |
-| R5 | Each position from 9 to 15 changed and signed again by the true key. Mailbox kinds 0 and 3, a kind this app cannot use, and a bad server name. All of these end the request. |
+| R5 | Each position from 9 to 15 changed and signed again by the true key. Mailbox kinds 0 and 3, a bad server name, and a kind that the guest used for neither mailbox although its app can use it. All of these end the request. **A guest that wrote to kind 1 and reads from kind 2 accepts a host's mailbox of either kind.** |
 | R6 | Another recipient, two recipients, another MLS message type |
 | R7 | At the request's end. A damaged Welcome with a matching digest. A second try with the same KeyPackage. |
 | R8 | Each line of the group check broken alone, with a statement that hides it where possible |
@@ -1195,12 +1215,17 @@ SimpleX address, 119 bytes: relay.example, port 5223, identity 32 x 11, ID 24 x 
   85 01 0b 03 01 58 70                                     five items, 112 bytes of details
   85 4d 72 65 6c 61 79 2e 65 78 61 6d 70 6c 65 19 14 67
   58 20 <32 x 11>  58 18 <24 x 22>  58 20 <32 x 33>
+  mailbox digest 1b64bfbdf78e727f0d143390ce706ee0c70763eb9262cedda260cb7ba5139203
 Nostr address, 59 bytes: nostr.example, port 443, key 32 x 44 (not checked as a real point)
   85 01 0b 03 02 58 34                                     five items, 52 bytes of details
   83 4d 6e 6f 73 74 72 2e 65 78 61 6d 70 6c 65 19 01 bb
   58 20 <32 x 44>
 Unknown kind 3, 9 bytes: skipped in a card, whatever its 3 bytes of details mean
   85 01 0b 03 03 43 aa bb cc
+
+First message info, 139 bytes
+  0–33 label   34 zero byte   35–42 common   43–74 card digest   75–106 opening key
+  107–138 mailbox digest
 
 early(1,800,000,000)     1,799,996,400
 A 300-byte object        01 2c, then 300 bytes, then 14,650 zeros
@@ -1210,7 +1235,6 @@ A 300-byte object        01 2c, then 300 bytes, then 14,650 zeros
 
 | Item | Settled by |
 | --- | --- |
-| **Which kinds the host may use for its own chat mailbox.** The guest's kind is always safe, because the guest's app can use it. With any other kind, the guest's app may be unable to answer, and the chat cannot start (R5). The first message does not say which card mailbox the guest chose, and an operator can copy it to another one, so the mailbox it arrived through proves nothing. Requiring the guest's kind would rule out a chat with one person on each network, which the [design](../plans/PUBLIC_CARD_CHAT.md#goal) asks for. | A decision before outside review |
 | **Which kinds every app must support.** An app that has no kind in common with a card cannot write to it (C10). No kind is required yet. | The network test |
 | The size of 15,000 bytes, both mailbox address layouts and the [bytes on each network](#what-a-mailbox-must-do) | The network test |
 | Whether a chat that can last for weeks may stay in one MLS epoch. The [local stream profile](LOCAL_STREAM_PROFILE_V1.md#the-group-both-sides-check) says that a longer session needs encrypted key updates. | Outside review, then the owner |

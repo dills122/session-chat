@@ -104,10 +104,13 @@ chooses a real group later.
 ### Repeats and restarts
 
 The host refuses a request ID or KeyPackage that it has already seen on any of
-its cards whose opening key still exists. It shows one request only once, even if
-copies arrive through two mailboxes. The guest's app sends a request to one
-mailbox only. A copy can still reach a second one, because the operator of the
-first can copy what it holds and drop it off there.
+its cards whose opening key still exists. So it shows one request only once, even if
+a mailbox delivers it twice or a guest uses one KeyPackage in two requests.
+
+The guest's app sends a request to one mailbox only, and locks it for that mailbox.
+A copy in another mailbox does not open, and the host is shown nothing. The operator
+can still delay the message, drop it, repeat it in its own mailbox, or give the
+locked bytes to others. They cannot open them without the card's opening key.
 
 To do this, the host keeps one record for each request it has seen, with the
 request ID and the KeyPackage's init key, the one-use key that the Welcome is locked

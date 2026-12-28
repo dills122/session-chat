@@ -42,6 +42,9 @@ These rules apply only to the public card profile.
    path and mailboxes stay the same until it ends. The guest's mailbox must be of
    a kind that the card lists, because the host's app has shown that it can use
    that kind. So a guest cannot bring in a network that the card does not list.
+   The host's mailbox must be of the kind of the guest's mailbox, or of the card's
+   mailbox that the guest wrote to. The guest's app has shown that it can use both.
+   So two people can use different networks only if the card lists both.
 4. **A card's mailbox is separate.** It has its own binding, which does not count
    towards those two.
 5. **One request belongs to one mailbox on the card.** A request is one first
@@ -55,8 +58,9 @@ These rules apply only to the public card profile.
      and writing a new request is a separate choice. The app first warns that the
      host may then see two messages.
 
-   The host shows one request only once, even if copies arrive through two
-   mailboxes ([ADR 0043](0043-admit-a-guest-through-a-public-card.md#repeats-and-restarts)).
+   The first message is locked for the mailbox that the person chose. A copy in
+   another mailbox does not open
+   ([ADR 0043](0043-admit-a-guest-through-a-public-card.md#repeats-and-restarts)).
 6. **Each adapter declares five facts about its mailboxes.** The app shows them in
    plain words before a mailbox is chosen.
 
