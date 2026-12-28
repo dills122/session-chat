@@ -242,8 +242,9 @@ at 17:00 with its clock at 12:00. The app counts from 12:00. Then:
 app then finishes cards and erases messages and keys that were good. It cannot prevent that.
 
 **Someone who controls the host's clock controls every time limit that the host's app checks.**
-The app takes the time from no mailbox, website or message, because a stranger would then have
-this power.
+That can also be someone on the host's network. Computers usually set their clock over a connection
+that is not authenticated and does not go through Tor. The app takes the time from no mailbox,
+website or message, because a stranger would then have this power.
 
 **An old copy of the app's data brings back what it held:** the old clock value, keys that
 were destroyed since, and erased messages. What was recorded since is missing. So a request
@@ -799,17 +800,23 @@ The result changes nothing else. The app keeps its cards and keys and goes on co
 
 ## Fetching a card
 
-Before it fetches a card for a guest, the app shows this line, with the site's own name:
+When a guest has typed an address that [reads correctly](#read-what-the-person-typed), the app
+shows this, with the site's own name:
 
 > This app gets the card through Tor, so it does not show news.example your network address. An
-> ordinary browser does show it, and news.example can match the two by time. Use Tor Browser to
-> visit that website.
+> ordinary browser does show it, and news.example can match the two by time. If you just visited
+> that website in an ordinary browser, stop and come back later. Next time, use Tor Browser for it.
+>
+> [get the card]  [stop]
+
+**Until the person chooses [get the card], the app makes no connection and no name lookup for this
+address.** It asks each time that someone types an address. After [stop] it keeps nothing.
 
 **Tor hides only what goes through it.** A guest who opened the host's web page in an ordinary
-browser has already shown the website their network address, and the app fetches the card soon
-after. A website with few visitors can match the two by time. So can a host who runs the website.
-The app cannot prevent that. Whether it should [wait before the fetch](#for-the-owner-to-decide)
-is open.
+browser has already shown the website their network address. If the app fetches the card soon
+after, a website with few visitors can match the two by time. So can a host who runs the website.
+The app cannot prevent that, and this page cannot say how much later is enough. Whether the app
+should also [wait by itself](#for-the-owner-to-decide) is open.
 
 The app fetches `https://<site>/.well-known/session-chat/<name>` twice, on two
 connections and two Tor circuits. Each request is the same:
@@ -832,7 +839,7 @@ than 16,384 bytes.
 | Voucher | Result | What the guest's app does |
 | --- | --- | --- |
 | Website | The card came from it | Shows it as "yes". It is always the weakest. |
-| Full address | Fingerprint matches | Shows "matches the address you typed". Below it: "This helps only if you got the address from somewhere other than news.example", with the site's own name. |
+| Full address | Fingerprint matches | Shows "matches the address you typed". Below it: "This helps only if you got the address from somewhere you trust other than news.example", with the site's own name. |
 | | Fingerprint differs | Refuses the card |
 | Signed list, valid and current | Names this address with this signing key | Shows the list's name and "yes" |
 | | Names this address with another key | Refuses the card |
@@ -848,10 +855,10 @@ say this before the person can write, with the site's own name:
 > Only news.example vouches for this card. Whoever runs that website, breaks into it or takes
 > over its domain could give you a false card, read what you write and answer as the card's
 > owner. To guard against that, get the full address, with the part after #, from somewhere
-> other than news.example.
+> you trust other than news.example.
 
-**A full address protects only if the guest did not get it from that website.** A website that
-gives a false card can also show the full address that fits it.
+**A full address protects only if the guest got it from somewhere they trust other than that
+website.** A website that gives a false card can also show the full address that fits it.
 
 **Lists.** An app trusts only the lists in its own settings. Each has a name to show,
 an Ed25519 key and an HTTPS address. A card, a message or a website can never add
@@ -905,13 +912,16 @@ them from another part of the message.
 | Afterwards | Epoch 1 until the chat ends. No commit, proposal, update, removal or external join. |
 | Messages | PrivateMessage with empty authenticated data. Any valid padding is accepted. None is needed, because the locked object already hides the length. |
 
-**First, the library's own checks.** When the guest opens the Welcome, the MLS library must make
-every check that [RFC 9420 section 12.4.3.1](https://www.rfc-editor.org/rfc/rfc9420#section-12.4.3.1)
-requires of a new member. They include the signature on the GroupInfo, the tree hash, the parent
-hashes, each leaf, a leaf that is identical to the guest's own, and the confirmation tag. The
-group check below comes on top and replaces none of them. The
-[joining part](../plans/PUBLIC_CARD_CHAT.md#work) must show with test vectors that the library
-makes each one.
+**First, the checks of MLS itself.** When the guest opens the Welcome, the MLS library, or our app
+where the library does not, must make every check that
+[RFC 9420 section 12.4.3.1](https://www.rfc-editor.org/rfc/rfc9420#section-12.4.3.1)
+requires of a new member. They include the signature on the GroupInfo, the KeyPackage's
+ciphersuite, a group ID that the app does not already have, the tree hash, the parent hashes, each
+leaf, a leaf that is identical to the guest's own, and the confirmation tag. If one fails, opening
+the Welcome (R7) fails. The group check below comes on top and replaces none of them. The
+[joining part](../plans/PUBLIC_CARD_CHAT.md#work) must show with test vectors that each one is made.
+The join code of `mls-rs` 0.56.0 was read, not run. The comparison with the KeyPackage's
+ciphersuite and the check of the group ID were not found in it.
 
 **The group check.** The host runs it after the Add and before saving. The guest runs
 it after opening the Welcome and before using the group.
@@ -982,7 +992,7 @@ key, record, group or outgoing message. It never means that a server kept nothin
 
 | No. | Check | If it fails, the guest sees | Left behind |
 | --- | --- | --- | --- |
-| C0 | The [address](#read-what-the-person-typed) reads correctly, time is known and Tor works | What to fix, the [clock message](#while-time-is-unknown), or "Tor is not available. Nothing was sent." | Nothing. No contact except with Tor. |
+| C0 | The [address](#read-what-the-person-typed) reads correctly, the person has [confirmed the fetch](#fetching-a-card), time is known and Tor works | What to fix, the [clock message](#while-time-is-unknown), or "Tor is not available. Nothing was sent." | Nothing. No contact except with Tor. |
 | C1 | Both [fetches](#fetching-a-card) succeed | "No card could be fetched from this address" | Nothing. The website saw one or two Tor visitors, as in every row below. |
 | C2 | The two files are identical | "This website gave two different cards. It may be updating, or someone may be swapping it." | Nothing |
 | C3 | Encoding, versions, suites, mode, pair and mailbox list. Unknown mailbox kinds are [skipped](#unknown-kinds). | "This is not a card that this app can read" | Nothing |
@@ -1210,6 +1220,9 @@ An app has at most one live request. Everything here is in memory only.
 
 | State | Event | What the app does | The guest sees | Next |
 | --- | --- | --- | --- | --- |
+| None | The person types an address that [reads correctly](#read-what-the-person-typed) | No connection and no name lookup for it | The [line about ordinary browsers](#fetching-a-card), with [get the card] and [stop] | Asking |
+| Asking | [stop] | Keep nothing | Nothing | None |
+| | [get the card] | The rest of the [card checks](#guest-checks-a-card), then steps S1 to S3 | See there | Ready, if all pass |
 | Ready | The wait of S4 ends, and S5 passes | First try. Start collecting from its own chat mailbox. | "Sending" | Sending |
 | Sending | Accepted | Nothing more is sent | "Sent. Locked so only the card's owner can open it. This does not mean it was read. Keep this window open." | Waiting |
 | | Full | Erase this request's keys. Close its chat mailbox. | "This mailbox says it is full and kept nothing. You can write to another mailbox on this card." | Ended |
@@ -1290,14 +1303,14 @@ Locking the same answer again would give other bytes, and is not a retry.
 | Who | Tries to | Result |
 | --- | --- | --- |
 | Website | Swap the card, with a short address and no list | **It works.** The guest was warned. The website can read the whole chat and answer as the host. |
-| | Swap it, with a full address from somewhere else or a current list | Refused at C6 or C9 |
+| | Swap it, when the guest has a full address from somewhere they trust other than the website, or a current list that names this address | Refused at C6 or C9 |
 | | Swap it, and show guests a full address that fits the false card | **It works,** if the guest took the full address from this website and no current list names the address |
 | | Add, change or remove a mailbox on a real card | Fails C5 |
 | | Put the real opening key and mailboxes in a false card | The guest locks to the false card's digest. The host cannot open it (H2). |
 | | Give an older card that is still live | Works. The host still collects its messages, unless that card has reached its record limit. **A host cannot withdraw a card before its end.** |
 | | Give different cards, a redirect, a huge or compressed file | C1 or C2 |
 | | Refuse, or note when a Tor visitor came | Cannot be stopped |
-| | Match a visit in an ordinary browser with the fetch, by time | **Possible, and it can show who the guest is.** The app [says so](#fetching-a-card) before it fetches. |
+| | Match a visit in an ordinary browser with the fetch, by time | **Possible, and it can show who the guest is.** The app [says so](#fetching-a-card), and fetches nothing until the person confirms. |
 | Card's mailbox | Read or change a first message | Fails H2 |
 | | Repeat it in its own mailbox | H9 shows it once |
 | | Put a copy in another mailbox of the card, or give the locked bytes to others | It does not open there (H2). Nobody can open it without the card's opening key. Someone who puts it back in the right mailbox only repeats it (H9). |
@@ -1315,7 +1328,7 @@ Locking the same answer again would give other bytes, and is not a retry.
 | | Date a message later than now | It is [kept with a note](#a-message-dated-later) and cannot be accepted before then. It holds one of the 200 places, by a correct clock for up to 21 days and not 7. It never changes the app's time. |
 | | Name someone else's mailbox, or its own server | The host contacts it only after a person accepts, only through Tor, and sends only the same 15,000 bytes. The server learns when the host was active. |
 | | Pretend to be someone | Possible. Nothing in a first message proves who sent it. |
-| | Show others that the host accepted, and what the host wrote | **Possible.** The long-lived signing key signs the statement, and the statement names the host's member key for this chat. That member key signs every MLS message, over its text, group and epoch ([RFC 9420 section 6.1](https://www.rfc-editor.org/rfc/rfc9420#section-6.1)). So a guest who keeps an opened message with its signature can show others that the host's key signed those words. |
+| | Show others that the host accepted, and what the host wrote | **Possible.** The long-lived signing key signs the statement, and the statement names the host's member key for this chat. That member key signs every MLS message, over its text, group and epoch ([RFC 9420 section 6.1](https://www.rfc-editor.org/rfc/rfc9420#section-6.1)). So a guest who keeps an opened message with its signature, and the full group context, can show others that the host's key signed those words. A changed app that keeps the one-time secret of its HPKE lock can also prove the text of the first message that the host accepted, because statement position 7 is the digest of those locked bytes. |
 | Host, or anyone with the card's private keys | Learn the guest's network address | The protocol does not send it. A host who runs the website may still [match it by time](#fetching-a-card) with a visit in an ordinary browser. The words, reply times and mailbox choice may also say a lot. |
 | | Steer the guest to one network by listing only that kind | Possible. The guest sees that network's five facts, picks the server, and can decide not to write. |
 | List | Vouch for a false key, or block an address | Possible. The list is wrong or hacked. The app names it. |
@@ -1340,9 +1353,15 @@ backup or a snapshot is such a copy.** It also keeps keys that the app has destr
 - The thief can also write to the host in the guest's place, and pass messages between the two.
 - The host may see nothing. The website takes no part, so the host's check of its own card (W2)
   does not help.
+- **Making a new card does not stop the thief on the old one.** The old card works until its end,
+  and for up to 7 days more for requests already sent. Recorded first messages to the old cards stay
+  readable for as long as the copy exists.
 - A new card has a new opening key and new mailboxes, which an older copy does not hold. The signing
-  key stays the same, so the thief can still sign cards and answers with it. **Only a new address
-  with a new signing key ends that.** Nothing tells guests who hold the old full address.
+  key stays the same. So after that time the thief needs a way to give guests a false card, such as
+  the website, its domain or a certificate for it. The false card passes the full address and the
+  list.
+- **A new address with a new signing key protects the guests who use the new address.** Those who
+  hold the old full address stay exposed, and nothing tells them.
 
 What this page says about a thief of an opening key holds only if that thief has nothing else. The
 [model](../models/public-card/README.md#what-the-model-leaves-out) does not cover this case.
@@ -1425,8 +1444,8 @@ padding byte that is not zero, and an all-zero encapsulated key.
 | Clock, guest | Set back 301 seconds in Ready, Sending, Unclear, Waiting and Chatting: no connection, keys kept, and Sending becomes Unclear. Confirmed: nothing is saved, and the app goes on. A request that starts after the new value: not sent if still in Ready, otherwise the guest is told. **A list seen past its end, then within its dates again because the clock was confirmed: "out of date" if it names the right key, and refused at C9 if it names another.** After a restart no last value is known. |
 | Making a card | One mailbox under two addresses with different bytes, such as one SimpleX queue under two server names. The same mailbox on two cards. In both, no card is saved or shown. |
 | W1 to W4 | The current card (nothing shown). An older card of the same app, still live and ended. A foreign file. **Another card signed by the same key that this app did not make.** The current card in one fetch, with a foreign file, an older card or no answer in the other. A card finished by confirming the clock, with and without a newer card. Status 404 and a redirect. Collecting goes on in every case. |
-| C0 | Every refused row of the [address table](#read-what-the-person-typed). A site part that mixes Latin and Cyrillic. `U` in the fingerprint. 23 and 25 characters. U+00A0 at the end of the address. No clock. A clock set back 301 seconds during a run. Tor off. |
-| C1 | The line about ordinary browsers is shown before the first connection. Bad certificate, certificate for another name, status 404 and 301, redirect to the same and another site, 16,385 bytes, a compressed body, one of two fetches failing |
+| C0 | Every refused row of the [address table](#read-what-the-person-typed). A site part that mixes Latin and Cyrillic. `U` in the fingerprint. 23 and 25 characters. U+00A0 at the end of the address. No clock. A clock set back 301 seconds during a run. Tor off. **An address is typed and nobody chooses [get the card]: no connection and no name lookup for it, through Tor or not, also after 10 minutes and after [stop].** |
+| C1 | Bad certificate, certificate for another name, status 404 and 301, redirect to the same and another site, 16,385 bytes, a compressed body, one of two fetches failing |
 | C2 | Two valid cards from the same host that differ, and two that differ in one byte |
 | C3 | Each version, suite, mode and pair value of the other profiles. Mailbox kind 0. A broken kind 1 address beside a good one (refused). Two equal addresses of an unknown kind (refused). **Kind 3 with any details beside a kind 1 mailbox: accepted, with "1 mailbox skipped".** |
 | C4 | Card for another site, another name, and `www.` added |
@@ -1456,8 +1475,8 @@ padding byte that is not zero, and an all-zero encapsulated key.
 | R1 to R4 | 1,000 junk objects, a statement with a wrong item type, an answer to another request, a statement by another key, each digest changed. **Then the true answer still joins.** |
 | R5 | Each position from 9 to 15 changed and signed again by the true key. Mailbox kinds 0 and 3, a bad server name, and a kind that the guest used for neither mailbox although its app can use it. All of these end the request. **A guest that wrote to kind 1 and reads from kind 2 accepts a host's mailbox of either kind.** |
 | R6 | Another recipient, two recipients, another MLS message type |
-| R7 | At the request's end. A damaged Welcome with a matching digest. A second try with the same KeyPackage. |
-| R8 | Each line of the group check broken alone, with a statement that hides it where possible. **From test vectors: a wrong GroupInfo signature, tree hash, parent hash, leaf signature and confirmation tag, each alone.** |
+| R7 | At the request's end. A damaged Welcome with a matching digest. A second try with the same KeyPackage. **From test vectors, each alone: a wrong GroupInfo signature, tree hash, parent hash, leaf signature and confirmation tag, no leaf that is identical to the guest's own, a ciphersuite other than the KeyPackage's, and a group ID that the app already has.** |
+| R8 | Each line of the group check broken alone, with a statement that hides it where possible. |
 | M1 to M7 | Junk, an object from the other direction, from another chat, an expiry at `now` and one second later (accepted), a payload of 0, 14,918 (accepted) and 14,919 bytes, an all-zero envelope ID, a repeat, the same ID with another payload, a commit, another epoch, the app's own message sent back. The chat goes on each time. |
 | M8 | Each body field wrong, a used number, 1,024, text as number 1,023, text after `close`, `ready` from the host, a second `ready`, a guest's number 0 that is not `ready`, unsafe characters |
 | Chat | Numbers arriving as 0, 2, 1. Number 1 never arriving. `ready` lost, text 1 arriving. The newest one withheld, where nothing is shown. The host ending before the guest joins: its `close`, number 0, handled before the answer (lost) and after it. |
@@ -1512,11 +1531,11 @@ This page chooses none of these.
 
 | Question | Today |
 | --- | --- |
-| Should an offline main key certify a short-lived key for each card? Should there be a way to retire a key or a card? | One signing key signs every card and stays on the host's device. No card can be withdrawn before its end. |
-| Should there be a new opening key for each day? | One opening key serves a card for up to 21 days by a correct clock. |
+| Should an offline main key certify a short-lived key for each card? Should there be a way to retire a key or a card? | One signing key signs every card and every answer, and stays on the host's device. One copy of the host's data lets a thief answer as the host. The signing key stays useful to the thief until the host changes address, and after that against guests who hold the old one. No card can be withdrawn before its end. |
+| Should there be a new opening key for each day? | One opening key serves a card for up to 21 days by a correct clock. One theft of it opens every recorded message to that card. A backup keeps the key longer. |
 | Should a chat be deniable, so that neither person can prove to others what was said? | It is not. The signed statement and the signature on each message prevent it. |
-| Should the keys be updated right after joining, and regularly after that? | No update. A chat that can last for weeks stays in one MLS epoch. The [local stream profile](LOCAL_STREAM_PROFILE_V1.md#the-group-both-sides-check) says that a longer session needs encrypted key updates. |
-| May the app take the time from the signed Tor directory, which its Tor client fetches anyway? | Only the computer's own clock counts. |
+| Should the keys be updated right after joining, and regularly after that? | No update. A chat that can last for weeks stays in one MLS epoch. The guest adds no randomness to the chat key, so a weak random generator on the host exposes the chat. The [local stream profile](LOCAL_STREAM_PROFILE_V1.md#the-group-both-sides-check) says that a longer session needs encrypted key updates. |
+| May the app take the time from the signed Tor directory, which its Tor client fetches anyway? | Only the computer's own clock counts. Someone on the host's network may control it too, because computers usually set their clock over a connection that is not authenticated and does not go through Tor. |
 | Should each card have its own limit of waiting messages, or each first message a cost for its sender? | One limit of 200 for all of a host's cards, and no cost. |
-| Should the app wait longer before it fetches a card, so that the time says less? | It fetches as soon as the person has typed the address. The only wait is before the first message is sent. |
+| Should the app also wait by itself before it fetches a card, so that the time says less? | It connects to nothing for a typed address until the person confirms, and then fetches at once. It tells a person who just visited the website in an ordinary browser to come back later. The only wait of its own is before the first message is sent. |
 | Should a guest's keys stay only in memory for up to 7 days, or be saved under a passphrase? | Only in memory. A guest who closes the app must write again. |

@@ -208,9 +208,9 @@ says nothing about what the model leaves out.
 **What carries the main table.** With an honest website or a full address,
 the results rest on two things. One is that the contents of the first message stay
 with the guest and the card's owner. The other is the mailbox digest in the first
-message's `info`, which queries 4, 8, 9 and 13 need. The attacker cannot lock an answer to a reply key that it
-does not know, and cannot make a Welcome for an init key that it does not know.
-That is why removing the statement signature, the GroupInfo check, the
+message's `info`, which queries 4, 8, 9 and 13 need. The attacker cannot lock an
+answer to a reply key that it does not know, and cannot make a Welcome for an
+init key that it does not know. That is why removing the statement signature, the GroupInfo check, the
 KeyPackage signature or the answer `info` items changes nothing there. In the
 hostile full address column, the first message stays private because of C5 and
 C6. Without C5, the attacker serves a card with the host's signing key but its
@@ -482,7 +482,9 @@ to W4), retries, restarts and the limits of 200 and 100,000.
 - Storage: atomic saves, restarts and records that expire. Accept once is an
   assumption, described above.
 - Key theft, except in the stolen opening key runs. In those, the signing key is safe.
-  Theft of the signing key, and of everything that the host's app saves, was not run.
+  Theft of the signing key, of everything that the host's app saves, and of the guest's
+  own keys was not run.
+- A second honest host. There is only one.
 - Denial of service: floods, full mailboxes and dropped objects. The attacker
   can always stop a chat from starting.
 - Vouch lists, the warning shown with a short address, mailbox kinds, Tor and

@@ -69,8 +69,10 @@ fetches it through Tor, says who vouches for it, and locks a first message to it
 The host reads the message later and accepts or ignores it. There is no private
 invitation, second channel or code to compare.
 
-**Who vouches.** The website that serves the card always does. A full address or a
-signed list makes a false card much harder. Trust authorities stay in scope as
+**Who vouches.** The website that serves the card always does. A full address makes a
+false card much harder if the guest got it from somewhere they trust other than that
+website. So does a current signed list that names this address. A thief of the host's
+signing key passes both. Trust authorities stay in scope as
 publishers of such lists. The app names who vouched. It never says who a person is.
 **With only a website vouching, that website can swap the card and read the chat.**
 

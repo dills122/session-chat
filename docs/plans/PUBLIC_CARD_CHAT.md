@@ -7,8 +7,10 @@ Date: 2026-12-28. Revised the same day after a builder review and a security
 review of the first draft. The revision itself has not been reviewed.
 
 Corrected after approval, on the same day: the warning for a card that only a website vouches
-for, and what the website and the host can learn about the guest's network address. The design
-did not change.
+for, what the website and the host can learn about the guest's network address, when a full
+address or a list helps, and what a thief of the host's data can do. One rule is new: the app
+connects to nothing for a typed address until the person confirms. The rest of the design did
+not change.
 
 This replaces the verified host demo draft. That draft needed a private
 invitation and a code compared over a second channel. People who already have
@@ -43,7 +45,8 @@ more than it knows about who vouched for a card or what was deleted.
 Your card for news.example/anna is ready.
   Upload this file to:  https://news.example/.well-known/session-chat/anna
   Full address to share:  news.example/anna#K7QF-2M9D-X4TB-8HWC-P3RJ-6NVA
-    Print it, or put it in a profile. It is safer than the short one.
+    Print it, or put it in a profile somewhere else. Do not publish it only on
+    news.example. Whoever swaps the card there can swap this address too.
   Mailboxes on it:      SimpleX (relay.example), Nostr (nostr.example)
   Works until:          11 January. We will remind you on 4 January.
 Anyone who reads it can write to you. It contains nothing secret.
@@ -53,6 +56,11 @@ Anyone who reads it can write to you. It contains nothing secret.
 
 ```text
 Who do you want to reach?  news.example/anna
+This app gets the card through Tor, so it does not show news.example your
+network address. An ordinary browser does show it, and news.example can match
+the two by time. If you just visited that website in an ordinary browser, stop
+and come back later. Next time, use Tor Browser for it.
+  [get the card]  [stop]
 Connecting through Tor...
 Card found. Who vouches for it:
   news.example (website)       yes
@@ -68,7 +76,7 @@ If only the website vouches, the app says so before the message is written:
 Only news.example vouches for this card. Whoever runs that website, breaks into
 it or takes over its domain could give you a false card, read what you write and
 answer as the card's owner. To guard against that, get the full address, with the
-part after #, from somewhere other than news.example.
+part after #, from somewhere you trust other than news.example.
 ```
 
 **The journalist, later**
@@ -115,7 +123,7 @@ everything and both sides would look normal.
 | Method | What it proves | What can still go wrong |
 | --- | --- | --- |
 | **Website** (always) | The site published this card | The site, or whoever hacked it, swaps the card. A lookalike site has its own. |
-| **Full address** | The card's signing key matches the part after `#`. The website cannot swap it. | The place the guest got the address was false |
+| **Full address** | The card's signing key matches the part after `#`. If the guest got the address somewhere they trust other than the website, the website cannot swap in a card with another key. | The guest got the address from that website or another false place, or the signing key was stolen |
 | **Signed list** | A named group confirms this key belongs to this address | The group is wrong or hacked |
 
 Two checks make a swap harder but do not prove honesty. The guest's app fetches
@@ -134,8 +142,8 @@ sites. A real list needs a real group, which the owner chooses later.
    signing key, a key for locking first messages, up to four mailbox addresses,
    and start and end times. It holds no secret. The signing key stays the same
    when a card is renewed, so full addresses and lists keep working.
-2. **Fetch and check.** The guest's app fetches the card and runs the checks
-   above.
+2. **Fetch and check.** Once the person confirms, the guest's app fetches the
+   card and runs the checks above.
 3. **First message.** The guest's app locks one object to the card's key. Inside
    are the exact card's fingerprint, a request ID, a new one-use MLS KeyPackage,
    the message, a new mailbox for this chat, a reply key and an end time. It
@@ -179,8 +187,13 @@ new code too.
 - The address inside the card must equal the typed one. Show it in full. Refuse
   names that mix writing systems.
 - A card lasts at most 14 days. Keep its opening key 7 more days for late
-  messages, then destroy it. Until then, someone who takes the host's device and
-  its passphrase could open first messages they had recorded.
+  messages, then destroy it. A backup can keep it longer.
+- **Someone who takes the host's device, or a copy of its data, and can open it
+  has the signing key, the opening keys and the mailbox rights.** They can open
+  first messages, recorded ones too, and answer as the host. The guest cannot
+  tell. The
+  [specification](../specs/PUBLIC_CARD_V1.md#a-copy-of-everything-that-the-hosts-app-saves)
+  says how long this lasts.
 
 ### Messages
 
@@ -272,7 +285,9 @@ On Nostr, the message format and size may show that a message came from this app
   `news-example.com`, that site can publish its own card. Only a trusted list
   helps, and only if the guest notices that it is missing.
 - **A website that swaps the card,** when the guest has neither a full address
-  nor a list.
+  from somewhere they trust other than that website, nor a current list that
+  names this address.
+- **A thief who can open the host's data.** They can answer as the host.
 - **The other person keeping a copy.**
 - **A false copy of our program.**
 - **Floods.**
@@ -321,8 +336,9 @@ messages.
 5. Each of these is refused: a changed card, a wrong address, a full address
    that does not match, two different cards from one site, an expired card, a
    repeated first message, a first message for another card, and a false answer.
-6. A website that swaps the card is caught by the full address and by the list.
-   With neither, the app shows the warning above.
+6. A website that swaps the card is caught by the full address, if the guest got
+   it somewhere else, and by a current list that names this address. With neither
+   a full address nor such a list, the app shows the warning above.
 7. Packet captures of our program on macOS, Linux and Windows show connections
    only to Tor, including when Tor stops during a chat.
 8. After `/end`, the chat's store cannot be opened again, and the app states

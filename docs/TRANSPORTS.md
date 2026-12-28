@@ -63,7 +63,7 @@ and acknowledgement for the one-time Welcome. It is not adopted.
 | Local | In-memory or deterministic test adapter | Protocol testing and simulation | No production privacy claim |
 | Fast | Direct encrypted QUIC with relay fallback | Low latency and NAT traversal | Peer or relay metadata exposure |
 | Private Interactive (research) | Tor/Arti onion-hosted delivery | Public anonymity network, endpoint-IP hiding, and interactive latency | End-to-end timing correlation remains possible; mailbox integration required |
-| Public card (proposed) | Tor for every connection, to mailboxes on SimpleX or Nostr | Works while one person is offline. Mailboxes get no network address. | Timing can be matched, floods can block a card, and deletion is only an operator's promise |
+| Public card (proposed) | Tor for every connection, to mailboxes on SimpleX or Nostr | Works while one person is offline. The app gives mailboxes no network address. | Timing can be matched, floods can block a card, and deletion is only an operator's promise |
 | Private Mixnet | Katzenpost-backed mailboxes, compared with Nym | Stronger resistance to peer-IP and timing correlation | Latency, unreliable delivery, operational complexity |
 | Experimental | Veilid, Reticulum, or another explicitly evaluated adapter | Routed P2P or disruption-tolerant exploration | Maturity, metadata, and interoperability risk |
 

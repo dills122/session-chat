@@ -16,9 +16,10 @@ It carries text only. It sends no files and handles no cases. But people may use
 journalist something sensitive, so please review it for that use.
 
 **Goals.** No mailbox, network or stranger may be able to read, change or join a chat. The same
-must hold for the website if the guest has a full address from somewhere else, or a current
-signed list. See the [threat model](../THREAT_MODEL.md#public-cards). How the host's keys are
-stored is not designed yet.
+must hold for the website if the guest has a full address from somewhere they trust other than
+that website, or a current signed list that names this address. See the
+[threat model](../THREAT_MODEL.md#public-cards). How the host's keys are stored is not designed
+yet.
 
 ## The handshake
 
@@ -40,14 +41,19 @@ and Nostr, reached through Tor.
 
 ## What to read
 
-About 14,500 words, and no code.
+About 16,300 words and 18 lines of ProVerif. There is no program code.
 
 | Page | Read | Skip |
 | --- | --- | --- |
-| 1. [Design](PUBLIC_CARD_CHAT.md) | "Who vouches for a card", "How a chat starts", "Who can see what": 800 words | The rest |
-| 2. [Specification](../specs/PUBLIC_CARD_V1.md) | Handshake, encoding, locked object, objects, address, making and fetching a card, MLS rules, checks, states, hostile parties, keys, open items: 11,000 words | Text, sizes, the list format and the rest. "Time", 1,700 words, helps with question 5. |
+| 1. [Design](PUBLIC_CARD_CHAT.md) | "Who vouches for a card", "How a chat starts", "Who can see what": 900 words | The rest |
+| 2. [Specification](../specs/PUBLIC_CARD_V1.md) | Numbers and labels, handshake, encoding, locked object, objects, address, making and fetching a card, MLS rules, mailboxes, checks, states, hostile parties, keys, open items: 11,800 words | Text, sizes, the list format and the rest. "Time", 1,700 words, helps with question 5. |
 | 3. [Model](../models/public-card/README.md) | "Results" to "What each result rests on", and "What the model leaves out": 2,700 words. For what "full address" means: `GuestFull` in [`protocol.pvl`](../models/public-card/protocol.pvl) and [its scenario](../models/public-card/website-hostile-full.pv), 18 lines. | The rest |
-| 4. [Decision record](../adr/0043-admit-a-guest-through-a-public-card.md) | Optional, for our reasons: 2,800 words | |
+| 4. [ADR 0045](../adr/0045-allow-longer-key-packages-for-public-cards.md) | "Proposed decision" and "Consequences and limits": 900 words | The rest |
+| 5. [ADR 0043](../adr/0043-admit-a-guest-through-a-public-card.md) | Optional, for our reasons: 2,900 words | |
+
+ADR 0045 is in scope, because it lets the guest's one-use KeyPackage live for 7 days instead of
+one hour. [ADR 0044](../adr/0044-require-tor-and-separate-mailboxes-per-direction.md) is not. It
+sets the route and the mailbox networks, not the handshake.
 
 ## What was done, and what it rests on
 
@@ -67,8 +73,9 @@ A ProVerif model covers the main handshake with ideal cryptography and one hones
   is needed too, so that guest and host agree on the request.
 - `run.sh` repeats the table and the removal of three digests. We did not keep the edits for
   the other removals.
-- Not modelled: time, storage, timing, a second honest host, signed lists, real MLS, theft of
-  the signing key, and theft of the whole device, which lets a thief
+- Not modelled: clocks, timing, sizes, storage, floods, a second honest host, signed lists,
+  mailbox kinds, Tor and real MLS. Also not modelled: theft of the signing key, of the guest's own
+  keys, or of the host's whole device, which lets a thief
   [answer as the host](../specs/PUBLIC_CARD_V1.md#a-copy-of-everything-that-the-hosts-app-saves).
 - Only the project's own AI agents have checked this work. That is not a review.
 
@@ -90,27 +97,35 @@ A ProVerif model covers the main handshake with ideal cryptography and one hones
    enough?** "Only news.example vouches for this card. Whoever runs that website, breaks into
    it or takes over its domain could give you a false card, read what you write and answer as
    the card's owner. To guard against that, get the full address, with the part after #, from
-   somewhere other than news.example." We think so. Nobody has tested it with real users.
+   somewhere you trust other than news.example." We think so. Nobody has tested it with real
+   users.
 5. **What did we not ask?** We would look first where the
    [model stops](../models/public-card/README.md#what-the-model-leaves-out): clocks, saved
    records and real MLS.
 
 ## Also open
 
-The owner decides these. Comment on any of them.
+**[OWNER: decide these first. Then rewrite this section to say what you decided, and update the
+pages that it changes.]**
 
 - Should an offline main key certify a short-lived key for each card? How would a key or card
-  be retired? Today no card can be withdrawn before its end.
-- Should there be an opening key for each day?
+  be retired? Today one key signs every card and every answer. One copy of the host's data lets a
+  thief answer as the host, and that key stays useful to the thief until the host changes address.
+  No card can be withdrawn before its end.
+- Should there be an opening key for each day? Today one theft opens every recorded message to
+  that card, and a backup keeps the key longer.
 - Should a chat be deniable? Today it is not.
 - Should keys be updated right after joining, and regularly? Today a chat can last for weeks
-  without that, and a copied chat state reads everything after it.
+  without that, and a copied chat state reads everything after it. The guest adds no randomness
+  to the chat key, so a weak random generator on the host exposes the chat.
 - May time come from the signed Tor directory? Today whoever controls the host's own clock
-  controls the host's time limits.
+  controls the host's time limits. That can be someone on the host's network, because computers
+  usually set their clock over a connection that is not authenticated and does not go through Tor.
 - Should each card have its own limit, or each first message a cost? Today about 200 valid
   messages stop all of a host's cards until a person clears them.
-- Should the app wait longer before it fetches a card? A website can match the fetch by time
-  with a visit in an ordinary browser.
+- Should the app also wait by itself before it fetches a card? A website can match the fetch by
+  time with a visit in an ordinary browser. Today the app says so, and waits only for the guest
+  to confirm.
 - Should a guest's keys stay only in memory for up to 7 days, or be saved under a passphrase?
 
 ## What the review holds up

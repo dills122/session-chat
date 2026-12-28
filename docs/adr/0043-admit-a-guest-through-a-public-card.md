@@ -81,7 +81,10 @@ the same bytes. People who can compare a code may still do so as an extra.
 **With only a website vouching, that website can swap the card and read the
 chat.** So can anyone who hacks it.
 
-The guest's app fetches the card twice over separate connections. The host's app
+The guest's app connects to nothing for a typed address until the person confirms. Before
+that, it says that the site may match the fetch with a visit in an ordinary browser.
+
+Then it fetches the card twice over separate connections. The host's app
 regularly fetches its own card the same way. This makes a swap harder. It does
 not prove that the site is honest.
 
@@ -207,24 +210,32 @@ Each change applies to mode 2 only.
   only if the guest notices that it is missing.
 - If the signing key is stolen, a swapped card signed with it still matches the
   full address and the list.
-- **A full address protects only if the guest did not get it from the website that it
-  checks.** A website that gives a false card can also show the full address that fits it.
+- **A full address protects only if the guest got it from somewhere they trust other than the
+  website that it checks.** A website that gives a false card can also show the full address that
+  fits it.
 - The signing key links the host's cards to each other.
 - **A guest can show others what the host wrote.** The signing key signs the statement, and
   the statement names the host's member key for that chat. That key signs every MLS message
   ([RFC 9420 section 6.1](https://www.rfc-editor.org/rfc/rfc9420#section-6.1)). So a guest who
-  keeps the statement and an opened message with its signature can show that the host's key
-  signed those words.
+  keeps the statement, an opened message with its signature and the full group context that the
+  signature covers can show that the host's key signed those words. A changed guest app that
+  keeps the one-time secret of its HPKE lock can also prove the text of the first message that
+  the host accepted. The statement's position 7 is the digest of those locked bytes.
 - An opening key can live for up to 21 days by a correct clock, and
   [longer by a wrong one](#a-wrong-clock). Until its last copy or backup is gone, someone who
   has it can open first messages that they had recorded.
 - **Someone who copies the host's device or the app's data, and can open the copy, gets the
   signing key, the opening keys and the mailbox rights together.** They can collect first
   messages and answer as the host through the real card, and every check of the guest passes.
-  The host may see nothing. Only a new address with a new signing key fully ends this, and
-  nothing tells guests who hold the old full address. The
+  The host may see nothing. A backup or snapshot is such a copy.
+- **Making a new card does not stop that thief on the old one.** The old card works until its
+  end, and for up to 7 days more for requests already sent. Recorded first messages to the old
+  cards stay readable for as long as the copy exists. After that time the thief needs a way to
+  give guests a false card, such as the website, its domain or a certificate for it. A new
+  address with a new signing key protects the guests who use the new address. Those who hold the
+  old full address stay exposed, and nothing tells them. The
   [format specification](../specs/PUBLIC_CARD_V1.md#a-copy-of-everything-that-the-hosts-app-saves)
-  has the details. A backup or snapshot is such a copy.
+  has the details.
 
 ## For the owner to decide
 
@@ -238,7 +249,7 @@ This record chooses none of these. The
 - A key update right after joining, and regular ones after that
 - The time from the signed Tor directory, which the app's Tor client fetches anyway
 - Limits for each card instead of for all cards, or a cost for each first message
-- A longer wait before the card is fetched
+- A wait of the app's own, between the person's confirmation and the fetch of the card
 - A guest's keys only in memory for up to 7 days, or saved under a passphrase
 
 ## Alternatives considered
