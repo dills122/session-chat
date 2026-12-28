@@ -110,8 +110,9 @@ has every attack.
 key and the request ID travel only inside the locked first message. Only the
 guest and the card's owner know them. So nobody else can lock an answer that the
 guest opens, or make a Welcome that it can open, with or without the digests in
-the statement. The digests matter only when someone else knows what is in the
-first message. The stolen opening key runs below show that case.
+the statement. The first message digest matters only when someone else knows
+what is in the first message. The stolen opening key runs below show that case.
+Removing the Welcome digest changes no result there either.
 
 **What the mailbox digest stops.** The mailbox operator moves the guest's first
 message into the card's other mailbox, and drops the original. Without the
@@ -123,10 +124,12 @@ show what the wrong belief leads to.
 
 ### A stolen opening key: the evidence for R4
 
-These runs are where the signed statement decides a result, so they are the
-evidence that R4 is needed. [opening-key-stolen.pv](opening-key-stolen.pv)
-gives the attacker every card's opening key as soon as it is made. The main
-model leaves key theft out. The website is honest and the address is short.
+The signed statement decides a result in these runs, so they are evidence that
+R4 is needed. It also decides one with a hostile website and a full address when
+C5 is removed, as [what each result rests on](#what-each-result-rests-on) shows.
+[opening-key-stolen.pv](opening-key-stolen.pv) gives the attacker every card's
+opening key as soon as it is made. The main model leaves key theft out. The
+website is honest and the address is short.
 
 | Run | 1 | 2 | 3 | 4 | 8 | 9 | 13 | Run time, seconds, over all runs so far |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -165,16 +168,17 @@ chat (queries 2 and 4).
 Without the Welcome digest, still nothing is found. The statement and the
 Welcome travel inside one answer, locked as one object to the guest's reply
 key. To pair a statement for this request with another Welcome, someone has to
-open that answer first, and only the guest can. That is enough on its own. So
-in this model the Welcome digest adds no binding that is not already there. The
-model does not look at theft of the guest's own keys.
+open that answer first, and only the guest can. So with the other checks in
+place, the Welcome digest adds no binding in this model that is not already
+there. The model does not look at theft of the guest's own keys.
 
 ## What each result rests on
 
-To find out which checks the results depend on, I removed one check at a time
-from a copy of the model and ran it again, on 2026-12-28. Each edit deletes the
-line or items named below. These edits are not kept in this folder. The breaks
-and the stolen opening key runs are kept, and [run.sh](run.sh) repeats them.
+To find out which checks the results depend on, I removed checks from a copy of
+the model, one at a time or together as the table says, and ran it again, on
+2026-12-28. Each edit deletes the line or items named below. These edits are
+not kept in this folder. The breaks and the stolen opening key runs are kept,
+and [run.sh](run.sh) repeats them.
 "No run" means that removing the check changed no result in any run listed. It
 says nothing about what the model leaves out.
 
@@ -182,10 +186,12 @@ says nothing about what the model leaves out.
 | --- | --- | --- |
 | C5, card signature: the `checksign(csig, ...)` line in `GuestShort` and `GuestFull` | honest, hostile full | Hostile full: 1, 3, 8, 9 and 13 become attacks. 2 and 4 still hold. Honest: nothing. |
 | C5 and R4's statement signature together | hostile full | 1 to 4, 8, 9 and 13 become attacks |
+| C5 and R4's first message digest together | hostile full | The same as with C5 alone removed: 2 and 4 still hold |
 | C6, fingerprint: the `fp(cpk) = typedFp` line | hostile full | Every result becomes the same as with a short address |
 | R4, statement signature: the `checksign(ssig, ...)` line | honest, hostile short, hostile full, stolen opening key | Stolen opening key: 2 and 4 become attacks. The other three: nothing. |
 | R4, first message digest: [break 2](break-first-message-digest.pvl) | honest, hostile full, stolen opening key | Stolen opening key: 4 becomes an attack. The other two: nothing. |
 | R4, Welcome digest: [break 1](break-welcome-digest.pvl) | honest, hostile full, stolen opening key | No run |
+| All of R4 together: the statement signature and the card, first message and Welcome digests | honest, hostile full | No run |
 | H2, mailbox digest in the first message `info`: [break 3](break-mailbox-digest.pvl) | honest, hostile full | 4, 8, 9 and 13 become attacks |
 | R8, GroupInfo signature: the `checksign(gisig, ...)` line | honest, hostile short, hostile full, stolen opening key | No run |
 | H8, KeyPackage signature: the `checksign(kpSig, ...)` line | honest, hostile short, hostile full, stolen opening key | No run |
@@ -205,13 +211,20 @@ own opening key, and reads the first message: queries 1, 3, 8, 9 and 13 fail.
 Without C6, it serves its own card, and every result is the same as with a
 short address.
 
-**What the signed statement adds.** For queries 2 and 4, R4 is a second layer.
-Either layer alone keeps them true in these runs. R4 decides a result only when
-someone else knows what is in the first message. The runs with a stolen opening
-key show this: there, the statement signature and the first message digest are
-what keep query 4 true. The same holds in the hostile full address column with
-C5 removed. No run shows that the GroupInfo check, the KeyPackage signature or
-the Welcome digest matters.
+**What the signed statement adds.** R4 checks the statement with the signing key
+in the guest's card. With an honest website or a full address, that key is the
+host's, and R4 is a second layer for queries 2 and 4. Either layer alone keeps
+them true in these runs: a private first message without R4, or R4 when someone
+else can read the first message. With a hostile website and a short address, the
+key can be the attacker's, and R4 does not help.
+
+R4 decides a result only when someone else knows what is in the first message.
+With a stolen opening key, query 4 needs both the statement signature and the
+first message digest, and query 2 needs the signature. In the hostile full
+address column with C5 removed, the statement signature keeps queries 2 and 4
+true, and the first message digest is not needed there. Removing only the
+GroupInfo check, only the KeyPackage signature or only the Welcome digest
+changes no result in any run above.
 
 ## How to run
 
@@ -406,7 +419,7 @@ has no way to express, such as a wrong length, that check is left out.
 | Answer 4 | Welcome | Modelled, see MLS below | Not tested |
 | Answer 5 | Statement | Modelled | See position 16 |
 | Statement 0–5 | Version, type, suite, mode, application, transport | Simplified: one constant | Not tested |
-| 6 | Card digest | Modelled. R4 compares it. | Not tested |
+| 6 | Card digest | Modelled. R4 compares it. | Removed only together with the rest of R4: no run |
 | 7 | First message digest | Modelled. R4 compares it. Break 2 removes it. | Yes, only with a stolen opening key |
 | 8 | Welcome digest | Modelled. R4 compares it. Break 1 removes it. | No run |
 | 9 | Group ID | Modelled. R8 compares it. The all-zeros rule is left out. | Not tested |
