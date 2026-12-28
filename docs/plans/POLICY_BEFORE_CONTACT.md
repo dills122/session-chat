@@ -139,7 +139,8 @@ would differ most. A retry still changes neither operator nor profile.
 | S2-G | No lookup before the guest has reviewed a private file | Typing an address allows the app to fetch that card, through Tor. It contacts no mailbox until the guest has seen who vouches and has written a message. |
 | S4-H reserve | One reserved request for a live invitation | Up to 200 waiting messages, each with its own review. The host remembers every request until the card's opening key is destroyed. |
 | S6-H restart | Report facts and resume a committed outbox item | A waiting message is loaded, checked again and reviewed afresh. An acceptance that was not saved grants nothing. |
-| [Unix time that moved back](#time-that-is-unknown-moves-or-stops) | Any earlier value is unknown | Up to 300 seconds back, use the last value. More is unknown. The host's app saves that value, so this also holds after a restart. A person can [confirm the clock](../specs/PUBLIC_CARD_V1.md#time) if the saved value was wrong. |
+| [Unix time that moved back](#time-that-is-unknown-moves-or-stops) | Any earlier value is unknown | Up to 300 seconds back, use the last value. More is unknown. The host's app saves that value, so this also holds after a restart. A person can [confirm the clock](../specs/PUBLIC_CARD_V1.md#confirming-the-clock) if the saved value was wrong. A card or waiting message that was seen to end stays ended, and cards that start after the confirmed time are finished. **If the confirmed time is too early, keys live longer, and an ended request that the app has no record of can be accepted.** The same can happen without confirming when the clock is slow but [above the last value](../specs/PUBLIC_CARD_V1.md#what-this-rule-cannot-notice). |
+| Request dated after `now` | Refuse beyond a small allowance | Keep a first message and show it with a note. Refuse to accept it until `now` reaches its issue time. It never changes the app's time. |
 
 ## Independent limits
 

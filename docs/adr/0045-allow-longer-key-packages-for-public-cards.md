@@ -101,7 +101,8 @@ one hour and does not start early.
     [format specification](../specs/PUBLIC_CARD_V1.md#host-checks-a-first-message) requires
     it to start before the old card's end, and it lasts at most 7 days. By a correct clock
     it has ended when that key is destroyed. The host could accept it only if its clock
-    were set back after that.
+    were set back after that, or if the person confirmed an earlier clock and so
+    [finished the old card early](../specs/PUBLIC_CARD_V1.md#confirming-the-clock).
   - *The same keys, signed again with new dates.* This needs no clock error.
 
   In both, the host would still have to approve it, and that would make a separate chat.

@@ -176,7 +176,8 @@ state the remaining operator-collusion assumptions. See the
 "Ephemeral" should mean:
 
 - Relay and mailbox ciphertexts have enforced TTLs.
-- Invitations expire and can be consumed or revoked.
+- Secret invitations expire and can be consumed or revoked. A public card also expires,
+  but it is not used up, and it cannot be withdrawn before its end.
 - Clients can destroy session and invitation keys.
 - Removed members cannot derive later MLS epochs.
 - Local encrypted history can be disabled or automatically deleted.

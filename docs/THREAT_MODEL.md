@@ -876,14 +876,20 @@ against the typed address and against who vouches for it, a clear warning when o
 the website vouches, first messages locked to one card and one mailbox, a record of
 every request, a person's approval of each request, one signed answer for each
 request, and limits that are checked before each object. The host's app also fetches
-its own card and warns when it differs. The specification lists
+its own card and warns when it differs. A card or waiting message that it has seen end
+stays ended. A first message dated later than the host's clock is kept and shown with a
+note. It cannot be accepted yet and never changes the app's time. The specification lists
 [every check](specs/PUBLIC_CARD_V1.md#checks) and
 [what a hostile party can still do](specs/PUBLIC_CARD_V1.md#what-a-hostile-party-can-do).
 
 A [formal model](models/public-card/README.md) covers part of the handshake with
-ideal cryptography. It finds the website attack below with a short address, and not
-with a full address. It leaves out timing, sizes, storage, floods and real MLS.
-It says nothing about a program.
+ideal cryptography. With no stolen key, it finds the website attack below with a short
+address, and not with a full address. A stolen opening key was run separately, with an
+honest website and a short address. The thief reads first messages, and can write to
+the host in a guest's place and read that chat. The guest still joins only a chat with
+the card's owner, and the thief cannot read that one. **Theft of a signing key was not
+run.** The model leaves out timing, sizes, storage, floods and real MLS. It says nothing
+about a program.
 
 What remains:
 
@@ -892,9 +898,9 @@ What remains:
   this harder. They do not prevent it.
 - **A lookalike address has its own valid card.** Only a trusted list helps, and only
   if the guest notices that it is missing.
-- **A stolen opening key opens recorded first messages** to that card. The key lives
-  until 7 days after the card ends, so up to 21 days. The thief cannot answer as the
-  host.
+- **A stolen opening key opens recorded first messages** to that card. The thief can
+  also write to the host in a guest's place. The thief cannot answer as the host. The key
+  lives until 7 days after the card ends, so up to 21 days by a correct clock.
 - **A stolen signing key passes the full address and the list.** Its holder can
   publish cards and answer guests as the host.
 - **A card cannot be withdrawn before its end.** A website can keep serving an older
@@ -908,9 +914,19 @@ What remains:
   to a person.
 - **Invisible characters stay in the text.** A message can look empty or hide
   characters. The app must frame each message and show how many characters arrived.
-- **A wrong clock can lose messages.** The host's app would save the last clock value
-  it used, and wait when the clock is more than 5 minutes below it. A clock that jumps
-  far ahead can still make the app erase messages and keys that were good.
+- **A slow clock can go unnoticed.** The host's app would save the last clock value it
+  used, and do nothing while the clock is more than 5 minutes below it. A clock that is
+  slow but above that value is taken as right. Ended requests can then pass and keys live
+  longer. Someone who controls the host's clock controls every time limit in the host's
+  app.
+- **A clock far ahead loses good cards, messages and keys,** and nothing brings them back.
+  A card made at that time would keep its key for years. The app destroys that key when
+  the person confirms the right clock. The signed file cannot be recalled. If somebody
+  serves it when its time comes, guests can accept it, but nobody can open what they write.
+- **Confirming a wrong clock has a cost.** Good cards that start later are finished, other
+  keys live longer, and an ended request that the app has no record of can be accepted.
+- **An old copy of the app's data brings back old keys and an old clock value,** and lacks
+  the newer records. A request can then be accepted twice. The app cannot notice this.
 - **Both networks' behavior is read, not tested.**
 
 Attacker story: someone hacks the host's website and serves their own card to one

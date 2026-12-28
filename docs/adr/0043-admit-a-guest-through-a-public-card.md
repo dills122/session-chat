@@ -38,8 +38,8 @@ message and accepts or ignores it. Ignoring sends nothing.
 | Limit | Value |
 | --- | --- |
 | A card is valid for | At most 14 days |
-| Its opening key is destroyed | 7 days after that card ends |
-| A first message waits | At most 7 days |
+| Its opening key is destroyed | 7 days after that card ends, or earlier if the person [confirms a clock](../specs/PUBLIC_CARD_V1.md#confirming-the-clock) that is before the card's start |
+| A first message waits | At most 7 days, by the dates that it carries |
 | Waiting first messages the host holds | At most 200 |
 | Requests the host remembers | At most 100,000 for each card |
 
@@ -127,12 +127,28 @@ repeat. **An acceptance that had not yet added the guest never carries over.** T
 host must decide again. If the app stopped while adding a guest, it first finds
 out whether that happened. It never adds a guest twice.
 
+### A wrong clock
+
 The host's app saves the last clock value it used. If the clock is later more than 300
 seconds below it, the app collects, accepts and confirms nothing, and erases nothing by
 itself. It goes on when the clock is right, or when the person confirms that the clock is
-right and the saved value was wrong. Without this rule, a slow clock at a restart would
-erase good waiting messages. The [format specification](../specs/PUBLIC_CARD_V1.md#time)
-has the details.
+right and the saved value was wrong. Without this rule, a slow clock after a restart would
+make ended requests look current and keep keys for longer.
+
+- **A card or waiting message that the app has seen end stays ended,** whatever the clock says
+  later. A message that was refused as too late leaves no record, so this does not cover it.
+- **On confirming, the app finishes every card that starts after the confirmed time** and
+  destroys its opening key. A card made while the clock was far ahead would otherwise keep
+  its key for years. The signed file cannot be recalled. If somebody serves it when its time
+  comes, guests can accept it, but nobody can open what they write.
+- **A first message dated later than the host's clock is kept and shown with a note.** It can
+  be accepted only when the clock reaches that date. It never changes the app's time.
+
+**The rule notices only a clock that is slower than the last value used.** A clock that is
+slow but above it is taken as right. Ended requests can then pass, and keys live longer.
+Someone who controls the host's clock controls every time limit in the host's app. An old
+copy of the app's data also brings back an old clock value, and the app cannot notice. The
+[format specification](../specs/PUBLIC_CARD_V1.md#time) has the details.
 
 ## Existing rules this changes
 
@@ -193,7 +209,8 @@ Each change applies to mode 2 only.
   full address and the list.
 - The signing key links the host's cards to each other. A guest who keeps the
   statement can show others that this signing key accepted that chat.
-- An opening key can live for up to 21 days. Until it is destroyed, someone who
+- An opening key can live for up to 21 days by a correct clock, and
+  [longer by a wrong one](#a-wrong-clock). Until it is destroyed, someone who
   takes the host's device and its passphrase could open first messages they had
   recorded.
 
@@ -205,5 +222,8 @@ Each change applies to mode 2 only.
   would not work until a real list exists. The design warns instead.
 - **Publish a secret invitation.** Anyone could use it, and the first person to
   join would lock out the rest.
+- **Refuse a first message dated later than the host's clock.** A slow clock on the host's
+  side would then lose good messages, and nobody would be told.
+- **Take the time from a mailbox or website.** A stranger could then move every time limit.
 - **Abandon waiting messages at a restart, as today.** The stranger would keep
   waiting for a reply that can no longer come.

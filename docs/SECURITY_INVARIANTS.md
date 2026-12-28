@@ -157,7 +157,9 @@ profile keeps 3,600. Under [ADR 0043](adr/0043-admit-a-guest-through-a-public-ca
 a waiting message survives a restart and gets a new review. An earlier acceptance
 stays inactive. The host's app also saves the last clock value it used, and does
 nothing that depends on time while the clock is more than 300 seconds below it.
-Nothing is built, so no test exists.
+A card or waiting message that it has seen end stays ended. This does not cover a clock
+that is slow but above the last value, or a wrong time that the person confirms. An ended
+request that the app has no record of can then pass. Nothing is built, so no test exists.
 
 ## SEC-010 · Claims stay within the evidence
 
