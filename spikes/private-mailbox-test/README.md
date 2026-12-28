@@ -37,7 +37,46 @@ few minutes.
 
     cargo test --locked --test path -- --ignored
 
-To see how long Tor takes to start and to reach that relay:
+Two tests leave a message for somebody who is offline, over the public Tor network and
+through both of our servers. Every step is a program of its own, and none runs at the
+same time as the other person's.
+
+    cargo test --locked --test offline -- --ignored --nocapture
+
+- The first makes 5 visits and prints how long each step took. It takes 10 to 15 minutes.
+- The second stops our Tor container for some minutes while a message is on its way, then
+  starts it again. If you end it by force, start the container yourself:
+  `docker compose --project-name session-chat-mailbox-test start tor`.
+- Both watch the connections of our program with `lsof`, twice a second. They fail if one
+  goes to our servers without Tor, or to an address that is no Tor relay. A connection
+  that lasts less than half a second can be missed.
+- The addresses go to `target/tmp/offline/addresses.txt`. They show which Tor relays this
+  computer uses, so do not publish them.
+
+Add `--release` after `cargo test` for times that are closer to a real app.
+
+## Commands
+
+    cargo run --locked --release -- new-mailbox simplex target/owner
+    cargo run --locked --release -- drop simplex <card> <locked message> <empty folder for Tor>
+    cargo run --locked --release -- collect simplex target/owner
+    cargo run --locked --release -- limits
+
+- `new-mailbox` makes a mailbox on our server, or `nostr` in place of `simplex`. The folder
+  must be in `target/`, because it holds the secret keys. A Nostr mailbox is only a key, so
+  making one contacts nobody and does not start Tor.
+- `drop` is the visitor. It gets the public file `simplex.card` and a locked message of
+  15,000 bytes, and nothing secret. No command locks a message: the test does that with
+  `reader.public`.
+- `collect` saves each message in the owner's folder, and only then confirms it to the
+  SimpleX server, which deletes it. If it stops between the two, the message comes twice.
+  A Nostr relay keeps its messages until they expire, in one to two hours.
+- `limits` finds the largest message that each server takes. It uses this computer only.
+
+Two flags exist only in the program that `cargo test` builds: `--loopback-for-test` and
+`--wait-before-send-for-test`.
+
+To see how long Tor takes to start and to reach our relay:
 
     cargo run --locked --release -- tor-time
 

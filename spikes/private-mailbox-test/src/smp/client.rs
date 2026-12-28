@@ -227,6 +227,12 @@ impl SmpConnection {
         self.collect(from).await
     }
 
+    /// Whether the last `collect` or `confirm` failed because the message at the front is
+    /// not one of ours. Then `skip_refused` helps. After any other error it does not.
+    pub fn has_refused(&self) -> bool {
+        self.refused.is_some()
+    }
+
     /// Deletes a message that `collect` or `confirm` has just refused, because it is
     /// not one of ours. Without this, one such message would block the mailbox. Gives
     /// the next one, if there is one.

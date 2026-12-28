@@ -20,6 +20,14 @@ pub const DROP_OFF_BYTES: usize = 2 + 1 + 1 + KEY_BYTES + ID_BYTES + LOCKED_BYTE
 
 const _: () = assert!(DROP_OFF_BYTES <= LARGEST_MESSAGE);
 
+/// How large a locked message could be in a body of `size` bytes. The rest is our form:
+/// what `DROP_OFF_BYTES` counts beside the padded content, two bytes of length and the
+/// header. A body that is not `DROP_OFF_BYTES` long pads to another size than the
+/// specification does.
+pub fn room_in(size: usize) -> usize {
+    size.saturating_sub(DROP_OFF_BYTES - PADDED_BYTES + 2 + 1)
+}
+
 /// Also the size of a correlation ID, a message ID and a nonce.
 pub const ID_BYTES: usize = 24;
 const TAG_BYTES: usize = 16;

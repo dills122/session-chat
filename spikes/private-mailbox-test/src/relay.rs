@@ -193,10 +193,20 @@ impl Prepared {
     /// is rounded up to the full hour, because a fixed time after now would give away the
     /// moment that `created_at` hides. A relay does not have to obey it.
     pub fn new(to: &PublicKey, object: &LockedObject, expires: u64) -> Result<Self, TestError> {
+        Self::wrap(to, object.as_bytes(), expires)
+    }
+
+    /// For measuring how large a locked message could be: like `new`, around `size` bytes
+    /// that mean nothing. It needs the secret mailbox, as `of_size` does.
+    pub fn around(owner: &RelayMailbox, size: usize, expires: u64) -> Result<Self, TestError> {
+        Self::wrap(&owner.keys.public_key(), &vec![0; size], expires)
+    }
+
+    fn wrap(to: &PublicKey, bytes: &[u8], expires: u64) -> Result<Self, TestError> {
         let once = Keys::generate();
         // NIP-44 encrypts text, so the object goes in as base64. A relay still sees that
         // this is one of ours: the size is always the same, and both times are full hours.
-        let text = Base64::encode_string(object.as_bytes());
+        let text = Base64::encode_string(bytes);
         let content = nip44::encrypt(once.secret_key(), to, text, Version::V2)
             .map_err(|_| TestError::Protocol("nobody can lock a message to this key"))?;
         Self::sign(&once, to, content, expires)
