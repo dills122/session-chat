@@ -23,10 +23,11 @@ owner, forbidden side effects and evidence limits for changes to these boundarie
   contact. Recheck on restart and retry without changing operator or
   expanding access. Private fails closed without Fast or direct fallback.
   Anonymous sessions make no identity-provider calls.
+- Never publish capabilities. The one exception is a public card's right to drop off a
+  message. Possession, previews and matching codes alone cannot establish identity.
+  Guest approval cannot authenticate the host.
 - For secret invitations, keep the handoff confidential and authenticated.
-  Never publish capabilities. Independently compare the pending request before
-  explicit approval. Possession, previews and matching codes alone cannot
-  establish identity. Guest approval cannot authenticate the host.
+  Independently compare the pending request before explicit approval.
 - Public cards contain no secret. Name who vouched. Never connect outside Tor.
   A person approves each request. The [design](docs/plans/PUBLIC_CARD_CHAT.md)
   is approved, its [decisions](docs/ROADMAP_V2.md#public-card-chat) are proposed,

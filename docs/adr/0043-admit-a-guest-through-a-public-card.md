@@ -38,7 +38,7 @@ message and accepts or ignores it. Ignoring sends nothing.
 | Limit | Value |
 | --- | --- |
 | A card is valid for | At most 14 days |
-| Its opening key is destroyed | 7 days after that card ends, or earlier if the person [confirms a clock](../specs/PUBLIC_CARD_V1.md#confirming-the-clock) that is before the card's start |
+| Its opening key is destroyed | 7 days after that card ends, or earlier if the person [destroys the card](../specs/PUBLIC_CARD_V1.md#destroying-a-card-early) or [confirms a clock](../specs/PUBLIC_CARD_V1.md#confirming-the-clock) that is before the card's start |
 | A first message waits | At most 7 days, by the dates that it carries |
 | Waiting first messages the host holds | At most 200 |
 | Requests the host remembers | At most 100,000 for each card |
@@ -96,7 +96,7 @@ not prove that the site is honest.
 | A current signed list names a different key for this address | The guest's app refuses |
 | A signed list is past its end date | The list never vouches. The guest's app shows "out of date". |
 | There is no full address, and no current list confirms the key | Before the guest writes, the guest's app says that only the website vouches, and that whoever controls it could give a false card, read the chat and answer as the host |
-| The published card is not the one the host's app made | The host's app warns its owner clearly |
+| The published card is not one that the host's app made | The host's app warns its owner. If the card is signed with the address's own key, the app says that someone else has that key, unless the person restored an old copy of the app's data. A new card does not help then. It takes a new address. |
 
 After a refusal, the guest's app sends no message.
 
@@ -130,6 +130,11 @@ repeat. **An acceptance that had not yet added the guest never carries over.** T
 host must decide again. If the app stopped while adding a guest, it first finds
 out whether that happened. It never adds a guest twice.
 
+**A chat does not survive a restart, and the guest is not told.** So that the host's app can still
+ask the chat's mailbox to close, it saves the right to do so when it saves the acceptance. After a
+restart it tells the host about a chat that was cut off. The
+[format specification](../specs/PUBLIC_CARD_V1.md#the-used-mark) says what this right can do.
+
 ### A wrong clock
 
 The host's app saves the last clock value it used. If the clock is later more than 300
@@ -143,7 +148,8 @@ make ended requests look current and keep keys for longer.
 - **On confirming, the app finishes every card that starts after the confirmed time** and
   destroys its opening key. A card made while the clock was far ahead would otherwise keep
   its key for years. The signed file cannot be recalled. If somebody serves it when its time
-  comes, guests can accept it, but nobody can open what they write.
+  comes, guests can accept it, but this app cannot open what they write. A copy or backup of
+  the key still can.
 - **A first message dated later than the host's clock is kept and shown with a note.** It can
   be accepted only when the clock reaches that date. It never changes the app's time.
 
@@ -239,6 +245,10 @@ Each change applies to mode 2 only.
   card. Those who hold the old full address stay exposed, and nothing tells them. The
   [format specification](../specs/PUBLIC_CARD_V1.md#a-copy-of-everything-that-the-hosts-app-saves)
   has the details.
+- **The host can [destroy a card early or give up an
+  address](../specs/PUBLIC_CARD_V1.md#destroying-a-card-early), but only in their own app.** The app
+  destroys the keys and asks the mailboxes to close. The card's file cannot be recalled. Guests can
+  still accept it until its end, are not told, and get no answer.
 
 ## For the owner to decide
 

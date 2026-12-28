@@ -193,7 +193,7 @@ name is [`session-chat.transport.public-card.v1`](specs/PUBLIC_CARD_V1.md#transp
 
 - **Tor is required, for both people and every connection.** This includes the website
   that serves the card and the name lookup. If Tor fails, the app stops and says so. It
-  never connects directly.
+  never connects directly. It connects to nothing before the person has agreed once to use Tor.
 - One component opens every connection. No library may open its own. Each fetch and each
   mailbox gets a separate connection and Tor circuit.
 - The app only connects out. It hosts no onion address. Tor for hosted mailboxes stays

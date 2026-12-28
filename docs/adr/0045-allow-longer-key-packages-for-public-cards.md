@@ -29,8 +29,8 @@ other profile keeps 3,600.
   kind of lifetime and has the same limit. All of the added time counts towards
   the 604,800.
 - **The check itself allows nothing extra.** By the checking app's own clock, the
-  start must not be in the future and the end must not have passed. Because the
-  start is early, two clocks up to 5 minutes apart still agree that it has begun.
+  start must not be in the future and "now" must be before the end. The end second itself
+  is refused. Because the start is early, two clocks up to 5 minutes apart still agree that it has begun.
 - **Both apps check at the same two points as ADR 0041.** The host checks the
   guest's KeyPackage before it can be added. The guest checks every member entry
   that carries a lifetime, including the host's, before using the group.
@@ -60,7 +60,7 @@ records this for today's clients. It would use up the guest's one join attempt.
 
 ## Existing rules this changes
 
-Both are in [ADR 0041](0041-cap-total-leafnode-lifetime.md#decision). The adapter
+All three are in [ADR 0041](0041-cap-total-leafnode-lifetime.md#decision). The adapter
 it names is our code around the MLS library. "Application 1 with transport 1" is
 the pair of [numbers](../specs/PROTECTED_CAPABILITY_JOIN_V1.md#code-point-registry)
 that marks today's secret invitations.
@@ -69,10 +69,11 @@ that marks today's secret invitations.
 | --- | --- |
 | The limit "applies to every profile that uses this adapter, including application 1 with transport 1". | One limit for each profile: 604,800 for public cards, and 3,600 for all others, including application 1 with transport 1 |
 | "Our clients still start a leaf at its creation second." A leaf is a member entry. | For public cards, both apps start it 300 seconds early and round down to the hour. All other profiles keep the rule they have. |
+| Both sides check that the leaf is valid at the current time, "inclusive at both ends". | For public cards, the end second is refused, as for every other end in the [format specification](../specs/PUBLIC_CARD_V1.md#starts-and-ends). The start second is still accepted. The MLS library accepts the end second (read, not run), so our code must check this itself. All other profiles stay inclusive at both ends. |
 
 These parts of ADR 0041 stay: how the total is counted, the refusal of a range
-that ends before it starts, the strict check that a KeyPackage is valid now, and
-the two points where the apps check. RC10, the current release candidate, keeps
+that ends before it starts, that a KeyPackage must be valid now, and the two points
+where the apps check. RC10, the current release candidate, keeps
 one hour and does not start early.
 
 ## Consequences and limits
@@ -101,12 +102,15 @@ one hour and does not start early.
     [format specification](../specs/PUBLIC_CARD_V1.md#host-checks-a-first-message) requires
     it to start before the old card's end, and it lasts at most 7 days. By a correct clock
     it has ended when that key is destroyed. The host could accept it only if its clock
-    were set back after that, or if the person confirmed an earlier clock and so
-    [finished the old card early](../specs/PUBLIC_CARD_V1.md#confirming-the-clock).
+    were set back after that, or if the old card was finished early: the person confirmed an
+    [earlier clock](../specs/PUBLIC_CARD_V1.md#confirming-the-clock) or
+    [destroyed the card](../specs/PUBLIC_CARD_V1.md#destroying-a-card-early).
   - *The same keys, signed again with new dates.* This needs no clock error.
 
   In both, the host would still have to approve it, and that would make a separate chat.
   The guest would have the same member keys in both, so the two chats could be linked.
+  **The [formal model](../models/public-card/README.md#how-the-model-works) does not cover
+  this.** It assumes that no init key is ever recorded twice.
 - **This does not limit how long a chat lasts.** ADR 0041 does not either.
 - **Clocks more than 5 minutes apart can still cause a refusal.** Clock rules for
   other profiles stay open as

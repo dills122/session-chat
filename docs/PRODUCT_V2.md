@@ -179,7 +179,8 @@ state the remaining operator-collusion assumptions. See the
 
 - Relay and mailbox ciphertexts have enforced TTLs.
 - Secret invitations expire and can be consumed or revoked. A public card also expires,
-  but it is not used up, and it cannot be withdrawn before its end.
+  but it is not used up, and its file cannot be recalled before its end. The host can destroy
+  its key early. Guests are not told.
 - Clients can destroy session and invitation keys.
 - Removed members cannot derive later MLS epochs.
 - Local encrypted history can be disabled or automatically deleted.

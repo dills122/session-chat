@@ -29,7 +29,8 @@ These rules apply only to the public card profile.
 
 1. **Tor is required, with no fallback.** Both people use it for every
    connection, including the website and name lookup. If Tor fails, the app stops
-   and says so. It never connects directly. This applies
+   and says so. It never connects directly. It makes no connection at all before the person
+   has [agreed once to use Tor](../specs/PUBLIC_CARD_V1.md#agreeing-to-use-tor). This applies
    [ADR 0003](0003-private-transport-fails-closed.md).
 2. **One component opens every connection.** Adapters ask it for one. No library
    may open its own. Each fetch and each mailbox gets a separate connection and a
@@ -44,7 +45,9 @@ These rules apply only to the public card profile.
    that kind. So a guest cannot bring in a network that the card does not list.
    The host's mailbox must be of the kind of the guest's mailbox, or of the card's
    mailbox that the guest wrote to. The guest's app has shown that it can use both.
-   So two people can use different networks only if the card lists both.
+   So two people can use different networks only if the card lists both. The host chooses
+   the server. The app proposes one that is not on the card, because a server on the card
+   already knows whose card it is.
 4. **A card's mailbox is separate.** It has its own binding, which does not count
    towards those two.
 5. **One request belongs to one mailbox on the card.** A request is one first
@@ -134,7 +137,11 @@ SEC-003.
 
 - **This does not make anyone anonymous.** Someone watching both ends may match
   timing. A network or provider may see that Tor is in use, and some countries
-  block it. The app says so before its first connection.
+  block it. The app says so and asks before its first connection, and saves the answer.
+- **Tor's own files stay on the computer,** also a guest's. They show that the app used Tor, and
+  about when. New entry relays at every start would be worse. The
+  [format specification](../specs/PUBLIC_CARD_V1.md#what-is-saved) says what they hold.
+- **A wrong clock can stop Tor,** because its directory is accepted only near its own dates.
 - A mailbox operator sees times and a fixed message size. The operator of a card's
   mailbox also sees whose card it is. Either can hide the newest messages without
   the two people knowing.
@@ -145,8 +152,8 @@ SEC-003.
 - Each app must be able to drop off on the network the other person reads from.
   Which networks a client must support stays open until the
   [network test](../plans/PUBLIC_CARD_NETWORK_TEST.md) reports.
-- This profile has no name yet. The format specification, described in the
-  [format work plan](../plans/PUBLIC_CARD_FORMATS.md), settles it. This record
+- The [format specification](../specs/PUBLIC_CARD_V1.md#transport-profile) names this
+  profile `session-chat.transport.public-card.v1`. The name is proposed too. This record
   turns on none of the contract's
   [reserved profile names](../specs/TRANSPORT_ABSTRACTION_V1.md#stable-profile-identity-versus-adapter-identity).
 

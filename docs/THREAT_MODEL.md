@@ -878,7 +878,8 @@ Required controls include two fetches over separate Tor circuits, a card checked
 against the typed address and against who vouches for it, a clear warning when only
 the website vouches, first messages locked to one card and one mailbox, a record of
 every request, a person's approval of each request, one signed answer for each
-request, and limits that are checked before each object. The host's app also fetches
+request, and limits that are checked before each object. The app connects to nothing before the
+person has agreed once to use Tor. The host's app also fetches
 its own card and warns when it differs. A card or waiting message that it has seen end
 stays ended. A first message dated later than the host's clock is kept and shown with a
 note. It cannot be accepted yet and never changes the app's time. The specification lists
@@ -909,7 +910,8 @@ What remains:
   as the host. The key lives until 7 days after the card ends, so up to 21 days by a correct
   clock, and for as long as a copy or backup of it exists.
 - **A stolen signing key passes the full address and the list.** Its holder can
-  publish cards and answer guests as the host.
+  publish cards and answer guests as the host. If the host's app sees such a card on the
+  website, it says that only a new address helps.
 - **A copy of the host's device or app data gives all of these at once,** with the mailbox
   rights, to anyone who can open it. The thief can collect first messages, answer as the host
   through the real card, and write to the host in the guest's place. Every check of the guest
@@ -925,8 +927,17 @@ What remains:
 - **A guest can show others what the host wrote.** The signed statement names the host's member
   key for the chat, and that key signs every message. A changed guest app can also prove the
   text of the first message that the host accepted.
-- **A card cannot be withdrawn before its end.** A website can keep serving an older
-  card that is still live, for up to 14 days.
+- **A card's file cannot be recalled before its end.** A website can keep serving an older
+  card that is still live, for up to 14 days. The host can destroy the card's keys in their own
+  app, or give up the address. Guests are not told, and what they write gets no answer. A copy or
+  backup of the key still opens it.
+- **A chat ends without a word if either app stops.** The other person is not told. After a
+  restart, the host's app tells the host and asks the chat's mailbox to close. For that it saves
+  a right that can also take locked objects out of this mailbox. The key that opens them is not
+  saved.
+- **The guest's computer shows that the app used Tor, and about when.** The app saves settings
+  and Tor's own files. It saves nothing about cards, requests or chats, and tells the guest
+  before the first connection.
 - **A chat can last for weeks without a key update.** Whoever copies the chat state
   of one app can read everything that comes after it in that chat. The guest also adds no
   randomness to the chat key, so a weak random generator on the host exposes the chat.
@@ -946,7 +957,8 @@ What remains:
 - **A clock far ahead loses good cards, messages and keys,** and nothing brings them back.
   A card made at that time would keep its key for years. The app destroys that key when
   the person confirms the right clock. The signed file cannot be recalled. If somebody
-  serves it when its time comes, guests can accept it, but nobody can open what they write.
+  serves it when its time comes, guests can accept it, but this app cannot open what they
+  write. A copy or backup of the key still can.
 - **Confirming a wrong clock has a cost.** Good cards that start later are finished, other
   keys live longer, and an ended request that the app has no record of can be accepted.
 - **An old copy of the app's data brings back old keys and an old clock value,** and lacks

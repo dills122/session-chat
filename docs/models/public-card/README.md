@@ -382,7 +382,10 @@ something once the init key restriction is removed, as the table in
 
 The assumption needs a store that checks and writes in one step and never rolls
 back. It also needs records to stay as long as a message could arrive. The
-model has no time, so its records never expire.
+model has no time, so its records never expire. **The specification is weaker here:** a record
+goes when its card's opening key is destroyed, and the host can then record the same init
+key again. [ADR 0045](../../adr/0045-allow-longer-key-packages-for-public-cards.md#consequences-and-limits)
+says when that can happen.
 
 **One input, one message.** The model sets ProVerif's `preciseActions`, so that
 each input in one run of a process receives one message. Without it, the
@@ -469,7 +472,7 @@ has no way to express, such as a wrong length, that check is left out.
 C0 (reading the address), C1 and C2 (two fetches), C7 (card dates), C8 (X25519
 rule), C9 (lists), C10 and every rule about mailbox kinds, S4 and S5 (the wait),
 H1 (size), H5 (dates), H6 (text), A0, A2, the host's own fetch of its card (W1
-to W4), retries, restarts and the limits of 200 and 100,000.
+to W5), retries, restarts and the limits of 200 and 100,000.
 
 ## What the model leaves out
 

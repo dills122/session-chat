@@ -59,7 +59,8 @@ and waits for none of these phases.
 ### Public card chat
 
 **A new program next to RC10.** It changes no RC10 format, code or test. The project
-owner approved the [design](plans/PUBLIC_CARD_CHAT.md) on 2026-12-28. Nothing is
+owner approved the [design](plans/PUBLIC_CARD_CHAT.md) on 2026-12-28, but not yet the
+[changes since then](plans/PUBLIC_CARD_CHAT.md#changed-since-the-approval). Nothing is
 built. Nobody outside the project has reviewed it. Its decisions,
 [ADR 0043](adr/0043-admit-a-guest-through-a-public-card.md),
 [ADR 0044](adr/0044-require-tor-and-separate-mailboxes-per-direction.md) and
