@@ -135,7 +135,7 @@ covers the first row. The remaining combinations are proposals.
 | GitHub Private | Targeted GitHub proof and approval | Mixnet | Verified guest account and intended reduction of network metadata |
 | Credential Private | Trusted credential and approval | Mixnet | Policy-based admission with stronger network-metadata protection |
 | Anonymous Private | Secret capability and approval | Mixnet | No external identity and stronger network-metadata protection |
-| Public card | Posted card and approval | Tor, to one mailbox for each reader | Mailboxes cannot read the chat, but a website that alone vouches for the card could. Neither gets a network address. Timing may still be matched. |
+| Public card | Posted card and approval | Tor, to one mailbox for each reader | Mailboxes cannot read the chat, but a website that alone vouches for the card could. The app gives neither a network address. Timing may still be matched. |
 
 Deployment policy may disable profiles, identity providers, or transports. A
 session may only select a profile allowed by its realm.

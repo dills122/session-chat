@@ -6,6 +6,10 @@ The joining and vouching parts still need an outside review before any code.
 Date: 2026-12-28. Revised the same day after a builder review and a security
 review of the first draft. The revision itself has not been reviewed.
 
+Corrected after approval, on the same day: the warning for a card that only a website vouches
+for, and what the website and the host can learn about the guest's network address. The design
+did not change.
+
 This replaces the verified host demo draft. That draft needed a private
 invitation and a code compared over a second channel. People who already have
 both do not need us. See [where Session Chat is going](../DIRECTION.md).
@@ -61,9 +65,10 @@ Sent. Locked so only the card's owner can open it.
 If only the website vouches, the app says so before the message is written:
 
 ```text
-Only the website vouches for this card. Whoever controls the website could
-swap the card and read this chat. A full address, with the part after #,
-protects against that.
+Only news.example vouches for this card. Whoever runs that website, breaks into
+it or takes over its domain could give you a false card, read what you write and
+answer as the card's owner. To guard against that, get the full address, with the
+part after #, from somewhere other than news.example.
 ```
 
 **The journalist, later**
@@ -251,12 +256,12 @@ say which mailbox was not asked and when its messages should expire.
 
 | Who | Sees | Does not see |
 | --- | --- | --- |
-| The website | A Tor visitor fetched the card, and when | The network address. **Content too, unless it swapped the card.** |
+| The website | A Tor visitor fetched the card, and when. **The network address of anyone who opens its pages in an ordinary browser. It may match the two by time.** | The network address, from our app. **Content too, unless it swapped the card.** |
 | The card's mailbox | Whose card it is, times, a fixed message size | Content, or the guest's network address |
 | A chat mailbox | A random address, times, a fixed message size | Content, names, network addresses |
 | The public, on an open Nostr relay | When messages reach a card | Content. We refuse such relays for this reason. |
 | The guest's provider | That Tor is in use, unless hidden by other means | Whom they contacted |
-| The host | The guest's words, reply times and choice of mailbox | The guest's network address |
+| The host | The guest's words, reply times and choice of mailbox | The guest's network address, unless the host runs the website and matches the times as above |
 | Someone watching both ends | May match timing | Content |
 
 On Nostr, the message format and size may show that a message came from this app.

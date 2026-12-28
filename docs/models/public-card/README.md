@@ -91,7 +91,10 @@ KeyPackage into a request of its own, and the host adds it there.
 
 The full address stops this at C6. The attacker's card has another signing key,
 so its fingerprint differs from the one that the guest typed. The model treats
-the fingerprint as ideal: no other key has the same one.
+the fingerprint as ideal: no other key has the same one. **It also assumes that the
+typed fingerprint is the honest host's,** so that the guest did not get the full address
+from the hostile website. Such a website could show one that fits its own card, and C6
+would pass.
 
 ### Deliberate breaks
 
@@ -203,8 +206,9 @@ says nothing about what the model leaves out.
 | H9, only the init key restriction | honest, hostile short, hostile full | 6 becomes false. A version of 6 limited to init keys that a guest made stays true with an honest website or a full address, and is false with a short address. |
 
 **What carries the main table.** With an honest website or a full address,
-the results rest on the contents of the first message staying with the guest
-and the card's owner. The attacker cannot lock an answer to a reply key that it
+the results rest on two things. One is that the contents of the first message stay
+with the guest and the card's owner. The other is the mailbox digest in the first
+message's `info`, which queries 4, 8, 9 and 13 need. The attacker cannot lock an answer to a reply key that it
 does not know, and cannot make a Welcome for an init key that it does not know.
 That is why removing the statement signature, the GroupInfo check, the
 KeyPackage signature or the answer `info` items changes nothing there. In the
@@ -477,7 +481,8 @@ to W4), retries, restarts and the limits of 200 and 100,000.
 - Clocks: every start, end and expiry check, and clocks that differ.
 - Storage: atomic saves, restarts and records that expire. Accept once is an
   assumption, described above.
-- Key theft, except in the stolen opening key runs.
+- Key theft, except in the stolen opening key runs. In those, the signing key is safe.
+  Theft of the signing key, and of everything that the host's app saves, was not run.
 - Denial of service: floods, full mailboxes and dropped objects. The attacker
   can always stop a chat from starting.
 - Vouch lists, the warning shown with a short address, mailbox kinds, Tor and

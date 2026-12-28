@@ -384,12 +384,12 @@ says what each party would see:
 
 | Who | Sees | Does not see |
 | --- | --- | --- |
-| The website | A Tor visitor fetched the card, and when | The network address. **Content too, unless it swapped the card.** |
+| The website | A Tor visitor fetched the card, and when. **The network address of anyone who opens its pages in an ordinary browser. It may match the two by time.** | The network address, from our app. **Content too, unless it swapped the card.** |
 | The card's mailbox | Whose card it is, times, a fixed message size | Content, or the guest's network address |
 | A chat mailbox | A random address, times, a fixed message size | Content, names, network addresses |
 | The public, on an open Nostr relay | When messages reach a card | Content. We refuse such relays for this reason. |
 | The guest's provider | That Tor is in use, unless hidden by other means | Whom they contacted |
-| The host | The guest's words, reply times and choice of mailbox | The guest's network address |
+| The host | The guest's words, reply times and choice of mailbox | The guest's network address, unless the host runs the website and matches the times as above |
 | Someone watching both ends | May match timing | Content |
 
 On Nostr, the message format and size may show that a message came from this app.
@@ -406,8 +406,11 @@ Assumptions:
   the newest messages are missing.
 - What a mailbox deletes, and when, is its operator's promise. The app can ask. It
   cannot check.
-- **Tor hides network addresses from the website, the mailboxes and the other
-  person.** It does not stop someone who watches both ends from matching times. A
+- **Tor hides the app's network address from the website, the mailboxes and the other
+  person.** It hides nothing that a person does outside the app. A guest who opens the
+  host's web page in an ordinary browser shows it their address, and the website, or a host
+  who runs it, may match that visit with the fetch by time. Tor also does not stop someone
+  who watches both ends from matching times. A
   network or provider may see that Tor is in use, and some countries block it.
   This is not a claim of anonymity.
 - One operator that runs both mailboxes of a chat may match them by time.
@@ -888,21 +891,31 @@ address, and not with a full address. A stolen opening key was run separately, w
 honest website and a short address. The thief reads first messages, and can write to
 the host in a guest's place and read that chat. The guest still joins only a chat with
 the card's owner, and the thief cannot read that one. **Theft of a signing key was not
-run.** The model leaves out timing, sizes, storage, floods and real MLS. It says nothing
-about a program.
+run.** The model assumes that a typed full address is the host's own. It leaves out timing,
+sizes, storage, floods and real MLS. It says nothing about a program.
 
 What remains:
 
 - **With only a website vouching, that website can swap the card and read the
   chat.** So can anyone who hacks it. The two fetches and the host's own check make
   this harder. They do not prevent it.
+- **A full address protects only if the guest did not get it from the website that it
+  checks.** That website could show the full address that fits its false card.
 - **A lookalike address has its own valid card.** Only a trusted list helps, and only
   if the guest notices that it is missing.
 - **A stolen opening key opens recorded first messages** to that card. The thief can
-  also write to the host in a guest's place. The thief cannot answer as the host. The key
-  lives until 7 days after the card ends, so up to 21 days by a correct clock.
+  also write to the host in a guest's place. With that key alone, the thief cannot answer
+  as the host. The key lives until 7 days after the card ends, so up to 21 days by a correct
+  clock, and for as long as a copy or backup of it exists.
 - **A stolen signing key passes the full address and the list.** Its holder can
   publish cards and answer guests as the host.
+- **A copy of the host's device or app data gives all of these at once,** with the mailbox
+  rights, to anyone who can open it. The thief can collect first messages, answer as the host
+  through the real card, and write to the host in the guest's place. Every check of the guest
+  passes, and the host may see nothing. Only a new address with a new signing key fully ends
+  this. A backup or snapshot is such a copy. The model does not cover it.
+- **A guest can show others what the host wrote.** The signed statement names the host's member
+  key for the chat, and that key signs every message.
 - **A card cannot be withdrawn before its end.** A website can keep serving an older
   card that is still live, for up to 14 days.
 - **A chat can last for weeks without a key update.** Whoever copies the chat state
@@ -930,8 +943,8 @@ What remains:
 - **Both networks' behavior is read, not tested.**
 
 Attacker story: someone hacks the host's website and serves their own card to one
-guest. They pass messages between that guest and the real host. With a full address
-or a current list, the guest's app must refuse before the guest writes anything. With
+guest. They pass messages between that guest and the real host. With a full address from
+somewhere else or a current list, the guest's app must refuse before the guest writes. With
 a short address and no list the attack works, and the app must have said so before
 the guest wrote.
 

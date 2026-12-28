@@ -92,7 +92,7 @@ not prove that the site is honest.
 | The two fetched copies differ | The guest's app refuses |
 | A current signed list names a different key for this address | The guest's app refuses |
 | A signed list is past its end date | The list never vouches. The guest's app shows "out of date". |
-| There is no full address, and no current list confirms the key | Before the guest writes, the guest's app says that only the website vouches and that it could swap the card and read the chat |
+| There is no full address, and no current list confirms the key | Before the guest writes, the guest's app says that only the website vouches, and that whoever controls it could give a false card, read the chat and answer as the host |
 | The published card is not the one the host's app made | The host's app warns its owner clearly |
 
 After a refusal, the guest's app sends no message.
@@ -207,12 +207,39 @@ Each change applies to mode 2 only.
   only if the guest notices that it is missing.
 - If the signing key is stolen, a swapped card signed with it still matches the
   full address and the list.
-- The signing key links the host's cards to each other. A guest who keeps the
-  statement can show others that this signing key accepted that chat.
+- **A full address protects only if the guest did not get it from the website that it
+  checks.** A website that gives a false card can also show the full address that fits it.
+- The signing key links the host's cards to each other.
+- **A guest can show others what the host wrote.** The signing key signs the statement, and
+  the statement names the host's member key for that chat. That key signs every MLS message
+  ([RFC 9420 section 6.1](https://www.rfc-editor.org/rfc/rfc9420#section-6.1)). So a guest who
+  keeps the statement and an opened message with its signature can show that the host's key
+  signed those words.
 - An opening key can live for up to 21 days by a correct clock, and
-  [longer by a wrong one](#a-wrong-clock). Until it is destroyed, someone who
-  takes the host's device and its passphrase could open first messages they had
-  recorded.
+  [longer by a wrong one](#a-wrong-clock). Until its last copy or backup is gone, someone who
+  has it can open first messages that they had recorded.
+- **Someone who copies the host's device or the app's data, and can open the copy, gets the
+  signing key, the opening keys and the mailbox rights together.** They can collect first
+  messages and answer as the host through the real card, and every check of the guest passes.
+  The host may see nothing. Only a new address with a new signing key fully ends this, and
+  nothing tells guests who hold the old full address. The
+  [format specification](../specs/PUBLIC_CARD_V1.md#a-copy-of-everything-that-the-hosts-app-saves)
+  has the details. A backup or snapshot is such a copy.
+
+## For the owner to decide
+
+This record chooses none of these. The
+[format specification](../specs/PUBLIC_CARD_V1.md#for-the-owner-to-decide) says what holds today.
+
+- An offline main key that certifies a short-lived key for each card, and a way to retire a
+  key or a card
+- An opening key for each day, instead of one for up to 21 days
+- Whether a chat should be deniable. The signed statement prevents that.
+- A key update right after joining, and regular ones after that
+- The time from the signed Tor directory, which the app's Tor client fetches anyway
+- Limits for each card instead of for all cards, or a cost for each first message
+- A longer wait before the card is fetched
+- A guest's keys only in memory for up to 7 days, or saved under a passphrase
 
 ## Alternatives considered
 
