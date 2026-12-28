@@ -1,8 +1,9 @@
 //! The conversation with one server.
 
 use super::{
-    Received, SmpDropOff, SmpMailbox, SmpServer, tls,
+    Received, SmpDropOff, SmpMailbox, SmpServer, new_secret, tls,
     wire::{self, BLOCK_BYTES, Content, ID_BYTES, Kind},
+    x25519,
 };
 use crate::{
     TestError,
@@ -10,8 +11,8 @@ use crate::{
     path::{Duplex, Path},
 };
 use crypto_box::{
-    SalsaBox, SecretKey,
-    aead::{AeadCore, OsRng, rand_core::RngCore},
+    SalsaBox,
+    aead::{AeadCore, OsRng},
 };
 use ed25519_dalek::SigningKey;
 use rustls::pki_types::ServerName;
@@ -21,7 +22,6 @@ use tokio::{
     time::timeout,
 };
 use tokio_rustls::{TlsConnector, client::TlsStream};
-use zeroize::Zeroizing;
 
 /// For the TLS and SimpleX greetings together, and then for each command.
 pub const ANSWER_LIMIT: Duration = Duration::from_secs(60);
@@ -88,12 +88,14 @@ impl SmpConnection {
         })
     }
 
-    /// Makes a mailbox that anyone can write to and only the owner can read.
+    /// Makes a mailbox that anyone can write to and only the owner can read. After an
+    /// error, also `Closed`, the server may have made one that nobody has the keys to.
     pub async fn create(&mut self) -> Result<(SmpMailbox, SmpDropOff), TestError> {
         self.create_kind(Kind::Contact).await
     }
 
-    /// For tests only: the kind that a visitor can lock.
+    /// The kind that a visitor can lock.
+    #[cfg(feature = "test-commands")]
     pub async fn create_messaging_for_test(
         &mut self,
     ) -> Result<(SmpMailbox, SmpDropOff), TestError> {
@@ -104,15 +106,12 @@ impl SmpConnection {
         if !self.mailbox.is_empty() {
             return Err(SECOND_MAILBOX);
         }
-        let mut seed = Zeroizing::new([0; 32]);
-        OsRng.fill_bytes(seed.as_mut_slice());
-        let sign = SigningKey::from_bytes(&seed);
-        let delivery = SecretKey::generate(&mut OsRng);
-        let reader = SecretKey::generate(&mut OsRng);
+        let sign = SigningKey::from_bytes(&new_secret());
+        let (delivery, reader) = (new_secret(), new_secret());
 
         let command = wire::new_command_for(
             sign.verifying_key().as_bytes(),
-            delivery.public_key().as_bytes(),
+            x25519(&delivery).public_key().as_bytes(),
             kind,
         );
         let ready = self.prepare(b"", Some(&sign), &command)?;
@@ -123,7 +122,7 @@ impl SmpConnection {
         let drop_off = SmpDropOff {
             server: self.server.clone(),
             sender_id: ids.sender,
-            queue_key: reader.public_key().to_bytes(),
+            queue_key: x25519(&reader).public_key().to_bytes(),
         };
         let mailbox = SmpMailbox {
             server: self.server.clone(),
@@ -137,19 +136,34 @@ impl SmpConnection {
     }
 
     /// Leaves one message. `Ok` means that the server said OK to this very message,
-    /// and `Full` or `Refused` that it said no to it. After any other end of a send
-    /// the message may or may not have arrived, and the answer is `Uncertain`.
+    /// and `Full` or `Refused` that it said no to it. After any other end of a send,
+    /// also a fault inside the server, the message may or may not have arrived, and the
+    /// answer is `Uncertain`. Any other error means that nothing was sent.
     pub async fn drop_off(
         &mut self,
         to: &SmpDropOff,
         object: &LockedObject,
     ) -> Result<(), TestError> {
+        self.leave(to, &wire::lock_drop_off(&to.queue_key, object)?)
+            .await
+    }
+
+    /// For measuring what a server takes: like `drop_off`, but it leaves `size` bytes
+    /// that mean nothing. The owner has to skip them with `skip_refused`.
+    pub async fn drop_off_size(&mut self, to: &SmpDropOff, size: usize) -> Result<(), TestError> {
+        self.leave(to, &vec![0; size]).await
+    }
+
+    async fn leave(&mut self, to: &SmpDropOff, body: &[u8]) -> Result<(), TestError> {
         self.serve(&to.server, &to.sender_id)?;
-        let body = wire::lock_drop_off(&to.queue_key, object)?;
         // No signature: a card's mailbox takes messages from anyone.
-        let ready = self.prepare(&to.sender_id, None, &wire::send_command(&body))?;
+        let ready = self.prepare(&to.sender_id, None, &wire::send_command(body))?;
         // Nothing has left so far. From here on, any failure is uncertain.
         let answer = self.send(ready).await.map_err(|_| TestError::Uncertain)?;
+        // A server can fail after it stored the message.
+        if answer == b"ERR INTERNAL" || answer.starts_with(b"ERR STORE") {
+            return Err(TestError::Uncertain);
+        }
         said_no(&answer)?;
         (answer == b"OK").then_some(()).ok_or(TestError::Uncertain)
     }
@@ -176,7 +190,7 @@ impl SmpConnection {
                     self.delete(from, &delivery.id).await?;
                     continue;
                 }
-                Content::Message(body) => wire::unlock_drop_off(&from.reader, &body),
+                Content::Message(body) => from.unlock_drop_off(&body),
                 Content::NotOurs => Err(wire::NOT_OURS),
             };
             if object.is_err() {
@@ -192,7 +206,8 @@ impl SmpConnection {
 
     /// Tells the server to delete the message that was just collected on this
     /// connection. Save the message first. Gives the next one, if there is one. After
-    /// an error the message may or may not be deleted, and collecting again is safe.
+    /// an error, also `Closed`, the message may or may not be deleted. Collecting again
+    /// is safe.
     pub async fn confirm(
         &mut self,
         from: &SmpMailbox,
@@ -215,14 +230,18 @@ impl SmpConnection {
         self.confirm(from, &id).await
     }
 
-    /// Deletes the mailbox and everything in it.
+    /// Deletes the mailbox and everything in it. After an error, also `Closed`, it may
+    /// or may not be gone. Closing it again is safe, and then `AUTH` is the server's
+    /// answer if it is gone.
     pub async fn close_mailbox(&mut self, from: &SmpMailbox) -> Result<(), TestError> {
         self.serve(&from.server, &from.recipient_id)?;
         let answer = self.ask(from, b"DEL").await?;
         (answer == b"OK").then_some(()).ok_or(UNEXPECTED)
     }
 
-    /// For tests of the server's own rules: any command, and the server's answer.
+    /// For tests of the server's own rules: any command, and the server's answer. It
+    /// does not keep the connection to one mailbox.
+    #[cfg(feature = "test-commands")]
     pub async fn ask_for_test(
         &mut self,
         queue: &[u8],

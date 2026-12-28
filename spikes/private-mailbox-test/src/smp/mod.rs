@@ -9,7 +9,10 @@ pub mod wire;
 pub use client::{ANSWER_LIMIT, SmpConnection};
 
 use crate::{TestError, object::LockedObject, path::Address};
-use crypto_box::SecretKey;
+use crypto_box::{
+    SecretKey,
+    aead::{OsRng, rand_core::RngCore},
+};
 use ed25519_dalek::SigningKey;
 use std::fmt;
 use wire::Reader;
@@ -55,8 +58,24 @@ impl SmpServer {
     }
 }
 
-/// What the owner of a mailbox keeps. Everything secret in it is cleared from
-/// memory on drop by the libraries.
+/// A secret key of 32 random bytes, cleared from memory on drop. X25519 keys stay in
+/// this form, because `crypto_box::SecretKey` clears only one of its two copies.
+type Secret = Zeroizing<[u8; 32]>;
+
+fn new_secret() -> Secret {
+    let mut secret = Secret::default();
+    OsRng.fill_bytes(secret.as_mut_slice());
+    secret
+}
+
+/// For one use only. The library does not clear all of this copy, so its bytes can
+/// stay in memory for a while after the drop.
+fn x25519(secret: &Secret) -> SecretKey {
+    SecretKey::from_bytes(**secret)
+}
+
+/// What the owner of a mailbox keeps. Its three secret keys are cleared from memory
+/// on drop. Copies that a function makes while it uses one may not be: see `x25519`.
 pub struct SmpMailbox {
     pub server: SmpServer,
     recipient_id: Vec<u8>,
@@ -64,10 +83,10 @@ pub struct SmpMailbox {
     sign: SigningKey,
     /// The server encrypts each message once more on the way to the owner, with a
     /// secret from these two keys.
-    delivery: SecretKey,
+    delivery: Secret,
     server_delivery: [u8; 32],
     /// Opens what a visitor dropped off. Its public half is `SmpDropOff::queue_key`.
-    reader: SecretKey,
+    reader: Secret,
 }
 
 impl SmpMailbox {
@@ -79,9 +98,9 @@ impl SmpMailbox {
         bytes.extend(server);
         wire::push_short(&mut bytes, &self.recipient_id)?;
         bytes.extend(&*Zeroizing::new(self.sign.to_bytes()));
-        bytes.extend(&*Zeroizing::new(self.delivery.to_bytes()));
+        bytes.extend(self.delivery.as_slice());
         bytes.extend(&self.server_delivery);
-        bytes.extend(&*Zeroizing::new(self.reader.to_bytes()));
+        bytes.extend(self.reader.as_slice());
         Ok(bytes)
     }
 
@@ -91,16 +110,20 @@ impl SmpMailbox {
             server: SmpServer::read(&mut reader)?,
             recipient_id: reader.short()?.to_vec(),
             sign: SigningKey::from_bytes(&Zeroizing::new(reader.array()?)),
-            delivery: SecretKey::from_bytes(reader.array()?),
+            delivery: Zeroizing::new(reader.array()?),
             server_delivery: reader.array()?,
-            reader: SecretKey::from_bytes(reader.array()?),
+            reader: Zeroizing::new(reader.array()?),
         };
         reader.end()?;
         Ok(mailbox)
     }
 
     fn open_delivery(&self, answer: &[u8]) -> Result<wire::Delivery, TestError> {
-        wire::open_delivery(&self.delivery, &self.server_delivery, answer)
+        wire::open_delivery(&x25519(&self.delivery), &self.server_delivery, answer)
+    }
+
+    fn unlock_drop_off(&self, body: &[u8]) -> Result<LockedObject, TestError> {
+        wire::unlock_drop_off(&x25519(&self.reader), body)
     }
 }
 

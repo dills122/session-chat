@@ -17,7 +17,7 @@ use tor_rtcompat::tokio::TokioRustlsRuntime;
 
 /// For one attempt to open a connection over Tor.
 pub const ATTEMPT_LIMIT: Duration = Duration::from_secs(60);
-/// For the whole of one `open` over Tor, which makes at most two attempts.
+/// For the whole of one `open`, on every path. Over Tor that is at most two attempts.
 pub const OPEN_LIMIT: Duration = Duration::from_secs(2 * ATTEMPT_LIMIT.as_secs());
 /// For stopping Arti's own tasks after a failed start.
 pub const STOP_LIMIT: Duration = Duration::from_secs(1);

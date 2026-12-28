@@ -2781,6 +2781,7 @@ dependencies = [
  "crypto_box",
  "ed25519-dalek",
  "hpke",
+ "private-mailbox-test",
  "rcgen",
  "rusqlite",
  "rustls",

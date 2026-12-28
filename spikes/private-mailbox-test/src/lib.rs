@@ -12,7 +12,9 @@ use std::fmt;
 pub enum TestError {
     /// Tor did not start, or cannot be reached or used now. Nothing else was tried.
     TorUnavailable,
-    /// No connection could be opened, or it ended while nothing was being sent.
+    /// No connection could be opened, or it ended before an answer came. A command that
+    /// was on its way may have worked. Only a message left in a mailbox has `Uncertain`
+    /// for that.
     Closed,
     /// A send ended without a definite answer. The message may not have arrived.
     Uncertain,
@@ -32,7 +34,9 @@ impl fmt::Display for TestError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TorUnavailable => f.write_str("Tor is not available, and nothing else was tried"),
-            Self::Closed => f.write_str("there is no connection to the server"),
+            Self::Closed => {
+                f.write_str("there is no connection to the server, or it ended without an answer")
+            }
             Self::Uncertain => f.write_str("the message may not have arrived"),
             // Escaped, so that a server cannot write control codes to a terminal.
             Self::Refused(reason) => write!(f, "the server refused: {reason:?}"),

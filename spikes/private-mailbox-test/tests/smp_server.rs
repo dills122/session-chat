@@ -220,6 +220,27 @@ async fn full_mailbox_says_full() {
 }
 
 #[tokio::test]
+async fn the_largest_message_is_measured() {
+    let (mailbox, drop_off) = new_mailbox().await;
+    let mut visitor = connect().await;
+    visitor.drop_off_size(&drop_off, 16_048).await.unwrap();
+    let refused = visitor.drop_off_size(&drop_off, 16_049).await;
+    assert!(is_refused(refused, "LARGE_MSG"));
+
+    // It obeys the same rule as every other function.
+    let (other, other_drop_off) = new_mailbox().await;
+    assert!(is_protocol(visitor.drop_off_size(&other_drop_off, 1).await));
+    assert!(connect().await.collect(&other).await.unwrap().is_none());
+
+    // The owner can skip what arrived, and it was one message.
+    let mut owner = connect().await;
+    assert!(is_protocol(owner.collect(&mailbox).await));
+    assert!(owner.skip_refused(&mailbox).await.unwrap().is_none());
+    owner.close_mailbox(&mailbox).await.unwrap();
+    connect().await.close_mailbox(&other).await.unwrap();
+}
+
+#[tokio::test]
 async fn closed_mailbox_is_gone() {
     let (mailbox, drop_off) = new_mailbox().await;
     leave(&drop_off, &object(1)).await.unwrap();
@@ -367,6 +388,29 @@ async fn lost_connection_is_uncertain() {
         }
     }
     connect().await.close_mailbox(&mailbox).await.unwrap();
+}
+
+/// `Closed` does not say that nothing happened. The owner can find out.
+#[tokio::test]
+async fn a_command_can_work_although_its_answer_is_lost() {
+    let (mailbox, drop_off) = new_mailbox().await;
+    leave(&drop_off, &object(1)).await.unwrap();
+
+    let (server, set, _proxy) = proxy().await;
+    let mut owner = connect_to(&server).await.unwrap();
+    let message = owner.collect(&mailbox).await.unwrap().unwrap();
+    set.send(Proxy::LosesTheAnswer).unwrap();
+    let result = owner.confirm(&mailbox, &message.id).await;
+    assert_eq!(result.err(), Some(TestError::Closed));
+    assert!(connect().await.collect(&mailbox).await.unwrap().is_none());
+
+    let (server, set, _proxy) = proxy().await;
+    let mut owner = connect_to(&server).await.unwrap();
+    set.send(Proxy::LosesTheAnswer).unwrap();
+    let result = owner.close_mailbox(&mailbox).await;
+    assert_eq!(result, Err(TestError::Closed));
+    let again = connect().await.close_mailbox(&mailbox).await;
+    assert!(is_refused(again, "AUTH"));
 }
 
 #[tokio::test]

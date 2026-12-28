@@ -31,12 +31,18 @@ tokio-rustls = { version = "=0.26.5", default-features = false }
 tor-rtcompat = { version = "=0.49.0", default-features = false, features = ["rustls", "tokio"] }
 zeroize = { version = "=1.9.0", default-features = false, features = ["alloc"] }
 
+[features]
+# Commands that only tests may send. The line for this crate under dev-dependencies
+# turns them on for tests, and the program itself is built without them.
+test-commands = []
+
 [workspace]
 
 [profile.release]
 overflow-checks = true
 
 [dev-dependencies]
+private-mailbox-test = { path = ".", features = ["test-commands"] }
 rcgen = { version = "=0.14.12", default-features = false, features = ["aws_lc_rs", "crypto"] }
 safelog = "=0.10.2"
 tokio = { version = "=1.55.1", default-features = false, features = ["test-util"] }

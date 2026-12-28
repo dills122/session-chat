@@ -11,7 +11,9 @@ use private_mailbox_test::{
         wire::{self, BLOCK_BYTES},
     },
 };
-use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair, PKCS_ED25519};
+use rcgen::{
+    BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair, PKCS_ED25519, date_time_ymd,
+};
 use rustls::{
     ServerConfig,
     crypto::aws_lc_rs,
@@ -43,9 +45,21 @@ impl Holder {
         params
     }
 
+    /// Valid only from the start of one year to the start of the next.
+    fn only_in(year: i32, may_sign: bool) -> CertificateParams {
+        let mut params = Self::params(may_sign);
+        params.not_before = date_time_ymd(year, 1, 1);
+        params.not_after = date_time_ymd(year + 1, 1, 1);
+        params
+    }
+
     /// Signed by itself.
     fn root() -> Self {
-        let (params, key) = (Self::params(true), new_key());
+        Self::root_with(Self::params(true))
+    }
+
+    fn root_with(params: CertificateParams) -> Self {
+        let key = new_key();
         let certificate = params.self_signed(&key).unwrap().der().clone();
         Self {
             params,
@@ -55,7 +69,11 @@ impl Holder {
     }
 
     fn sign(&self, may_sign: bool) -> Self {
-        let (params, key) = (Self::params(may_sign), new_key());
+        self.sign_with(Self::params(may_sign))
+    }
+
+    fn sign_with(&self, params: CertificateParams) -> Self {
+        let key = new_key();
         let issuer = Issuer::from_params(&self.params, &self.key);
         let certificate = params.signed_by(&key, &issuer).unwrap().der().clone();
         Self {
@@ -154,7 +172,7 @@ async fn only_a_complete_chain_with_the_identity_is_accepted() {
     let good = Some(TestError::Closed);
     let bad = Some(TestError::Identity);
     let four = [&four_session, &four_online, &below_operator, &operator];
-    let cases: [(&str, &Holder, &[&Holder], &Option<TestError>); 17] = [
+    let cases: [(&str, &Holder, &[&Holder], &Option<TestError>); 18] = [
         ("two", &offline, &[&direct, &offline], &good),
         ("three", &offline, &[&session, &online, &offline], &good),
         ("four", &below_operator, &four, &good),
@@ -214,6 +232,87 @@ async fn only_a_complete_chain_with_the_identity_is_accepted() {
             &offline,
             &[&direct.sign(false), &direct, &offline],
             &bad,
+        ),
+        ("a leaf that may sign", &offline, &[&online, &offline], &bad),
+    ];
+    for (name, expected, chain, outcome) in cases {
+        let result = meet(expected, chain, &chain[0].key, &[b"smp/1"]).await;
+        assert_eq!(result, *outcome, "{name}");
+    }
+}
+
+/// A wrong date is not called a wrong server, because the clock of this computer can
+/// be the reason. The connection is refused all the same.
+#[tokio::test]
+async fn certificates_with_other_dates_are_refused_except_the_last_one() {
+    let (past, future) = (2001, 2090);
+    let offline = Holder::root();
+    let online = offline.sign(true);
+    let old_leaf = offline.sign_with(Holder::only_in(past, false));
+    let new_leaf = offline.sign_with(Holder::only_in(future, false));
+    let old_online = offline.sign_with(Holder::only_in(past, true));
+    let below_old_online = old_online.sign(false);
+    let stranger = Holder::root();
+    let strange_old_leaf = stranger.sign_with(Holder::only_in(past, false));
+
+    let old_offline = Holder::root_with(Holder::only_in(past, true));
+    let below_old_offline = old_offline.sign(false);
+    let operator = Holder::root();
+    let old_below_operator = operator.sign_with(Holder::only_in(past, true));
+    let four_online = old_below_operator.sign(true);
+    let four_session = four_online.sign(false);
+    let four = [&four_session, &four_online, &old_below_operator, &operator];
+
+    let good = Some(TestError::Closed);
+    let bad = Some(TestError::Identity);
+    let old = Some(TestError::Protocol(
+        "a certificate has expired, or this computer's clock is wrong, \
+         so we cannot tell whether this is the expected server",
+    ));
+    let new = Some(TestError::Protocol(
+        "a certificate is not valid yet, or this computer's clock is wrong, \
+         so we cannot tell whether this is the expected server",
+    ));
+    let cases: [(&str, &Holder, &[&Holder], &Option<TestError>); 8] = [
+        ("old leaf", &offline, &[&old_leaf, &offline], &old),
+        ("new leaf", &offline, &[&new_leaf, &offline], &new),
+        (
+            "old middle",
+            &offline,
+            &[&below_old_online, &old_online, &offline],
+            &old,
+        ),
+        // The dates are read before the signature. So an impostor can get this answer
+        // too, and it must not say that the server is the right one.
+        (
+            "old leaf of a stranger",
+            &offline,
+            &[&strange_old_leaf, &offline],
+            &old,
+        ),
+        // Without the identity, the dates do not matter.
+        ("another server", &online, &[&old_leaf, &offline], &bad),
+        // On record: the dates of the last certificate are not checked. A server that
+        // keeps an expired offline certificate still works, and so does a card that
+        // names it.
+        (
+            "old offline certificate, last",
+            &old_offline,
+            &[&below_old_offline, &old_offline],
+            &good,
+        ),
+        // Below an operator's certificate it is not the last one.
+        (
+            "old offline certificate, third of four",
+            &old_below_operator,
+            &four,
+            &old,
+        ),
+        (
+            "a good one",
+            &offline,
+            &[&online.sign(false), &online, &offline],
+            &good,
         ),
     ];
     for (name, expected, chain, outcome) in cases {
@@ -326,11 +425,16 @@ async fn only_the_right_answer_counts() {
     assert_eq!(no, Err(TestError::Refused("AUTH".to_owned())));
 
     type Lie = fn(&[u8], &[u8]) -> Vec<u8>;
-    let lies: [(&str, Lie); 9] = [
+    let lies: [(&str, Lie); 11] = [
         ("another command", |_, queue| answer(&[2; 24], queue, b"OK")),
         ("another mailbox", |id, _| answer(id, &[6; 24], b"OK")),
         ("almost OK", |id, queue| answer(id, queue, b"OK ")),
         ("another word", |id, queue| answer(id, queue, b"PONG")),
+        // A fault inside the server can come after it stored the message.
+        ("a fault", |id, queue| answer(id, queue, b"ERR INTERNAL")),
+        ("a fault of its storage", |id, queue| {
+            answer(id, queue, b"ERR STORE invented reason")
+        }),
         ("an error for nobody", |_, queue| {
             answer(b"", queue, b"ERR BLOCK")
         }),

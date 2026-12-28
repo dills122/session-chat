@@ -52,6 +52,17 @@ pub(super) fn settings(identity: [u8; 32]) -> Result<ClientConfig, TestError> {
 pub(super) fn why_no_tls(error: &io::Error) -> TestError {
     let error = error.get_ref().and_then(|error| error.downcast_ref());
     match error {
+        // An impostor can cause these two as well, with a certificate that it dated so.
+        Some(rustls::Error::InvalidCertificate(CertificateError::Expired)) => TestError::Protocol(
+            "a certificate has expired, or this computer's clock is wrong, \
+             so we cannot tell whether this is the expected server",
+        ),
+        Some(rustls::Error::InvalidCertificate(CertificateError::NotValidYet)) => {
+            TestError::Protocol(
+                "a certificate is not valid yet, or this computer's clock is wrong, \
+                 so we cannot tell whether this is the expected server",
+            )
+        }
         Some(rustls::Error::InvalidCertificate(_)) => TestError::Identity,
         // This is what a server with Ed448 certificates gives.
         Some(rustls::Error::AlertReceived(AlertDescription::HandshakeFailure)) => {
@@ -74,10 +85,8 @@ impl ServerCertVerifier for ExpectedServer {
         _ocsp: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        match check_chain(&self.0, leaf, above, now) {
-            Some(()) => Ok(ServerCertVerified::assertion()),
-            None => Err(CertificateError::ApplicationVerificationFailure.into()),
-        }
+        check_chain(&self.0, leaf, above, now)?;
+        Ok(ServerCertVerified::assertion())
     }
 
     fn verify_tls12_signature(
@@ -106,23 +115,27 @@ impl ServerCertVerifier for ExpectedServer {
 }
 
 /// `above` is what the server sent after `leaf`. Every certificate must be signed by
-/// the next one, and the server's offline certificate must have the identity.
+/// the next one, and the server's offline certificate must have the identity. The dates
+/// of the last certificate are not checked, because the library takes it as given. That
+/// is the offline certificate, except in a chain of four.
 fn check_chain(
     identity: &[u8; 32],
     leaf: &CertificateDer<'_>,
     above: &[CertificateDer<'_>],
     now: UnixTime,
-) -> Option<()> {
+) -> Result<(), CertificateError> {
+    let refused = || CertificateError::ApplicationVerificationFailure;
     // The offline certificate is the last one, except in a chain of four. There
     // the certificate of an operator with several servers comes after it.
     let offline = match above {
         [offline] | [_, offline] | [_, offline, _] => offline,
-        _ => return None,
+        _ => return Err(refused()),
     };
     if Sha256::digest(offline).as_slice() != identity {
-        return None;
+        return Err(refused());
     }
-    let (last, middle) = above.split_last()?;
+    let (last, middle) = above.split_last().ok_or_else(refused)?;
+    let anchor = anchor_from_trusted_cert(last).map_err(|_| refused())?;
     // The library may leave out a certificate that it does not need. We do not.
     let uses_every_one = |path: &webpki::VerifiedPath<'_>| {
         let used = path.intermediate_certificates().map(|used| used.der());
@@ -131,16 +144,20 @@ fn check_chain(
             .ok_or(webpki::Error::UnknownIssuer)
     };
     EndEntityCert::try_from(leaf)
-        .ok()?
+        .map_err(|_| refused())?
         .verify_for_usage(
             &[ED25519],
-            &[anchor_from_trusted_cert(last).ok()?],
+            &[anchor],
             middle,
             now,
             KeyUsage::server_auth(),
             None,
             Some(&uses_every_one),
         )
-        .ok()
         .map(|_| ())
+        .map_err(|error| match error {
+            webpki::Error::CertExpired { .. } => CertificateError::Expired,
+            webpki::Error::CertNotValidYet { .. } => CertificateError::NotValidYet,
+            _ => refused(),
+        })
 }

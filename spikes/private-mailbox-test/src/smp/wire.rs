@@ -220,6 +220,7 @@ pub(super) enum Kind {
     /// Anyone may write to it, and nobody can lock it.
     Contact,
     /// The first visitor may lock it. Only a test uses this.
+    #[cfg_attr(not(feature = "test-commands"), allow(dead_code))]
     Messaging,
 }
 
@@ -335,7 +336,9 @@ pub fn send_command(body: &[u8]) -> Vec<u8> {
     [b"SEND F ", body].concat()
 }
 
-/// Locks `object` once more, to the mailbox's own key, with a new sender key.
+/// Locks `object` once more, to the mailbox's own key, with a new sender key. The
+/// library does not clear all of the sender's secret key, so it can stay in memory for
+/// a while.
 pub fn lock_drop_off(queue_key: &[u8; 32], object: &LockedObject) -> Result<Vec<u8>, TestError> {
     let sender = SecretKey::generate(&mut OsRng);
     let nonce = SalsaBox::generate_nonce(&mut OsRng);
