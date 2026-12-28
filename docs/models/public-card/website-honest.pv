@@ -1,0 +1,10 @@
+(* Scenario 1: the website is honest. The guest typed the short address and
+   gets one of the host's real cards, old or new. Run with
+   -lib primitives -lib bindings -lib protocol. *)
+
+let Guest = get website(card: bitstring) in GuestShort(card).
+
+process
+  new skH: skey;
+  out(c, spk(skH));
+  ((! new skO: xskey; HostCard(skH, skO)) | (! Guest))

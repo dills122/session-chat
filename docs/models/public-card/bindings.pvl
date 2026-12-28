@@ -1,0 +1,11 @@
+(* Public card v1 model, part 2 of 3: three bindings, as the spec has them.
+   Each deliberate break replaces this file with one where a binding is a
+   constant, which carries no information. That is the same as removing the
+   field. The rest of the model stays the same. *)
+
+(* Acceptance statement position 8: digest of the Welcome field. *)
+letfun welcomeBinding(w: bitstring) = H(w).
+(* Acceptance statement position 7: digest of the 15,000 locked bytes. *)
+letfun firstMessageBinding(x: bitstring) = H(x).
+(* First message info, last 32 bytes: digest of the chosen card mailbox. *)
+letfun mailboxBinding(mb: bitstring) = H(mb).

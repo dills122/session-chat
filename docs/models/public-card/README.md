@@ -1,0 +1,362 @@
+# Public card model
+
+**Status: proposed, not in force. Nobody outside the project has reviewed this
+model.**
+
+This folder holds a [ProVerif](https://proverif.inria.fr/) model of the
+handshake in the [public card spec](../../specs/PUBLIC_CARD_V1.md). A guest
+fetches a card, locks a first message, the host accepts, and the guest checks
+the signed answer and joins. It is task 3 of the
+[format work plan](../../plans/PUBLIC_CARD_FORMATS.md). The promises come from
+the [approved design](../../plans/PUBLIC_CARD_CHAT.md) and
+[ADR 0043](../../adr/0043-admit-a-guest-through-a-public-card.md).
+
+A result here is about this model and nothing else. "Holds" means that ProVerif
+proved the query for the model, with the simplifications listed below. It says
+nothing about a program. No program exists yet.
+
+## Results
+
+ProVerif 2.05, run on 2026-12-28. Each run took 6 to 31 seconds on an Apple
+silicon laptop, with four runs at once. Times vary by a few seconds. Every
+result matches [expected.txt](expected.txt). The numbers in brackets are the
+queries in [protocol.pvl](protocol.pvl).
+
+| Query | Website honest | Website hostile, short address | Website hostile, full address |
+| --- | --- | --- | --- |
+| First message stays secret (1) | holds | **attack found** | holds |
+| Chat key stays secret, guest's view (2) and host's view (3) | holds | **attack found** | holds |
+| Guest finishes only with the card's owner (4) | holds | **attack found** | holds |
+| One request gives at most one chat (5, 6, 7) | holds | holds | holds |
+| The host shows exactly what the guest locked, from the mailbox it chose (8) | holds | attack found | holds |
+| The "ready" that the host opens comes from that request's guest (9) | holds | attack found | holds |
+| Anyone can write a first message (10), expected | trace found | trace found | trace found |
+| Sanity: a guest and the host finish (11) and the host opens "ready" (12) | reachable | reachable | reachable |
+| Run time, seconds | 7 | 31 | 8 |
+
+The first four rows are the table in the work plan, and the results are the ones
+it expects. "Card's owner" means the owner of the address that the guest typed.
+Query 10 shows that the attacker can really post first messages: nothing proves
+who wrote one. Queries 11 and 12 show that an honest guest and the honest host
+really can finish and chat, so the other results are not empty.
+
+### The website attack
+
+ProVerif finds it with a short address and a hostile website. Steps 1 to 6
+come from the traces of queries 1 to 4, 8 and 9. Step 7 joins the two halves.
+No single query covers it.
+
+1. The host makes its card and the website receives it.
+2. The attacker makes its own card for the same site and name, with its own
+   signing key, opening key and mailboxes, signed by its own key.
+3. The guest types the short address. The website gives the guest the
+   attacker's card. C4 passes, because site and name match. C5 passes, because
+   the signature matches the key inside the card. Nothing else ties the card
+   to the host.
+4. The guest locks its first message to the attacker's opening key. The
+   attacker opens it and reads the text, the request ID, the KeyPackage and the
+   reply key (query 1).
+5. The attacker answers as if it were the host: a new group with the guest's
+   KeyPackage, and a statement signed by its own key. R2 to R8 pass, because
+   the guest checks the statement against the card that it used. The guest
+   joins a chat whose key the attacker made (queries 2 and 4).
+6. The attacker writes to the real host through the real card, with the
+   guest's request ID and text but its own KeyPackage, reply key and mailbox.
+   The host accepts. The attacker opens the answer and the Welcome and joins the
+   host's chat (queries 3, 8 and 9).
+7. The attacker passes messages between the two chats. Both people see a
+   normal chat, and the attacker reads all of it.
+
+The full address stops this at C6. The attacker's card has another signing key,
+so its fingerprint differs from the one that the guest typed. The model treats
+the fingerprint as ideal: no other key has the same one.
+
+### Deliberate breaks
+
+Each break replaces [bindings.pvl](bindings.pvl) with a file in which one field
+is a constant, which is the same as removing it. The rest of the model is
+unchanged. The hostile short address column is left out, because it already
+has every attack.
+
+| Break | Website honest | Website hostile, full address |
+| --- | --- | --- |
+| [No Welcome digest](break-welcome-digest.pvl) in the statement | no attack found | no attack found |
+| [No first message digest](break-first-message-digest.pvl) in the statement | no attack found | no attack found |
+| [No mailbox digest](break-mailbox-digest.pvl) in the first message `info` | attack found on 4 and 8 | attack found on 4 and 8 |
+
+**Why the two statement digests find nothing here.** The reply key and the
+request ID travel only inside the locked first message. Only the guest and the
+card's owner know them. The answer's `info` binds the first message digest, the
+request ID and the reply key. So nobody else can lock an answer that the guest
+opens, with or without the digests in the statement. The digests matter only
+when someone else knows the reply key. The extra runs below show that case.
+
+**What the mailbox digest stops.** The mailbox operator moves the guest's first
+message into the card's other mailbox, and drops the original. Without the
+digest, it opens there. The host believes that the guest wrote through the other
+mailbox. The guest still joins, but its view of the request differs from the
+host's (queries 4 and 8). The host chooses the kind of its own chat mailbox from
+that belief (A3). The model leaves out mailbox kinds, so it cannot show what
+the wrong belief leads to.
+
+### Extra runs: a stolen opening key
+
+[opening-key-stolen.pv](opening-key-stolen.pv) gives the attacker every card's
+opening key as soon as it is made. This is key theft, which the main model
+leaves out. The website is honest and the address is short.
+
+| Bindings | 1 | 2 | 3 | 4 | 8 | 9 | Run time, seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| As in the spec | attack | holds | attack | **holds** | attack | attack | 22 |
+| No Welcome digest | attack | holds | attack | holds | attack | attack | 17 |
+| No first message digest | attack | holds | attack | **attack** | attack | attack | 26 |
+
+Queries 5, 6 and 7 hold in all three runs. The thief reads first messages, and
+can write to the host with a guest's request ID. That is what the spec says.
+With every binding in place, the guest still finishes only with the card's
+owner (query 4). This agrees with the spec's claim that such a thief "cannot
+sign, and fails R4".
+
+Without the first message digest, query 4 fails like this:
+
+1. The guest writes a request. The thief opens it with the stolen key.
+2. The mailbox operator drops it. The thief writes its own request to the host,
+   with the guest's KeyPackage, its own request ID, text, reply key and mailbox.
+3. The host accepts. Its Welcome is locked to the guest's init key, and its
+   statement names the guest's member key.
+4. The thief opens the answer with its own reply key. It locks the same Welcome
+   and statement again, to the guest's reply key, with the `info` of the
+   guest's request.
+5. The guest's checks pass, and it joins the host's chat. The host has seen
+   the thief's text, not the guest's.
+
+The thief cannot read this chat. But the two people disagree about which
+request was accepted. With the digest, step 5 fails at R4.
+
+Without the Welcome digest, still nothing is found. To pair a statement for
+this request with another Welcome, someone has to read that statement first.
+It travels only in the answer, locked to the guest's reply key. MLS also ties
+the group to the host's member key that the statement names, through the
+GroupInfo signature. So in this model the Welcome digest adds no binding that
+is not already there. The model does not look at theft of the guest's own keys.
+
+## How to run
+
+### The tool
+
+The runs use ProVerif 2.05, built in a container without network access. The
+source is not part of this repository.
+
+1. Download `https://proverif.inria.fr/proverif2.05.tar.gz` (980,879 bytes).
+   Its SHA-256 must be
+   `4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4`.
+2. Put it in an empty folder with this `Dockerfile`:
+
+   ```Dockerfile
+   FROM alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+   RUN apk add --no-cache ocaml ocaml-findlib musl-dev
+   COPY proverif2.05.tar.gz /src/
+   RUN --network=none cd /src \
+    && echo "4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4  proverif2.05.tar.gz" | sha256sum -c - \
+    && tar -xzf proverif2.05.tar.gz && cd proverif2.05 && ./build -nointeract \
+    && install -m 755 proverif /usr/local/bin/proverif
+   RUN adduser -D model
+   USER model
+   WORKDIR /model
+   ENTRYPOINT ["proverif"]
+   ```
+
+3. Run `docker build -t session-chat-proverif:2.05 .` in that folder. The
+   `--network=none` step needs BuildKit, which recent Docker uses by default.
+
+The Alpine packages are not pinned to versions. The image used here had Alpine
+3.25.1 on arm64, `ocaml` 4.14.5-r0, `ocaml-findlib` 1.9.8-r0 and `musl-dev`
+1.2.6-r7.
+
+### The runs
+
+From the repository root, run every scenario and break, and compare with
+[expected.txt](expected.txt):
+
+```sh
+sh docs/models/public-card/run.sh
+```
+
+It runs four at a time, each in its own container without network, with a
+time limit of 1,800 seconds. It fails if any result differs, if a run gives no
+result or the wrong number of results, or if a run stops early or runs out of
+time. "Cannot be proved" is never expected, so it fails too. It prints where it
+kept the full ProVerif output. `PROVERIF_IMAGE`, `PROVERIF_TIME_LIMIT` and
+`PROVERIF_JOBS` change its settings.
+
+One run by hand, for example the hostile website with a short address:
+
+```sh
+docker run --rm --init --network none \
+  -v "$PWD/docs/models/public-card:/model:ro" session-chat-proverif:2.05 \
+  -lib primitives -lib bindings -lib protocol website-hostile-short.pv
+```
+
+For a break, replace `bindings` with the name of a break file, without `.pvl`.
+
+## Files
+
+| File | What it holds |
+| --- | --- |
+| [primitives.pvl](primitives.pvl) | Types, ideal signatures, HPKE, digests and MLS parts, labels and fixed values |
+| [bindings.pvl](bindings.pvl) | The three bindings that the breaks remove, as the spec has them |
+| `break-*.pvl` | The same file with one binding removed |
+| [protocol.pvl](protocol.pvl) | Events, the accept-once assumption, host, guest and the 12 queries |
+| [website-honest.pv](website-honest.pv) | The guest gets one of the host's real cards |
+| [website-hostile-short.pv](website-hostile-short.pv) | The attacker gives the guest any card. The guest typed the short address. |
+| [website-hostile-full.pv](website-hostile-full.pv) | The same, but the guest typed the full address |
+| [opening-key-stolen.pv](opening-key-stolen.pv) | Extra: honest website, but the attacker has every opening key |
+| [expected.txt](expected.txt) | The expected result of every query in every run |
+| [run.sh](run.sh) | Runs everything and compares |
+
+The brief named one file, `public-card.pv`. One file could not hold three
+website situations and three breaks without copies, so the model is split as
+above.
+
+## How the model works
+
+**Parties.** One honest host with one signing key makes any number of cards.
+Each card has a new opening key and two new mailboxes, as after a renewal. Any
+number of honest guests each type the honest host's address and make one
+request. Guests hold no lasting key, so a guest that writes to another host
+shares nothing with these guests. The attacker plays every other guest and
+every dishonest host itself, with its own keys and cards.
+
+**Attacker.** It runs the network and every mailbox. It can drop, delay, repeat
+and move objects, and write its own first messages and answers from public
+values. In the hostile scenarios it also chooses the card that each guest
+fetches: any card it can make, or any real card, old or new. In the honest
+scenario the guest gets one of the host's real cards.
+
+**Steps.** The host and the guest follow the spec's checks in order, as far as
+the field tables below show. The host accepts every message that passes the
+modelled checks, which gives the attacker the most to work with. The guest picks the card
+mailbox that the attacker names. After joining, the guest sends one "ready" to
+the host's chat mailbox, and the host opens it.
+
+**Ideal cryptography.** A signature is valid only from the private key. An
+HPKE seal opens only with the private key and exactly the same `info`, and
+anyone with the public key can make one. A digest has no collisions. The
+fingerprint is ideal, although the real one has 120 bits. MLS is one chat key
+that the host makes and locks in the Welcome to the KeyPackage's init key. The
+Welcome also carries the GroupInfo signature by the host's member key, over the
+group ID, epoch, both member keys and a value derived from the chat key.
+
+**Accept once.** H9 refuses a request ID or init key that is already in a
+record, and the record is saved in the same step. ProVerif cannot check "not
+in a record" itself. In its analysis, the else branch of a table lookup can
+always run. So the model states H9 as an assumption, with two restrictions: no
+trace records one request ID twice, or one init key twice. A trace in which the
+host would record a repeat is left out. In a real app that repeat is refused,
+and nothing follows from it. Queries 5 and 6 then check that nothing else in
+the protocol lets one recorded request lead to two acceptances. The assumption
+needs a store that checks and writes in one step and never rolls back. It also
+needs records to stay as long as a message could arrive. The model has no
+time, so its records never expire.
+
+**One input, one message.** The model sets ProVerif's `preciseActions`, so that
+each input in one run of a process receives one message. Without it, the
+analysis lets one guest receive two answers, and query 7 cannot be proved in
+the hostile short address scenario.
+
+## Field by field
+
+"Fixed" means one constant stands for the fixed leading positions of an object.
+Where the spec refuses a value that the model has no way to express, such as a
+wrong length, that check is left out.
+
+### Card
+
+| Position | Field | In the model |
+| ---: | --- | --- |
+| 0–6 | Version, type, suites, mode, application, transport | Simplified: one constant |
+| 7, 8 | Site, name | Modelled: the honest host's constants. C4 compares them. |
+| 9 | Signing key | Modelled. C5 checks the signature with it. C6 compares its fingerprint. |
+| 10 | Opening key | Modelled, new for every card |
+| 11 | Mailboxes | Simplified: exactly two, each an opaque public value |
+| 12, 13 | Start, end | Modelled as public values in the signed card. Time checks left out. |
+| 14 | Signature | Modelled, with the card label |
+| — | Card digest | Modelled: digest of the whole card |
+
+### First message
+
+| Position | Field | In the model |
+| ---: | --- | --- |
+| 0–4 | Version, type, mode, application, transport | Simplified: one constant |
+| 5 | Card digest | Modelled. H4 compares it. |
+| 6 | Request ID | Modelled, new for every request. Its H9 repeat check is the assumption above. |
+| 7 | KeyPackage | Simplified, see MLS below |
+| 8 | Text | Modelled as a new secret value. Text rules left out. |
+| 9 | Guest's chat mailbox | Modelled as an opaque public value. Address and kind rules left out. |
+| 10 | Reply key | Modelled. The X25519 rule is left out. |
+| 11, 12 | Issue and end time | Modelled as public values. H8 checks that they equal the KeyPackage's. Time checks left out. |
+| — | Locked object | Modelled as one HPKE seal. Size and padding left out. |
+| — | First message digest | Modelled: digest of the locked object |
+
+### Answer and statement
+
+| Position | Field | In the model |
+| ---: | --- | --- |
+| Answer 0–3 | Version, type, application, transport | Simplified: one constant |
+| Answer 4 | Welcome | Modelled, see MLS below |
+| Answer 5 | Statement | Modelled |
+| Statement 0–5 | Version, type, suite, mode, application, transport | Simplified: one constant |
+| 6 | Card digest | Modelled. R4 compares it. |
+| 7 | First message digest | Modelled. R4 compares it. Break 2 removes it. |
+| 8 | Welcome digest | Modelled. R4 compares it. Break 1 removes it. |
+| 9 | Group ID | Modelled. R8 compares it. The all-zeros rule is left out. |
+| 10 | Epoch | Modelled as the constant 1, compared in R5 and R8 |
+| 11 | Host's member signature key | Modelled. R5 refuses the guest's own key and the card's signing key. R8 compares it. The decoding rules are left out. |
+| 12 | Guest's member signature key | Modelled. R5 and R8 compare it with the guest's own key. |
+| 13 | Host's chat mailbox | Modelled as an opaque public value. R5 refuses the guest's own mailbox. Kind rules left out. |
+| 14 | Reader key | Modelled. R5 refuses the guest's own reply key. The X25519 rule is left out. |
+| 15 | End time | Modelled. R5 compares it with the request's end time. Time checks left out. |
+| 16 | Signature | Modelled, by the card's signing key with the statement label |
+
+### HPKE `info`
+
+| Object | Items | In the model |
+| --- | --- | --- |
+| First message | Label, common part, card digest, opening key, mailbox digest | All modelled. The common part is one constant. Break 3 removes the mailbox digest. |
+| Answer | Label, common part, card digest, first message digest, request ID, reply key | All modelled |
+| Chat object | Label, common part, group ID, reader key of the receiving mailbox | All modelled |
+| All | Empty `aad`, base mode, suite | Left out: the ideal seal has no `aad`, mode or suite |
+
+### MLS
+
+| Part | In the model |
+| --- | --- |
+| KeyPackage | Simplified: init key, member signature key, start and end, signed by the member key. H8 checks the signature and the times. Encryption key, credential, capabilities, extensions and the other H8 rules are left out. |
+| Welcome | Simplified: group ID, epoch 1, chat key, both member keys and the GroupInfo signature, locked to the init key |
+| Group check (R8) | Modelled for group ID, epoch, both member keys and the GroupInfo signature. Two members by construction. Lifetimes, capabilities and extensions left out. |
+| Chat object | Simplified: the guest's "ready" only, with an envelope ID, the group ID and the guest's member signature, under the chat key and the reader key. Expiry, sequence numbers, repeats, other kinds and the host's messages are left out. |
+
+### Checks left out entirely
+
+C0 (reading the address), C1 and C2 (two fetches), C7 (card dates), C8 (X25519
+rule), C9 (lists), C10 and every rule about mailbox kinds, S4 and S5 (the wait),
+H1 (size), H5 (dates), H6 (text), A0, A2, the host's own fetch of its card (W1
+to W4), retries, restarts and the limits of 200 and 100,000.
+
+## What the model leaves out
+
+- Timing: when objects are sent, how long a step waits, and what timing shows
+  to someone watching.
+- Sizes: the 15,000-byte object, padding, and every length limit.
+- Real MLS. MLS here is one chat key and a few signatures.
+- Real HPKE, Ed25519, SHA-256 and the 120-bit fingerprint. All are ideal.
+- Clocks: every start, end and expiry check, and clocks that differ.
+- Storage: atomic saves, restarts and records that expire. Accept once is an
+  assumption, described above.
+- Key theft, except in the extra runs.
+- Denial of service: floods, full mailboxes and dropped objects. The attacker
+  can always stop a chat from starting.
+- Vouch lists, the warning shown with a short address, mailbox kinds, Tor and
+  anything about who can see whom.
+- Whether a program matches the spec. No program exists yet.
+- Review. Nobody outside the project has reviewed this model.

@@ -1,0 +1,30 @@
+# Expected ProVerif results for run.sh. Proposed, not in force.
+#
+# One line per run: scenario, binding file, then the result of queries 1 to
+# 12 in protocol.pvl, in order. "true" means ProVerif proved the query.
+# "false" means it found a trace: an attack, or, for queries 10 to 12, the
+# expected trace. "cannot be proved" is never expected.
+#
+# Queries: 1 first message secret, 2 chat key secret (guest), 3 chat key
+# secret (host), 4 guest finishes only with the card's owner, 5 one request ID
+# accepted once, 6 one init key accepted once, 7 one request joined once,
+# 8 host shows what the guest locked, 9 host's "ready" comes from that guest,
+# 10 nothing proves who wrote (expected false), 11 and 12 sanity: a guest and
+# the host finish and chat (expected false, that is, reachable).
+#
+# scenario             bindings                    1     2     3     4     5    6    7    8     9     10    11    12
+website-honest         bindings                    true  true  true  true  true true true true  true  false false false
+website-hostile-short  bindings                    false false false false true true true false false false false false
+website-hostile-full   bindings                    true  true  true  true  true true true true  true  false false false
+website-honest         break-welcome-digest        true  true  true  true  true true true true  true  false false false
+website-hostile-full   break-welcome-digest        true  true  true  true  true true true true  true  false false false
+website-honest         break-first-message-digest  true  true  true  true  true true true true  true  false false false
+website-hostile-full   break-first-message-digest  true  true  true  true  true true true true  true  false false false
+website-honest         break-mailbox-digest        true  true  true  false true true true false true  false false false
+website-hostile-full   break-mailbox-digest        true  true  true  false true true true false true  false false false
+#
+# Extra scenario, outside the brief's table: the attacker has every opening
+# key (key theft). These rows were written down before the first run.
+opening-key-stolen     bindings                    false true  false true  true true true false false false false false
+opening-key-stolen     break-welcome-digest        false true  false true  true true true false false false false false
+opening-key-stolen     break-first-message-digest  false true  false false true true true false false false false false

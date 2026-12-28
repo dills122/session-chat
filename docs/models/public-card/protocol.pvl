@@ -1,0 +1,257 @@
+(* Public card v1 model, part 3 of 3: events, the host, the guest and the
+   queries. Proposed, not in force. See README.md.
+   Spec: docs/specs/PUBLIC_CARD_V1.md. Check numbers (C5, H2, R4 and so on)
+   refer to its "Checks" section. *)
+
+(* Each input in one run of a process receives one message. Without this,
+   ProVerif's analysis lets one guest receive two answers and finish twice,
+   and query 7 cannot be proved in the hostile short scenario. *)
+set preciseActions = true.
+
+(* ---------- Events ---------- *)
+
+(* Arguments, in this order: card digest, card mailbox, request ID, first
+   message digest, KeyPackage init key, guest's member signature key, text,
+   guest's chat mailbox, reply key, request end time. *)
+event GuestSent(bitstring, bitstring, bitstring, bitstring, xpkey, pkey,
+  bitstring, bitstring, xpkey, bitstring).
+event HostReceived(bitstring, bitstring, bitstring, bitstring, xpkey, pkey,
+  bitstring, bitstring, xpkey, bitstring).
+
+(* The same ten, then group ID, chat key, host's member signature key,
+   host's chat mailbox, reader key of that mailbox. *)
+event HostAccepted(bitstring, bitstring, bitstring, bitstring, xpkey, pkey,
+  bitstring, bitstring, xpkey, bitstring,
+  bitstring, key, pkey, bitstring, xpkey).
+event GuestFinished(bitstring, bitstring, bitstring, bitstring, xpkey, pkey,
+  bitstring, bitstring, xpkey, bitstring,
+  bitstring, key, pkey, bitstring, xpkey).
+
+(* The host opened the guest's "ready": request ID, group ID, chat key. *)
+event HostSawJoin(bitstring, bitstring, key).
+
+(* H9 and the save after it: request ID, init key, a fresh value. *)
+event Recorded(bitstring, xpkey, bitstring).
+
+(* ---------- Accept once ----------
+   H9 refuses a first message whose request ID or init key is already in a
+   record, and the record is saved in the same step. ProVerif cannot test
+   "not seen before" itself: in its analysis the else branch of a table
+   lookup can always run. So these two restrictions state it as an
+   assumption: no trace records one request ID twice, or one init key twice.
+   A repeat that H9 would refuse therefore never gets past H9. *)
+restriction r: bitstring, i1: xpkey, i2: xpkey, n1: bitstring, n2: bitstring;
+  event(Recorded(r, i1, n1)) && event(Recorded(r, i2, n2)) ==> n1 = n2.
+restriction r1: bitstring, r2: bitstring, i: xpkey, n1: bitstring, n2: bitstring;
+  event(Recorded(r1, i, n1)) && event(Recorded(r2, i, n2)) ==> n1 = n2.
+
+(* The honest website: the cards that the host published. *)
+table website(bitstring).
+
+(* ---------- Host ---------- *)
+
+(* One request that arrives in card mailbox mb. *)
+let HostRequest(skS: skey, cd: bitstring, skO: xskey, mb: bitstring) =
+  in(c, x: bitstring);
+  (* H2: this card's opening key and info, with this mailbox's digest. *)
+  let fmpt = open(skO, (L_FM, COMMON, cd, xpk(skO), mailboxBinding(mb)), x) in
+  (* H3, H4: fixed values and this card's digest. *)
+  let (=FM_FIXED, =cd, r: bitstring, kp: bitstring, text: bitstring,
+       gmb: bitstring, rpk: xpkey, issue: bitstring, endT: bitstring) = fmpt in
+  (* H8: KeyPackage signature, and its start and end equal the message's. *)
+  let (kpBody: bitstring, kpSig: bitstring) = kp in
+  let (ipk: xpkey, gmpk: pkey, kpStart: bitstring, kpEnd: bitstring) = kpBody in
+  if checksign(kpSig, gmpk, (L_KP, kpBody)) then
+  if kpStart = issue && kpEnd = endT then
+  (* H9 and the save. *)
+  new rec: bitstring;
+  event Recorded(r, ipk, rec);
+  let fmd = H(x) in
+  event HostReceived(cd, mb, r, fmd, ipk, gmpk, text, gmb, rpk, endT);
+  (* A1: a person accepts. A3: chat mailbox and reader key. *)
+  new hmb: bitstring;
+  new rdSk: xskey;
+  out(c, hmb);
+  (* A4: new member identity and group, one Add of the exact KeyPackage. *)
+  new hmSk: skey;
+  new gid: bitstring;
+  new k: key;
+  let hmpk = spk(hmSk) in
+  let rdpk = xpk(rdSk) in
+  let gisig = sign(hmSk, (L_GI, gid, EPOCH1, hmpk, gmpk, conf(k))) in
+  new e1: nonce;
+  let welcome = seal(ipk, L_WELCOME, (gid, EPOCH1, k, hmpk, gmpk, gisig), e1) in
+  (* A5: the statement, signed with the card's signing key, and one answer. *)
+  let stmtBody = (STMT_FIXED, cd, firstMessageBinding(x), welcomeBinding(welcome),
+                  gid, EPOCH1, hmpk, gmpk, hmb, rdpk, endT) in
+  let stmt = (stmtBody, sign(skS, (L_STMT, stmtBody))) in
+  new e2: nonce;
+  let ans = seal(rpk, (L_ANS, COMMON, cd, fmd, r, rpk), (ANS_FIXED, welcome, stmt), e2) in
+  (* A6: the "used" mark. A7: drop off in the guest's mailbox. *)
+  event HostAccepted(cd, mb, r, fmd, ipk, gmpk, text, gmb, rpk, endT,
+                     gid, k, hmpk, hmb, rdpk);
+  out(c, (gmb, ans));
+  (* M2, M3, M6 and M7 for the guest's "ready". *)
+  in(c, obj: bitstring);
+  let (=ENV_FIXED, envId: bitstring, payload: bitstring) =
+    open(rdSk, (L_CHAT, COMMON, gid, rdpk), obj) in
+  let (=gid, =READY, msig: bitstring) = mdec(k, payload) in
+  if checksign(msig, gmpk, (L_MSG, gid, READY)) then
+  event HostSawJoin(r, gid, k).
+
+(* One card. Each card has a new opening key skO, made by the caller, and
+   two new mailboxes. The signing key stays, so many cards share it, as after
+   a renewal. *)
+let HostCard(skS: skey, skO: xskey) =
+  new mb1: bitstring;
+  new mb2: bitstring;
+  new cstart: bitstring;
+  new cend: bitstring;
+  let cardBody = (CARD_FIXED, SITE, NAME, spk(skS), xpk(skO), (mb1, mb2), cstart, cend) in
+  let card = (cardBody, sign(skS, (L_CARD, cardBody))) in
+  insert website(card);
+  out(c, card);
+  ((! HostRequest(skS, H(card), skO, mb1)) | (! HostRequest(skS, H(card), skO, mb2))).
+
+(* ---------- Guest ---------- *)
+
+(* S1 to S6, then R1 to R8, then "ready", for one checked card. *)
+let GuestWrite(card: bitstring, cpk: pkey, opk: xpkey, cmb1: bitstring, cmb2: bitstring) =
+  let cd = H(card) in
+  (* S1: the person picks one of the card's mailboxes. *)
+  in(c, cmb: bitstring);
+  if cmb = cmb1 || cmb = cmb2 then
+  (* S2: a new chat mailbox, on a server that the attacker runs. *)
+  new gmb: bitstring;
+  out(c, gmb);
+  (* S3: request ID, member identity, KeyPackage, reply key, text. *)
+  new r: bitstring;
+  new gmSk: skey;
+  new iSk: xskey;
+  new rSk: xskey;
+  new issue: bitstring;
+  new endT: bitstring;
+  out(c, (issue, endT));
+  new firstText: bitstring;
+  let ipk = xpk(iSk) in
+  let gmpk = spk(gmSk) in
+  let rpk = xpk(rSk) in
+  let kpBody = (ipk, gmpk, issue, endT) in
+  let kp = (kpBody, sign(gmSk, (L_KP, kpBody))) in
+  let fmpt = (FM_FIXED, cd, r, kp, firstText, gmb, rpk, issue, endT) in
+  new e: nonce;
+  let x = seal(opk, (L_FM, COMMON, cd, opk, mailboxBinding(cmb)), fmpt, e) in
+  let fmd = H(x) in
+  event GuestSent(cd, cmb, r, fmd, ipk, gmpk, firstText, gmb, rpk, endT);
+  out(c, (cmb, x));
+  (* R2: the reply key and this request's answer info. R3: fixed values. *)
+  in(c, ans: bitstring);
+  let (=ANS_FIXED, welcome: bitstring, stmt: bitstring) =
+    open(rSk, (L_ANS, COMMON, cd, fmd, r, rpk), ans) in
+  let (stmtBody: bitstring, ssig: bitstring) = stmt in
+  (* R4: card, first message and Welcome digests, and R5: epoch, own
+     member key, end time. *)
+  let (=STMT_FIXED, =cd, =firstMessageBinding(x), =welcomeBinding(welcome),
+       gid: bitstring, =EPOCH1, hmpk: pkey, =gmpk, hmb: bitstring, rdpk: xpkey,
+       =endT) = stmtBody in
+  (* R4: the signature, by the card's signing key. *)
+  if checksign(ssig, cpk, (L_STMT, stmtBody)) then
+  (* R5: the inequalities of positions 11, 13 and 14. *)
+  if hmpk <> gmpk && hmpk <> cpk && hmb <> gmb && rdpk <> rpk then
+  (* R7: open the Welcome with the init key, the one join attempt. *)
+  let (=gid, =EPOCH1, k: key, =hmpk, =gmpk, gisig: bitstring) =
+    open(iSk, L_WELCOME, welcome) in
+  (* R8: leaf 0 signed the GroupInfo, members equal positions 11 and 12. *)
+  if checksign(gisig, hmpk, (L_GI, gid, EPOCH1, hmpk, gmpk, conf(k))) then
+  event GuestFinished(cd, cmb, r, fmd, ipk, gmpk, firstText, gmb, rpk, endT,
+                      gid, k, hmpk, hmb, rdpk);
+  (* "ready", number 0, to the host's chat mailbox. *)
+  new envId: bitstring;
+  new e3: nonce;
+  let msg = menc(k, (gid, READY, sign(gmSk, (L_MSG, gid, READY)))) in
+  out(c, (hmb, seal(rdpk, (L_CHAT, COMMON, gid, rdpk), (ENV_FIXED, envId, msg), e3))).
+
+(* Card checks C3, C4 and C5, for a short address: the site and name that the
+   guest typed, and a valid signature by the key inside the card. *)
+let GuestShort(card: bitstring) =
+  let (cardBody: bitstring, csig: bitstring) = card in
+  let (=CARD_FIXED, =SITE, =NAME, cpk: pkey, opk: xpkey,
+       (cmb1: bitstring, cmb2: bitstring), cstart: bitstring, cend: bitstring) = cardBody in
+  if checksign(csig, cpk, (L_CARD, cardBody)) then
+  GuestWrite(card, cpk, opk, cmb1, cmb2).
+
+(* The same, plus C6 for a full address: the fingerprint that the guest typed. *)
+let GuestFull(card: bitstring, typedFp: bitstring) =
+  let (cardBody: bitstring, csig: bitstring) = card in
+  let (=CARD_FIXED, =SITE, =NAME, cpk: pkey, opk: xpkey,
+       (cmb1: bitstring, cmb2: bitstring), cstart: bitstring, cend: bitstring) = cardBody in
+  if checksign(csig, cpk, (L_CARD, cardBody)) then
+  if fp(cpk) = typedFp then
+  GuestWrite(card, cpk, opk, cmb1, cmb2).
+
+(* ---------- Queries ----------
+   Every guest in a scenario typed the honest host's address. The attacker
+   plays every other guest and host itself: it can make its own cards, keys
+   and first messages from public values. The run script names each result
+   by its position, so keep this order. *)
+
+(* 1. First message stays secret. *)
+query secret firstText.
+
+query cd: bitstring, cmb: bitstring, r: bitstring, fmd: bitstring, ik: xpkey,
+      gm: pkey, t: bitstring, gmb: bitstring, rk: xpkey, et: bitstring,
+      gid: bitstring, k: key, hm: pkey, hmb: bitstring, rd: xpkey,
+      cd2: bitstring, cmb2: bitstring, r2: bitstring, fmd2: bitstring, ik2: xpkey,
+      gm2: pkey, t2: bitstring, gmb2: bitstring, rk2: xpkey, et2: bitstring,
+      gid2: bitstring, k2: key, hm2: pkey, hmb2: bitstring, rd2: xpkey,
+      i: time, j: time;
+  (* 2. Chat key stays secret, seen by the guest: a chat that a guest
+     finished is not readable by the attacker. *)
+  event(GuestFinished(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))
+    && attacker(k);
+  (* 3. Chat key stays secret, seen by the host: a chat that the host made
+     for a request ID that a guest made is not readable by the attacker. *)
+  event(HostAccepted(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))
+    && event(GuestSent(cd2, cmb2, r, fmd2, ik2, gm2, t2, gmb2, rk2, et2))
+    && attacker(k);
+  (* 4. Guest finishes only with the card's owner: each finish has its own
+     acceptance by the honest host, with the same card, card mailbox, request,
+     first message, KeyPackage, text, both chat mailboxes, reader key, group
+     and chat key. *)
+  inj-event(GuestFinished(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))
+    ==> inj-event(HostAccepted(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd));
+  (* 5. One request gives at most one chat: the host accepts one request ID
+     at most once. *)
+  event(HostAccepted(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))@i
+    && event(HostAccepted(cd2, cmb2, r, fmd2, ik2, gm2, t2, gmb2, rk2, et2, gid2, k2, hm2, hmb2, rd2))@j
+    ==> i = j;
+  (* 6. The same for one KeyPackage init key. *)
+  event(HostAccepted(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))@i
+    && event(HostAccepted(cd2, cmb2, r2, fmd2, ik, gm2, t2, gmb2, rk2, et2, gid2, k2, hm2, hmb2, rd2))@j
+    ==> i = j;
+  (* 7. The same for the guest: one request, at most one joined chat. *)
+  event(GuestFinished(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))@i
+    && event(GuestFinished(cd2, cmb2, r, fmd2, ik2, gm2, t2, gmb2, rk2, et2, gid2, k2, hm2, hmb2, rd2))@j
+    ==> i = j;
+  (* 8. The host's side, as far as the spec promises it: if the host shows a
+     message with a request ID that a guest made, it shows exactly what that
+     guest locked, for the card and card mailbox that the guest chose. *)
+  event(HostReceived(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et))
+    && event(GuestSent(cd2, cmb2, r, fmd2, ik2, gm2, t2, gmb2, rk2, et2))
+    ==> event(GuestSent(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et));
+  (* 9. If the host opens "ready" in a chat that it made for such a request,
+     that guest joined that same group with the same chat key. *)
+  event(HostSawJoin(r, gid, k))
+    && event(GuestSent(cd2, cmb2, r, fmd2, ik2, gm2, t2, gmb2, rk2, et2))
+    ==> event(GuestFinished(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd));
+  (* 10. Expected false: nothing proves who wrote a first message. *)
+  event(HostReceived(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et))
+    ==> event(GuestSent(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et));
+  (* 11. Sanity, expected false (reachable): a guest and the honest host
+     finish the same chat. *)
+  event(GuestFinished(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))
+    && event(HostAccepted(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd));
+  (* 12. Sanity, expected false (reachable): the host then opens that
+     guest's "ready". *)
+  event(GuestFinished(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))
+    && event(HostSawJoin(r, gid, k)).

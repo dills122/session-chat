@@ -1,0 +1,11 @@
+(* Scenario 3: the website is hostile and the guest typed the full address,
+   with the fingerprint of the honest host's signing key. The attacker
+   chooses the card that the guest fetches. Run with
+   -lib primitives -lib bindings -lib protocol. *)
+
+let Guest(pkH: pkey) = in(c, card: bitstring); GuestFull(card, fp(pkH)).
+
+process
+  new skH: skey;
+  out(c, spk(skH));
+  ((! new skO: xskey; HostCard(skH, skO)) | (! Guest(spk(skH))))
