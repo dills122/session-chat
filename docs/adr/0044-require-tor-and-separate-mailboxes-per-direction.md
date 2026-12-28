@@ -41,12 +41,21 @@ These rules apply only to the public card profile.
    mailboxes. An adapter is bound before its first connection. A chat's network
    path and mailboxes stay the same until it ends.
 4. **A card's mailbox is separate.** It has its own binding, which does not count
-   towards those two. A guest sends a first message to one mailbox on the card.
-   If that mailbox refuses, is full or gives no clear result, the person may
-   choose to send the identical locked bytes to another mailbox on the same card.
-   The app never switches by itself. It never sends different bytes for the same
-   request. The host's app shows the message once.
-5. **Each adapter declares five facts about its mailboxes.** The app shows them in
+   towards those two.
+5. **One request belongs to one mailbox on the card.** A request is one first
+   message. A retry sends the same bytes to that same mailbox and nowhere else.
+   What the person may do next depends on the mailbox's reply:
+   - **A clear "refused" or "full".** The mailbox says that it kept nothing. The
+     person may write a new request to another mailbox on the card. A new request
+     has a new request ID, KeyPackage, chat mailbox, reply key (the key that the
+     answer is locked to) and locked bytes. The app never does this by itself.
+   - **No clear reply.** The app offers only a retry to the same mailbox. Giving up
+     and writing a new request is a separate choice. The app first warns that the
+     host may then see two messages.
+
+   The host shows one request only once, even if copies arrive through two
+   mailboxes ([ADR 0043](0043-admit-a-guest-through-a-public-card.md#repeats-and-restarts)).
+6. **Each adapter declares five facts about its mailboxes.** The app shows them in
    plain words before a mailbox is chosen.
 
 | Fact | SimpleX | Nostr |
@@ -70,7 +79,6 @@ Each change applies to this profile only.
 | [One adapter.](../specs/TRANSPORT_ABSTRACTION_V1.md#profile-bound-delivery-runtime) The runtime binds a profile to "one adapter or to one explicitly reviewed composite adapter". | One adapter for each mailbox. That is up to two for a running chat. Each card mailbox in use has its own. | The two people may choose different networks (F6) |
 | [The mailbox refuses conflicts.](../specs/TRANSPORT_ABSTRACTION_V1.md#deposit-idempotency) Reusing an ID with different bytes "MUST produce a conflict". | The receiving app finds and refuses the conflict. The mailbox need not. | Neither network checks this (F5) |
 | [Separate rights.](../specs/TRANSPORT_ABSTRACTION_V1.md#acknowledgement) The right to read alone "MUST NOT authorize deletion". Every provider must [prevent one right from giving another](../specs/TRANSPORT_ABSTRACTION_V1.md#delivery-interfaces). [SEC-003](../SECURITY_INVARIANTS.md#sec-003--authority-stays-within-its-scope) says transport "must distinguish deposit, receive and acknowledgement". | The adapter declares which rights the network really separates. Where one key both reads and deletes, the app treats them as one power. | On SimpleX one key does both. Nostr's rights differ again (F1). |
-| [Stay with the chosen operator.](../SECURITY_INVARIANTS.md#sec-007--privacy-policy-cannot-silently-weaken) SEC-007 covers retries too. The [project rules](../../AGENTS.md#security-requirements) say to retry "without changing operator". The [policy table](../plans/POLICY_BEFORE_CONTACT.md#6-retry-and-restart) allows a guest's retry only on the same route. | For a first message only, the person may choose another mailbox on the same card, as in point 4. The profile stays the same. | One full or silent mailbox could otherwise stop a stranger from reaching the host |
 
 **What does not bend:** the right to drop off never lets anyone read. On Nostr
 the app uses only relays that refuse to show a mailbox to strangers, and it tests
@@ -97,16 +105,17 @@ not use the second, a separate process for a library that opens its own.
 The contract [cannot be weakened](../specs/TRANSPORT_ABSTRACTION_V1.md#versioning-and-compatibility)
 without updating [ADR 0010](0010-use-right-specific-mailbox-capabilities.md) or
 replacing [ADR 0015](0015-bind-transport-adapters-to-versioned-profiles.md). If
-this is accepted, these change together: the contract, ADR 0010, ADR 0015,
-SEC-003, SEC-007, the project rules and the policy table. The proposed
-[ADR 0040](0040-require-a-complete-profile-for-interoperability.md#proposed-decision)
-also says that a retry stays with its operator, in point 6. It needs the same
-exception.
+this is accepted, these change together: the contract, ADR 0010, ADR 0015 and
+SEC-003.
 
 ## Rules that stay
 
 - The app never tries one adapter after another until one works. In a chat, two
   adapters serve two directions. They are not two paths for one message.
+- A retry never changes operator, as the
+  [project rules](../../AGENTS.md#security-requirements) and
+  [SEC-007](../SECURITY_INVARIANTS.md#sec-007--privacy-policy-cannot-silently-weaken)
+  require.
 - Locked bytes are identical through every adapter.
 - Messages may be lost, late, repeated or out of order. The app checks for this
   and never relies on the mailbox.
@@ -123,8 +132,6 @@ exception.
 - A mailbox operator sees times and a fixed message size. The operator of a card's
   mailbox also sees whose card it is. Either can hide the newest messages without
   the two people knowing.
-- **A second mailbox on the card has a cost.** Two operators then hold the same
-  locked bytes. If they compare them, they can tell that one request went to both.
 - A chat depends on two mailboxes. If one stops, messages in that direction stop.
   The app does not move them elsewhere.
 - Separate connections cost more circuits and more waiting. One shared connection

@@ -92,8 +92,13 @@ one hour and does not start early.
 - **A KeyPackage is still for one use.** The host refuses one that it has already
   seen on any of its cards whose opening key still exists
   ([ADR 0043](0043-admit-a-guest-through-a-public-card.md#repeats-and-restarts)).
-  The guest still gets one join attempt
+  Our app also gives each KeyPackage one join attempt
   ([ADR 0033](0033-make-transient-mls-identities-one-shot.md)).
+- **One kind of reuse is not noticed.** A guest with a changed app could send the
+  same KeyPackage to a newer card after the old card's opening key is destroyed,
+  while the KeyPackage is still valid. The host must still accept it, and that
+  makes a separate chat. The guest would have the same member keys in both, so the
+  two chats could be linked. ADR 0033 prevents this in our own app.
 - **This does not limit how long a chat lasts.** ADR 0041 does not either.
 - **Clocks more than 5 minutes apart can still cause a refusal.** Clock rules for
   other profiles stay open as
