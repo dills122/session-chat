@@ -74,8 +74,12 @@ fn x25519(secret: &Secret) -> SecretKey {
     SecretKey::from_bytes(**secret)
 }
 
-/// What the owner of a mailbox keeps. Its three secret keys are cleared from memory
-/// on drop. Copies that a function makes while it uses one may not be: see `x25519`.
+/// What the owner of a mailbox keeps. Its three secret keys, `sign`, `delivery` and
+/// `reader`, are cleared from memory on drop, where they lie at that moment.
+///
+/// Copies elsewhere are not. `x25519` makes one for each use. `create` and `from_bytes`
+/// move all three keys, `sign` too, and each move can leave a copy on the stack. We
+/// measured such copies. They stay until something else overwrites them.
 pub struct SmpMailbox {
     pub server: SmpServer,
     recipient_id: Vec<u8>,

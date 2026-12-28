@@ -37,6 +37,8 @@ pub struct SmpConnection {
     session: Vec<u8>,
     /// The IDs of the mailbox that this connection serves, once it has one.
     mailbox: Vec<Vec<u8>>,
+    /// The visitors' ID of the mailbox, if this connection made it.
+    made: Option<Vec<u8>>,
     /// The message at the front of the mailbox, if it is not one of ours.
     refused: Option<[u8; ID_BYTES]>,
 }
@@ -84,6 +86,7 @@ impl SmpConnection {
             server: server.clone(),
             session,
             mailbox: Vec::new(),
+            made: None,
             refused: None,
         })
     }
@@ -119,6 +122,7 @@ impl SmpConnection {
         said_no(&answer)?;
         let ids = wire::read_ids(&answer, kind)?;
         self.mailbox = vec![ids.recipient.clone(), ids.sender.clone()];
+        self.made = Some(ids.sender.clone());
         let drop_off = SmpDropOff {
             server: self.server.clone(),
             sender_id: ids.sender,
@@ -144,20 +148,25 @@ impl SmpConnection {
         to: &SmpDropOff,
         object: &LockedObject,
     ) -> Result<(), TestError> {
-        self.leave(to, &wire::lock_drop_off(&to.queue_key, object)?)
+        self.serve(&to.server, &to.sender_id)?;
+        self.leave(&to.sender_id, &wire::lock_drop_off(&to.queue_key, object)?)
             .await
     }
 
     /// For measuring what a server takes: like `drop_off`, but it leaves `size` bytes
-    /// that mean nothing. The owner has to skip them with `skip_refused`.
-    pub async fn drop_off_size(&mut self, to: &SmpDropOff, size: usize) -> Result<(), TestError> {
-        self.leave(to, &vec![0; size]).await
+    /// that mean nothing. The owner has to skip them with `skip_refused`. It works only
+    /// on the connection that made the mailbox, so nobody can fill the mailbox of a card
+    /// with it.
+    pub async fn drop_off_size(&mut self, size: usize) -> Result<(), TestError> {
+        let made = self.made.clone().ok_or(TestError::Protocol(
+            "only the connection that made a mailbox can measure with it",
+        ))?;
+        self.leave(&made, &vec![0; size]).await
     }
 
-    async fn leave(&mut self, to: &SmpDropOff, body: &[u8]) -> Result<(), TestError> {
-        self.serve(&to.server, &to.sender_id)?;
+    async fn leave(&mut self, sender_id: &[u8], body: &[u8]) -> Result<(), TestError> {
         // No signature: a card's mailbox takes messages from anyone.
-        let ready = self.prepare(&to.sender_id, None, &wire::send_command(body))?;
+        let ready = self.prepare(sender_id, None, &wire::send_command(body))?;
         // Nothing has left so far. From here on, any failure is uncertain.
         let answer = self.send(ready).await.map_err(|_| TestError::Uncertain)?;
         // A server can fail after it stored the message.

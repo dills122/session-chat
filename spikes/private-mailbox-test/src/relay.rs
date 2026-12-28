@@ -43,6 +43,9 @@ pub const MOST_EVENTS: usize = 200;
 /// 1 MB. Do not use a relay that takes longer ones than this.
 pub const LARGEST_ANSWER: usize = 2 * 1024 * 1024;
 
+/// The longest login challenge that we sign. Those of our relay have 36 characters.
+pub const LONGEST_CHALLENGE: usize = 1024;
+
 type Stream = WebSocketStream<Box<dyn Duplex>>;
 
 /// What a visitor needs to leave a message. All of it is public. It does not have the
@@ -76,14 +79,19 @@ impl RelayDropOff {
 /// What the owner of a mailbox keeps. It holds the secret key.
 ///
 /// `nostr` 0.45.12 overwrites both of its copies of the key in `Keys` on drop. We read
-/// the memory to check it. Copies that a function or a move leaves on the stack are
-/// not overwritten.
+/// the memory to check it. Two things are not overwritten: copies that a function or a
+/// move leaves on the stack, and the keys that NIP-44 makes from this one for each
+/// message. The second we only read in the source of the library.
 pub struct RelayMailbox {
     /// Where we connect to.
     pub relay: Address,
     /// The address that the relay believes it has. A login and a request to erase the
     /// mailbox must name it, and only the owner sends those. It can be another one than
     /// `relay`: a relay behind an onion address may know only its public name.
+    ///
+    /// Nobody checks it, so a relay can claim the name of another one. Then it could pass
+    /// that relay's challenge on to us, and log in there with our answer. So a mailbox key
+    /// must never serve two relays.
     pub login: RelayUrl,
     pub keys: Keys,
 }
@@ -168,11 +176,12 @@ fn read_text(bytes: &[u8]) -> Option<(&str, &[u8])> {
     Some((str::from_utf8(text).ok()?, rest))
 }
 
-/// One message as it goes on the wire, signed with a key that was used only for it
-/// and is gone. Sending it again is safe: the relay keeps one.
+/// One message as it goes on the wire, signed with a key that serves only this message
+/// and is then dropped. Copies of that key can stay on the stack for a while. Sending the
+/// message again is safe: the relay keeps one.
 ///
-/// Anyone who can read it on the relay sees the mailbox key, the hour, and when it
-/// expires.
+/// Anyone who can read it on the relay sees the mailbox key, the hour, and the hour when
+/// it expires.
 pub struct Prepared {
     to: PublicKey,
     id: EventId,
@@ -180,21 +189,23 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    /// `expires` is in seconds since 1970, and everybody who sees the message sees it.
-    /// A fixed time after now would give away the moment that `created_at` hides, so
-    /// round it too. A relay does not have to obey it.
+    /// `expires` is in seconds since 1970, and everybody who sees the message sees it. It
+    /// is rounded up to the full hour, because a fixed time after now would give away the
+    /// moment that `created_at` hides. A relay does not have to obey it.
     pub fn new(to: &PublicKey, object: &LockedObject, expires: u64) -> Result<Self, TestError> {
         let once = Keys::generate();
-        // NIP-44 encrypts text. As base64, the object looks like any wrapped message.
+        // NIP-44 encrypts text, so the object goes in as base64. A relay still sees that
+        // this is one of ours: the size is always the same, and both times are full hours.
         let text = Base64::encode_string(object.as_bytes());
         let content = nip44::encrypt(once.secret_key(), to, text, Version::V2)
             .map_err(|_| TestError::Protocol("nobody can lock a message to this key"))?;
         Self::sign(&once, to, content, expires)
     }
 
-    /// For measuring what a relay takes: `size` bytes on the wire that mean nothing.
-    pub fn of_size(to: &PublicKey, size: usize, expires: u64) -> Result<Self, TestError> {
-        let once = Keys::generate();
+    /// For measuring what a relay takes: `size` bytes on the wire that mean nothing. It
+    /// needs the secret mailbox, so nobody can fill the mailbox of a card with it.
+    pub fn of_size(owner: &RelayMailbox, size: usize, expires: u64) -> Result<Self, TestError> {
+        let (once, to) = (Keys::generate(), &owner.keys.public_key());
         let empty = Self::sign(&once, to, String::new(), expires)?;
         let room = size
             .checked_sub(empty.text.len())
@@ -202,7 +213,11 @@ impl Prepared {
         Self::sign(&once, to, "0".repeat(room), expires)
     }
 
+    /// The one place that sets the times, so that no caller can give away the exact one.
     fn sign(once: &Keys, to: &PublicKey, content: String, expires: u64) -> Result<Self, TestError> {
+        let expires = expires
+            .checked_next_multiple_of(HOUR)
+            .ok_or(TestError::Protocol("no message lasts that long"))?;
         let event = EventBuilder::new(Kind::GiftWrap, content)
             .tag(Tag::public_key(*to))
             .tag(Tag::expiration(Timestamp::from_secs(expires)));
@@ -224,11 +239,14 @@ impl Prepared {
     }
 }
 
+/// In seconds. Every time in an event that a relay stores is a multiple of it.
+const HOUR: u64 = 3600;
+
 /// Rounds the time down to the hour, so it is never in the future.
 fn sign_for_this_hour(event: EventBuilder, key: &Keys) -> Result<Event, TestError> {
     let now = Timestamp::now().as_secs();
     event
-        .custom_created_at(Timestamp::from_secs(now - now % 3600))
+        .custom_created_at(Timestamp::from_secs(now - now % HOUR))
         .finalize(key)
         .map_err(|_| CANNOT_SIGN)
 }
@@ -335,7 +353,8 @@ impl RelayConnection {
     /// other error means that nothing was sent.
     ///
     /// `Refused` can start with "auth-required:". Then this relay cannot be used, since
-    /// a visitor never logs in.
+    /// a visitor never logs in. A "no" that starts with "duplicate:" is `Uncertain`: the
+    /// relay may have this message already.
     pub async fn send(&mut self, message: &Prepared) -> Result<(), TestError> {
         self.serve(Purpose::Leave(message.to))?;
         let mut stream = self.stream.take().ok_or(TestError::Closed)?;
@@ -347,6 +366,7 @@ impl RelayConnection {
         self.stream = Some(stream);
         match answer {
             Answer::Yes => Ok(()),
+            Answer::No(reason) if reason.starts_with("duplicate:") => Err(TestError::Uncertain),
             Answer::No(reason) => Err(TestError::Refused(reason)),
         }
     }
@@ -358,7 +378,9 @@ impl RelayConnection {
     /// Only the mailbox's own key opens a message.
     ///
     /// An empty list is what the relay says, not the truth: a relay can hide or lose
-    /// messages. Ours hides them from everybody but the owner without saying so.
+    /// messages. Ours hides them from everybody but the owner without saying so. See
+    /// `logged_in` before you tell a person that there is nothing. A message that has
+    /// expired is not taken, whatever the relay does with it.
     ///
     /// Any stranger who knows the mailbox can make every `collect` fail, and on our relay
     /// the owner cannot delete those messages. More than `MOST_EVENTS` messages end as
@@ -366,9 +388,9 @@ impl RelayConnection {
     /// ends as `Closed`. The real messages are still on the relay, and this client has no
     /// way to reach them.
     ///
-    /// Our relay sometimes gives no answer at all if it is asked twice in the same
-    /// moment, also by others. That ends as `Closed` after `ANSWER_LIMIT`. Asking again
-    /// on a new connection is safe, because it changes nothing.
+    /// Our relay sometimes gives no answer at all when several connections ask it at once.
+    /// We measured only that, not why. It ends as `Closed` after `ANSWER_LIMIT`. Asking
+    /// again on a new connection is safe, because it changes nothing.
     pub async fn collect(
         &mut self,
         as_owner: Option<&RelayMailbox>,
@@ -395,10 +417,17 @@ impl RelayConnection {
         Ok(found)
     }
 
-    /// How many answers the last `collect` did not take: messages for others, changed
-    /// ones, second copies, and what we could not read.
+    /// How many answers the last `collect` did not take: messages for others, changed or
+    /// expired ones, second copies, and what we could not read.
     pub fn ignored(&self) -> usize {
         self.ignored
+    }
+
+    /// Whether the relay has accepted a login on this connection. Without one, "empty" can
+    /// be wrong: some relays, and ours too, hide a mailbox from everybody but its owner
+    /// and do not say so. A relay that asks for no login gives us none to make.
+    pub fn logged_in(&self) -> bool {
+        self.logged_in
     }
 
     /// The last notice of the relay. It belongs to nothing that we sent, so it is no
@@ -427,7 +456,8 @@ impl RelayConnection {
     }
 
     /// Asks the relay to delete everything for and from the mailbox's key. It is public
-    /// too. An error means that nothing was sent.
+    /// too, and it covers only messages dated up to the start of this hour, because that is
+    /// the date that we give it. An error means that nothing was sent.
     pub async fn ask_to_erase_mailbox(
         &mut self,
         mailbox: &RelayMailbox,
@@ -468,6 +498,11 @@ impl RelayConnection {
         owner: &RelayMailbox,
         challenge: String,
     ) -> Result<(), TestError> {
+        if challenge.len() > LONGEST_CHALLENGE {
+            return Err(TestError::Protocol(
+                "the relay's login challenge is too long",
+            ));
+        }
         // With the exact time, because relays refuse an old login. It is not stored.
         let event = ClientAuthentication::new(challenge, owner.login.clone())
             .finalize(&owner.keys)
@@ -619,7 +654,7 @@ fn open(key: &Keys, mailbox: &PublicKey, event: &Event) -> Option<LockedObject> 
     let for_others = named.next().is_some();
     // `verify` computes the ID again and checks the signature on it.
     let ours = event.kind == Kind::GiftWrap && for_us && !for_others && event.verify().is_ok();
-    if !ours {
+    if !ours || event.is_expired() {
         return None;
     }
     let text = nip44::decrypt(key.secret_key(), &event.pubkey, &event.content).ok()?;
@@ -632,6 +667,14 @@ const BROKEN: TestError = TestError::Protocol("this is not a saved mailbox of a 
 const CANNOT_SIGN: TestError = TestError::Protocol("the signature could not be made");
 
 fn clean(text: &str) -> String {
-    let shown = text.chars().filter(|letter| !letter.is_control());
+    // Letters that nobody sees, and that can turn the direction of the text around them.
+    let hidden = |letter: &char| {
+        matches!(letter,
+            '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let shown = text
+        .chars()
+        .filter(|letter| !letter.is_control() && !hidden(letter));
     shown.take(LONGEST_REASON).collect()
 }

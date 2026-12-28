@@ -23,10 +23,11 @@ pub enum TestError {
     Refused(String),
     /// The mailbox has no room.
     Full,
-    /// More than `most` messages wait in the mailbox, and we take no more at once.
-    /// `opened` of those that came were really for it. This is not a fault of the server,
-    /// as far as we can tell: anyone who knows the mailbox can cause it. Asking again
-    /// does not help.
+    /// More than `most` answers came to one question, and we take no more at once. This
+    /// counts answers, not messages that wait: repeats and what we cannot read count too.
+    /// `opened` of them were messages for this mailbox. Anyone who knows the mailbox can
+    /// cause it with real messages, and a faulty relay can cause it alone. We cannot tell
+    /// the two apart. Asking again does not help.
     TooMany { most: usize, opened: usize },
     /// The server is not the one that we were told to expect.
     Identity,
@@ -49,8 +50,9 @@ impl fmt::Display for TestError {
             Self::Full => f.write_str("mailbox full"),
             Self::TooMany { most, opened } => write!(
                 f,
-                "more than {most} messages wait in the mailbox, \
-                 and {opened} of those that came could be opened"
+                "more than {most} answers came for this mailbox, and {opened} of them were \
+                 messages that we could open. Somebody has filled the mailbox, or the server \
+                 is faulty"
             ),
             Self::Identity => f.write_str("this is not the expected server"),
             Self::Version { oldest, newest } => write!(

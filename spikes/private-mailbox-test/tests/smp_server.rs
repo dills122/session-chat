@@ -221,23 +221,35 @@ async fn full_mailbox_says_full() {
 
 #[tokio::test]
 async fn the_largest_message_is_measured() {
-    let (mailbox, drop_off) = new_mailbox().await;
-    let mut visitor = connect().await;
-    visitor.drop_off_size(&drop_off, 16_048).await.unwrap();
-    let refused = visitor.drop_off_size(&drop_off, 16_049).await;
+    let mut owner = connect().await;
+    let (mailbox, _) = owner.create().await.unwrap();
+    owner.drop_off_size(16_048).await.unwrap();
+    let refused = owner.drop_off_size(16_049).await;
     assert!(is_refused(refused, "LARGE_MSG"));
 
-    // It obeys the same rule as every other function.
-    let (other, other_drop_off) = new_mailbox().await;
-    assert!(is_protocol(visitor.drop_off_size(&other_drop_off, 1).await));
-    assert!(connect().await.collect(&other).await.unwrap().is_none());
-
     // The owner can skip what arrived, and it was one message.
-    let mut owner = connect().await;
     assert!(is_protocol(owner.collect(&mailbox).await));
     assert!(owner.skip_refused(&mailbox).await.unwrap().is_none());
     owner.close_mailbox(&mailbox).await.unwrap();
-    connect().await.close_mailbox(&other).await.unwrap();
+}
+
+/// Nobody can leave junk in the mailbox of a card by mistake.
+#[tokio::test]
+async fn only_the_connection_that_made_a_mailbox_measures_with_it() {
+    let (mailbox, drop_off) = new_mailbox().await;
+    let mut fresh = connect().await;
+    assert!(is_protocol(fresh.drop_off_size(1).await));
+    let mut visitor = connect().await;
+    visitor.drop_off(&drop_off, &object(1)).await.unwrap();
+    assert!(is_protocol(visitor.drop_off_size(1).await));
+
+    let mut owner = connect().await;
+    let received = owner.collect(&mailbox).await.unwrap().unwrap();
+    assert!(is_protocol(owner.drop_off_size(1).await));
+    assert_eq!(first_byte(&received), 1);
+    let next = owner.confirm(&mailbox, &received.id).await.unwrap();
+    assert!(next.is_none());
+    owner.close_mailbox(&mailbox).await.unwrap();
 }
 
 #[tokio::test]

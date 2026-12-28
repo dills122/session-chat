@@ -17,8 +17,8 @@ use private_mailbox_test::{
     object::{LockedObject, ReaderSecretKey, lock, unlock},
     path::{Address, Duplex, Path},
     relay::{
-        ANSWER_LIMIT, Asked, LARGEST_ANSWER, MOST_EVENTS, Prepared, RelayConnection, RelayDropOff,
-        RelayMailbox,
+        ANSWER_LIMIT, Asked, LARGEST_ANSWER, LONGEST_CHALLENGE, MOST_EVENTS, Prepared,
+        RelayConnection, RelayDropOff, RelayMailbox,
     },
     servers,
 };
@@ -42,8 +42,9 @@ const RELAY_LIMIT: usize = 131_072;
 /// The size of one of our messages on the wire, in every case.
 const MESSAGE_BYTES: usize = 27_851;
 
-/// Our relay can drop a question without an answer if another one starts in the same
-/// moment. So each test that asks it something waits for its turn.
+/// Our relay sometimes gives no answer to a question when several connections ask at
+/// once. With one connection alone we never saw it. So each test that asks our relay
+/// something waits for its turn.
 static OUR_RELAY: Turn<()> = Turn::const_new(());
 
 fn now() -> u64 {
@@ -329,7 +330,8 @@ async fn refusal_is_reported() {
     let mailbox = new_mailbox();
     let public = mailbox.keys.public_key();
     let mut visitor = connect().await;
-    let result = visitor.drop_off(&public, &object(1), now() - 1).await;
+    // Rounded up to the full hour, this is still over.
+    let result = visitor.drop_off(&public, &object(1), now() - 3600).await;
     assert!(is_refused(result, "invalid: The event has already expired"));
     // A "no" is an answer, so the connection still works.
     visitor
@@ -345,14 +347,13 @@ async fn refusal_is_reported() {
 async fn a_message_over_the_limit_is_uncertain() {
     let _turn = OUR_RELAY.lock().await;
     let mailbox = new_mailbox();
-    let public = mailbox.keys.public_key();
     let mut visitor = connect().await;
-    let longest = Prepared::of_size(&public, RELAY_LIMIT, in_an_hour()).unwrap();
+    let longest = Prepared::of_size(&mailbox, RELAY_LIMIT, in_an_hour()).unwrap();
     assert_eq!(longest.as_text().len(), RELAY_LIMIT);
     visitor.send(&longest).await.unwrap();
     assert_eq!(visitor.notice(), None);
 
-    let longer = Prepared::of_size(&public, RELAY_LIMIT + 1, in_an_hour()).unwrap();
+    let longer = Prepared::of_size(&mailbox, RELAY_LIMIT + 1, in_an_hour()).unwrap();
     assert_eq!(visitor.send(&longer).await, Err(TestError::Uncertain));
     let notice = visitor.notice().unwrap();
     assert_eq!(notice, "message too large (131073 > 131072)");
@@ -369,11 +370,14 @@ async fn a_message_disappears_when_it_expires() {
     let public = mailbox.keys.public_key();
     leave(&mailbox, 1).await;
     let soon = now() + 4;
-    connect()
-        .await
-        .drop_off(&public, &object(2), soon)
-        .await
-        .unwrap();
+    // Our client asks for a full hour only, so another program sends this one.
+    let signer = Keys::generate();
+    let tags = json!([["p", public], ["expiration", soon.to_string()]]);
+    let locked = content(&signer, &public, &[2; 15_000]);
+    let short_lived = event(&signer, 1059, tags, &locked);
+    let mut visitor = Raw::connect(None).await;
+    visitor.say(&json!(["EVENT", short_lived])).await;
+    assert_eq!(visitor.hear().await[2], true);
     assert_eq!(found(&mailbox).await, (vec![1, 2], 0));
     while now() <= soon + 1 {
         sleep(Duration::from_millis(200)).await;
@@ -383,14 +387,25 @@ async fn a_message_disappears_when_it_expires() {
 
 #[tokio::test]
 async fn a_message_says_no_more_than_it_must() {
-    let public = Keys::generate().public_key();
-    let expires = in_an_hour();
+    let mailbox = new_mailbox();
+    let public = mailbox.keys.public_key();
     let before = now();
-    let messages: Vec<_> = (0..2)
-        .map(|_| Prepared::new(&public, &object(1), expires).unwrap())
-        .collect();
+    // Always a full hour, and never earlier than we asked for. The exact time would
+    // show when the message was made.
+    let hour = before - before % 3600;
+    let asked = [
+        (hour, hour),
+        (hour + 1, hour + 3600),
+        (hour + 3599, hour + 3600),
+    ];
+    let messages = asked.map(|(expires, _)| Prepared::new(&public, &object(1), expires).unwrap());
+    let measured = Prepared::of_size(&mailbox, 600, hour + 1).unwrap();
+    let tags = json!([["p", public], ["expiration", (hour + 3600).to_string()]]);
+    assert_eq!(json!(event_of(&measured).tags), tags);
+    assert!(is_protocol(Prepared::new(&public, &object(1), u64::MAX)));
+
     let events: Vec<_> = messages.iter().map(event_of).collect();
-    for (message, event) in messages.iter().zip(&events) {
+    for ((message, event), (_, expires)) in messages.iter().zip(&events).zip(asked) {
         event.verify().unwrap();
         assert_eq!(message.id(), event.id);
         assert_eq!(message.as_text().len(), MESSAGE_BYTES);
@@ -498,6 +513,11 @@ async fn foreign_or_changed_messages_are_ignored() {
             json!(event(&signer, 1059, ours.clone(), "hello")),
         ),
         ("no event at all", json!({"id": 5})),
+        ("expired", {
+            let past = (now() - 1).to_string();
+            let tags = json!([["p", public], ["expiration", past]]);
+            json!(event(&signer, 1059, tags, &good(11)))
+        }),
         ("the good one again", json!(valid)),
     ];
     let valid = json!(valid);
@@ -562,8 +582,13 @@ async fn only_the_end_of_the_list_means_empty() {
         ),
         (
             "closed",
-            |id| vec![json!(["CLOSED", id, "error: \u{1b}[31mno\n"])],
-            refused("error: [31mno"),
+            |id| {
+                // The last ones turn the direction of the text around, or are not seen.
+                let text =
+                    "error: \u{1b}[31mno\n\u{202e}, \u{2066}\u{200f}\u{61c}\u{200b}really\u{feff}";
+                vec![json!(["CLOSED", id, text])]
+            },
+            refused("error: [31mno, really"),
         ),
         (
             "closed for want of a login",
@@ -671,12 +696,12 @@ async fn a_stranger_can_fill_a_mailbox() {
     leave(&mailbox, 1).await;
     let mut stranger = connect().await;
     for _ in 1..MOST_EVENTS {
-        let junk = Prepared::of_size(&public, 600, in_an_hour()).unwrap();
+        let junk = Prepared::of_size(&mailbox, 600, in_an_hour()).unwrap();
         stranger.send(&junk).await.unwrap();
     }
     assert_eq!(found(&mailbox).await, (vec![1], MOST_EVENTS - 1));
 
-    let junk = Prepared::of_size(&public, 600, in_an_hour()).unwrap();
+    let junk = Prepared::of_size(&mailbox, 600, in_an_hour()).unwrap();
     stranger.send(&junk).await.unwrap();
     let mut owner = connect().await;
     let result = owner.collect(Some(&mailbox), &public).await;
@@ -699,7 +724,7 @@ async fn only_the_right_answer_counts() {
     let ok = Ok(());
     let unsure = Err(TestError::Uncertain);
     let long = format!("blocked: {}", "x".repeat(191));
-    let cases: [(&str, Lie, &Result<(), TestError>); 13] = [
+    let cases: [(&str, Lie, &Result<(), TestError>); 14] = [
         ("yes", |id| vec![json!(["OK", id, true, ""])], &ok),
         (
             "yes again",
@@ -730,6 +755,12 @@ async fn only_the_right_answer_counts() {
                 vec![json!(["OK", id, false, format!("blocked: {long}")])]
             },
             &Err(TestError::Refused(long)),
+        ),
+        (
+            // The relay may have the message already, so this is not a "no" to it.
+            "no, because it is there",
+            |id| vec![json!(["OK", id, false, "duplicate: have it"])],
+            &unsure,
         ),
         (
             "yes to another",
@@ -878,6 +909,90 @@ async fn the_owner_logs_in_only_with_the_given_key() {
         );
         assert!(now() - login.created_at.as_secs() < 60);
     }
+}
+
+/// A relay can give an empty list and never ask for a login. Then the list may be wrong,
+/// and the caller must be able to see that.
+#[tokio::test]
+async fn an_empty_list_without_a_login_can_be_told_apart() {
+    let mailbox = fake_mailbox();
+    let (relay, play) = fake(|mut socket| async move {
+        let asked = next(&mut socket).await.unwrap();
+        tell(&mut socket, json!(["EOSE", asked[1]])).await;
+        while next(&mut socket).await.is_some() {}
+    })
+    .await;
+    let public = mailbox.keys.public_key();
+    let visit = async {
+        let mut owner = connect_to(&relay).await.unwrap();
+        assert!(!owner.logged_in());
+        let found = owner.collect(Some(&mailbox), &public).await.unwrap();
+        assert!(found.is_empty() && !owner.logged_in());
+    };
+    tokio::join!(play, visit);
+
+    let _turn = OUR_RELAY.lock().await;
+    let ours = new_mailbox();
+    let public = ours.keys.public_key();
+    for (as_owner, logged_in) in [(Some(&ours), true), (None, false)] {
+        let mut owner = connect().await;
+        let found = owner.collect(as_owner, &public).await.unwrap();
+        assert!(found.is_empty());
+        assert_eq!(owner.logged_in(), logged_in);
+    }
+}
+
+/// We sign a challenge with the mailbox key, and the relay chooses it.
+#[tokio::test]
+async fn a_huge_challenge_is_not_signed() {
+    for (size, signed) in [(LONGEST_CHALLENGE, true), (LONGEST_CHALLENGE + 1, false)] {
+        let mailbox = fake_mailbox();
+        let public = mailbox.keys.public_key();
+        let (relay, play) = fake(|mut socket| async move {
+            let asked = next(&mut socket).await.unwrap();
+            tell(&mut socket, json!(["AUTH", "x".repeat(size)])).await;
+            tell(&mut socket, json!(["EOSE", asked[1]])).await;
+            let mut logins = 0;
+            while let Some(heard) = next(&mut socket).await {
+                match heard[0].as_str().unwrap() {
+                    "AUTH" => {
+                        logins += 1;
+                        tell(&mut socket, json!(["OK", heard[1]["id"], true, ""])).await;
+                    }
+                    "REQ" => tell(&mut socket, json!(["EOSE", heard[1]])).await,
+                    word => assert_eq!(word, "CLOSE"),
+                }
+            }
+            logins
+        })
+        .await;
+        let visit = async {
+            let mut owner = connect_to(&relay).await.unwrap();
+            owner.collect(Some(&mailbox), &public).await
+        };
+        let (logins, result) = tokio::join!(play, visit);
+        assert_eq!(logins, usize::from(signed), "{size}");
+        assert_eq!(result.is_ok(), signed, "{size}");
+        assert!(signed || is_protocol(result));
+    }
+
+    // A visitor never logs in, so for a visitor it changes nothing.
+    let to = Keys::generate().public_key();
+    let (relay, play) = fake(|mut socket| async move {
+        tell(
+            &mut socket,
+            json!(["AUTH", "x".repeat(LONGEST_CHALLENGE + 1)]),
+        )
+        .await;
+        let sent = next(&mut socket).await.unwrap();
+        tell(&mut socket, json!(["OK", sent[1]["id"], true, ""])).await;
+    })
+    .await;
+    let visit = async {
+        let mut visitor = connect_to(&relay).await.unwrap();
+        visitor.drop_off(&to, &object(1), in_an_hour()).await
+    };
+    assert_eq!(tokio::join!(play, visit).1.err(), None);
 }
 
 /// Our relay hides a mailbox without saying so. So a login that fails must not look
