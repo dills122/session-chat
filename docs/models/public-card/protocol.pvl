@@ -27,8 +27,10 @@ event GuestFinished(bitstring, bitstring, bitstring, bitstring, xpkey, pkey,
   bitstring, bitstring, xpkey, bitstring,
   bitstring, key, pkey, bitstring, xpkey).
 
-(* The host opened the guest's "ready": request ID, group ID, chat key. *)
-event HostSawJoin(bitstring, bitstring, key).
+(* The host opened the guest's "ready". The same fifteen as HostAccepted. *)
+event HostSawJoin(bitstring, bitstring, bitstring, bitstring, xpkey, pkey,
+  bitstring, bitstring, xpkey, bitstring,
+  bitstring, key, pkey, bitstring, xpkey).
 
 (* H9 and the save after it: request ID, init key, a fresh value. *)
 event Recorded(bitstring, xpkey, bitstring).
@@ -97,7 +99,8 @@ let HostRequest(skS: skey, cd: bitstring, skO: xskey, mb: bitstring) =
     open(rdSk, (L_CHAT, COMMON, gid, rdpk), obj) in
   let (=gid, =READY, msig: bitstring) = mdec(k, payload) in
   if checksign(msig, gmpk, (L_MSG, gid, READY)) then
-  event HostSawJoin(r, gid, k).
+  event HostSawJoin(cd, mb, r, fmd, ipk, gmpk, text, gmb, rpk, endT,
+                    gid, k, hmpk, hmb, rdpk).
 
 (* One card. Each card has a new opening key skO, made by the caller, and
    two new mailboxes. The signing key stays, so many cards share it, as after
@@ -144,7 +147,10 @@ let GuestWrite(card: bitstring, cpk: pkey, opk: xpkey, cmb1: bitstring, cmb2: bi
   let fmd = H(x) in
   event GuestSent(cd, cmb, r, fmd, ipk, gmpk, firstText, gmb, rpk, endT);
   out(c, (cmb, x));
-  (* R2: the reply key and this request's answer info. R3: fixed values. *)
+  (* One answer per run. A run stops at the first failed check, where the
+     spec would ignore an answer that fails R1 to R4 and keep waiting; see
+     README.md, "Steps". R2: the reply key and this request's answer info.
+     R3: fixed values. *)
   in(c, ans: bitstring);
   let (=ANS_FIXED, welcome: bitstring, stmt: bitstring) =
     open(rSk, (L_ANS, COMMON, cd, fmd, r, rpk), ans) in
@@ -221,15 +227,19 @@ query cd: bitstring, cmb: bitstring, r: bitstring, fmd: bitstring, ik: xpkey,
   inj-event(GuestFinished(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))
     ==> inj-event(HostAccepted(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd));
   (* 5. One request gives at most one chat: the host accepts one request ID
-     at most once. *)
+     at most once. This follows from the first accept-once restriction. It
+     is the assumption said again, not a check of the protocol. *)
   event(HostAccepted(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))@i
     && event(HostAccepted(cd2, cmb2, r, fmd2, ik2, gm2, t2, gmb2, rk2, et2, gid2, k2, hm2, hmb2, rd2))@j
     ==> i = j;
-  (* 6. The same for one KeyPackage init key. *)
+  (* 6. The same for one KeyPackage init key, from the second restriction.
+     Query 13 is the version that checks something. *)
   event(HostAccepted(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))@i
     && event(HostAccepted(cd2, cmb2, r2, fmd2, ik, gm2, t2, gmb2, rk2, et2, gid2, k2, hm2, hmb2, rd2))@j
     ==> i = j;
-  (* 7. The same for the guest: one request, at most one joined chat. *)
+  (* 7. The same for the guest: one request, at most one joined chat. True
+     by construction: each guest run has a new request ID and reads one
+     answer. *)
   event(GuestFinished(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))@i
     && event(GuestFinished(cd2, cmb2, r, fmd2, ik2, gm2, t2, gmb2, rk2, et2, gid2, k2, hm2, hmb2, rd2))@j
     ==> i = j;
@@ -240,8 +250,8 @@ query cd: bitstring, cmb: bitstring, r: bitstring, fmd: bitstring, ik: xpkey,
     && event(GuestSent(cd2, cmb2, r, fmd2, ik2, gm2, t2, gmb2, rk2, et2))
     ==> event(GuestSent(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et));
   (* 9. If the host opens "ready" in a chat that it made for such a request,
-     that guest joined that same group with the same chat key. *)
-  event(HostSawJoin(r, gid, k))
+     that guest finished with all fifteen values the same as the host's. *)
+  event(HostSawJoin(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))
     && event(GuestSent(cd2, cmb2, r, fmd2, ik2, gm2, t2, gmb2, rk2, et2))
     ==> event(GuestFinished(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd));
   (* 10. Expected false: nothing proves who wrote a first message. *)
@@ -254,4 +264,11 @@ query cd: bitstring, cmb: bitstring, r: bitstring, fmd: bitstring, ik: xpkey,
   (* 12. Sanity, expected false (reachable): the host then opens that
      guest's "ready". *)
   event(GuestFinished(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))
-    && event(HostSawJoin(r, gid, k)).
+    && event(HostSawJoin(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd));
+  (* 13. If the host adds a KeyPackage whose init key a guest made, it adds
+     it in exactly that guest's request: same card, card mailbox, request ID,
+     first message, text, chat mailbox, reply key and end time. Unlike query
+     6, the restrictions do not imply this. *)
+  event(HostAccepted(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et, gid, k, hm, hmb, rd))
+    && event(GuestSent(cd2, cmb2, r2, fmd2, ik, gm2, t2, gmb2, rk2, et2))
+    ==> event(GuestSent(cd, cmb, r, fmd, ik, gm, t, gmb, rk, et)).
