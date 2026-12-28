@@ -6,6 +6,8 @@ first client. A working component is evidence only for the path tested.
 
 ## Where to start
 
+- [Where Session Chat is going](DIRECTION.md), draft, proposes the next priority.
+- [Mailbox lessons](MAILBOX_LESSONS.md) is a running list of what other networks teach us.
 - [Product goals](PRODUCT_V2.md) define the use cases and limits.
 - [Roadmap](ROADMAP_V2.md#build-queue) sets priorities and phase gates.
   [Platform milestones](ROADMAP_V2.md#platform-milestones) link to issues and dependencies.
@@ -68,6 +70,8 @@ are background. [Contributor guidance](../AGENTS.md) defines security rules.
 
 ### Plans and test evidence
 
+- [Public card chat](plans/PUBLIC_CARD_CHAT.md), approved design for starting a chat from a posted card over Tor
+  - Work plans: [network test](plans/PUBLIC_CARD_NETWORK_TEST.md) and [formats](plans/PUBLIC_CARD_FORMATS.md)
 - [Platform validation](plans/FIRST_CONTACT_VALIDATION.md) · [Scenario catalog](plans/FIRST_CONTACT_SCENARIOS.md) · [Evidence and gaps](plans/FIRST_CONTACT_GAP_REVIEW.md)
 - [Policy before contact](plans/POLICY_BEFORE_CONTACT.md) covers route decisions, expiry, retry and restart
 - [Real-world test strategy and scenario IDs](plans/REAL_WORLD_E2E_TESTING.md)

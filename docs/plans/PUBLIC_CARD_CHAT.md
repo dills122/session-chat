@@ -1,0 +1,356 @@
+# Public card chat: design
+
+Status: approved by the project owner on 2026-12-28. Nothing here is built.
+The joining and vouching parts still need an outside review before any code.
+
+Date: 2026-12-28. Revised the same day after a builder review and a security
+review of the first draft. The revision itself has not been reviewed.
+
+This replaces the verified host demo draft. That draft needed a private
+invitation and a code compared over a second channel. People who already have
+both do not need us. See [where Session Chat is going](../DIRECTION.md).
+
+## Goal
+
+A stranger uses a journalist's posted address, writes a message while the
+journalist is offline, and later the two chat. The mailboxes in between cannot
+read it. Each person's mailbox can be on a different network.
+
+**It works if** the same chat runs with both people on SimpleX, both on Nostr,
+and one on each, without changing the card, the encryption or the chat rules.
+
+**It fails, even if everything runs, if** starting a chat needs a second
+channel, if a mailbox has to be trusted with content, or if the app claims
+more than it knows about who vouched for a card or what was deleted.
+
+### Not part of this
+
+- Sending files, filing reports, groups, voice, phones
+- Our own mailbox server or protocol
+- Hosting hidden addresses from the app
+- Any change to the released terminal chat (RC10), its formats or its tests.
+  This is a new program.
+
+## What people see
+
+**The journalist, once**
+
+```text
+Your card for news.example/anna is ready.
+  Upload this file to:  https://news.example/.well-known/session-chat/anna
+  Full address to share:  news.example/anna#K7QF-2M9D-X4TB-8HWC-P3RJ-6NVA
+    Print it, or put it in a profile. It is safer than the short one.
+  Mailboxes on it:      SimpleX (relay.example), Nostr (nostr.example)
+  Works until:          11 January. We will remind you on 4 January.
+Anyone who reads it can write to you. It contains nothing secret.
+```
+
+**The stranger**
+
+```text
+Who do you want to reach?  news.example/anna
+Connecting through Tor...
+Card found. Who vouches for it:
+  news.example (website)       yes
+  Example Press List           yes
+Your message:  Can we talk about the bridge inspection?
+Sent. Locked so only the card's owner can open it.
+  This does not mean it was read. Keep this window open for a reply.
+```
+
+If only the website vouches, the app says so before the message is written:
+
+```text
+Only the website vouches for this card. Whoever controls the website could
+swap the card and read this chat. A full address, with the part after #,
+protects against that.
+```
+
+**The journalist, later**
+
+```text
+1 new message from someone unnamed
+  "Can we talk about the bridge inspection?"
+  [accept]  [ignore]
+Accepted. Waiting for them to join.
+```
+
+Ignoring sends nothing. `/end` tells the other side, asks each mailbox to close
+and erases the local copy.
+
+## Approaches considered
+
+| Approach | For | Against |
+| --- | --- | --- |
+| **A. SimpleX and Nostr behind one interface (chosen)** | Uses networks that already run. Two real networks test whether parts swap. | Two adapters. Neither network fits our interface exactly. |
+| B. One network only | Less work | Would not show that anything swaps |
+| C. Our own mailbox first | Full control over deletion and limits | We would be the only operator, and we would be guessing at what it needs |
+
+The owner chose A on 2026-12-28, with our own mailbox later, using
+[what we learn](../MAILBOX_LESSONS.md).
+
+## What is fixed and what can be swapped
+
+| Part | First choice | Can become | Never changes |
+| --- | --- | --- | --- |
+| Vouching for a card | Website, full address, one signed list | More lists, other methods | The card format. The app names who vouched. |
+| Network path | Tor | A mixnet | No connection outside the chosen path |
+| Mailbox | SimpleX or Nostr | Self-hosted, another network, our own | The locked message bytes |
+| Client | Our terminal | Anyone's | Formats, checks and limits below |
+
+A chat keeps its network path and mailboxes until it ends.
+
+## Who vouches for a card
+
+The guest has to get the right key. A mailbox cannot change it, but **whoever
+supplies the card could**. A website could give one visitor its own card, then
+pass messages between that visitor and the real journalist. It would read
+everything and both sides would look normal.
+
+| Method | What it proves | What can still go wrong |
+| --- | --- | --- |
+| **Website** (always) | The site published this card | The site, or whoever hacked it, swaps the card. A lookalike site has its own. |
+| **Full address** | The card's signing key matches the part after `#`. The website cannot swap it. | The place the guest got the address was false |
+| **Signed list** | A named group confirms this key belongs to this address | The group is wrong or hacked |
+
+Two checks make a swap harder but do not prove honesty. The guest's app fetches
+the card twice over separate Tor circuits, and the host's app regularly fetches
+its own card the same way. Either one refuses or warns when the cards differ.
+
+The part after `#` is 120 bits of the signing key's fingerprint. A code
+comparison remains as an optional extra for people who can do it.
+
+For version 1 the signed list is a test list that we publish for invented
+sites. A real list needs a real group, which the owner chooses later.
+
+## How a chat starts
+
+1. **Card.** The host's app makes a card and signs it. It holds the address, a
+   signing key, a key for locking first messages, up to four mailbox addresses,
+   and start and end times. It holds no secret. The signing key stays the same
+   when a card is renewed, so full addresses and lists keep working.
+2. **Fetch and check.** The guest's app fetches the card and runs the checks
+   above.
+3. **First message.** The guest's app locks one object to the card's key. Inside
+   are the exact card's fingerprint, a request ID, a new one-use MLS KeyPackage,
+   the message, a new mailbox for this chat, a reply key and an end time. It
+   goes to one mailbox on the card.
+4. **Review.** The host's app opens it. It refuses anything that does not name
+   its own card, has expired, or repeats a request ID or KeyPackage seen since
+   the card's key was made. Then it shows the message. Nothing in it proves who
+   sent it.
+5. **Accept.** The host creates a new two-person MLS group and adds that exact
+   KeyPackage once. It locks one answer to the reply key: the MLS Welcome, the
+   host's new mailbox for this chat, and a signed statement. A retry sends the
+   same bytes. There is never a second answer.
+6. **Join.** The guest ignores anything that does not unlock or lacks a valid
+   statement, so junk cannot use up its one join attempt. Only then does it open
+   the Welcome and compare the group with the statement. A mismatch ends the
+   attempt.
+7. **Chat.** Each person reads from their own mailbox for this chat. Every
+   object is locked again to the reader's key, because an MLS message shows its
+   group ID.
+
+**The statement** is signed by the card's signing key. It covers a version
+label, the end time, the host's mailbox, the group ID and epoch, both members'
+keys, and fingerprints of the exact card, the exact locked first message and
+the Welcome.
+
+**What is new.** This keeps the two-person MLS group, the HPKE library and the
+rule that a person must approve. The card, first message, answer and statement
+are a new handshake made from standard parts. It needs an outside review and a
+formal model before anyone relies on it. Approval, HPKE locking and storage in
+the repository currently work only with a secret invitation, so those need
+new code too.
+
+## Rules
+
+### Card and website
+
+- Fetch only `https://<site>/.well-known/session-chat/<name>`. A site can have
+  many names. With no name typed, use `default`.
+- Use the standard public certificate checks. Do not follow a redirect to
+  another site. Refuse more than 16 KiB.
+- The address inside the card must equal the typed one. Show it in full. Refuse
+  names that mix writing systems.
+- A card lasts at most 14 days. Keep its opening key 7 more days for late
+  messages, then destroy it. Until then, someone who takes the host's device and
+  its passphrase could open first messages they had recorded.
+
+### Messages
+
+- Every object on the wire has one fixed size that fits the smallest network.
+  Start at 15,000 bytes and confirm it in the first test.
+- A first message holds at most 2,000 characters. Show plain text only. Remove
+  control and text-direction characters. Never open, preview or fetch links.
+  Never show text supplied by a mailbox.
+- The app checks duplicates, gaps, order, expiry and reuse of an ID with
+  different content. It never relies on a mailbox for these. A mailbox can
+  still hide the newest messages without either person knowing.
+- Save a first message before confirming pickup.
+- Use the real clock and allow 5 minutes of difference. Refuse to start if the
+  time is unknown. The fixed clock used by RC10 stays with RC10.
+- A first message waits at most 7 days. A chat ends after 7 days without one.
+- **Longer-lived KeyPackages need a new decision.** [ADR 0041](../adr/0041-cap-total-leafnode-lifetime.md)
+  limits every KeyPackage to one hour, so a host who was away longer could never
+  accept. Add a separate limit of 7 days for this profile only. RC10 keeps one
+  hour.
+
+### Network
+
+- Every connection goes through Tor, for both people. This includes the website
+  and name lookup. If Tor fails, stop and say so. Never connect directly.
+- One component opens every connection. No library may open its own.
+- Use a separate connection and Tor circuit for each fetch and each mailbox.
+  Never use one connection for two mailboxes, because that links them.
+- Only connect out. Do not host.
+- Say before the first connection that a network or provider may be able to see
+  that Tor is in use, and that some countries block it.
+
+### Hiding timing
+
+- Send the first message after a random wait of up to 5 minutes, and say so.
+- Check mailboxes at random intervals. Round any time that others can see.
+- Offer the guest a short list of common mailboxes. Warn an unnamed guest that a
+  rare or personal server could identify them.
+
+### Mailboxes
+
+Each adapter states these facts, and the app shows them in plain words before a
+mailbox is chosen. All of them are the operator's promises, not proof.
+
+| Fact | SimpleX | Nostr |
+| --- | --- | --- |
+| Deletes one message after pickup | Its rules say yes | Only if the relay supports the request |
+| Erases a whole mailbox | On request. Some records may stay for a time. | Only if the relay supports the request |
+| Holds an unread message | 21 days by default. The operator can change it. | Not promised |
+| Who can copy the locked message | The server | Possibly anyone, unless the relay limits reading |
+| Terms to accept | Yes, on the preset servers | Depends on the relay |
+
+- An adapter that cannot do something says so. It must not return success.
+- **SimpleX:** a card's queue must be the "contact" kind. With the other kind,
+  the first visitor could lock everyone else out.
+- **Nostr:** use only relays that refuse to show a mailbox to strangers. The app
+  tests this by trying to read without logging in. Log in only with that
+  mailbox's own key. Do not use a relay that needs a login to drop off.
+
+### Flooding
+
+Anyone can write to a public card. A SimpleX queue holds 128 messages by
+default. Fetch at most 50 at a time and hold at most 200. Drop invalid ones
+without showing them. A card may list several mailboxes, and the host can
+replace it. **A determined flood can still block real people.** This is the
+largest open problem and the best reason for a mailbox of our own.
+
+### Ending
+
+Erase the local copy first, then ask the mailboxes to close. If Tor is down,
+say which mailbox was not asked and when its messages should expire.
+
+## Who can see what
+
+| Who | Sees | Does not see |
+| --- | --- | --- |
+| The website | A Tor visitor fetched the card, and when | The network address. **Content too, unless it swapped the card.** |
+| The card's mailbox | Whose card it is, times, a fixed message size | Content, or the guest's network address |
+| A chat mailbox | A random address, times, a fixed message size | Content, names, network addresses |
+| The public, on an open Nostr relay | When messages reach a card | Content. We refuse such relays for this reason. |
+| The guest's provider | That Tor is in use, unless hidden by other means | Whom they contacted |
+| The host | The guest's words, reply times and choice of mailbox | The guest's network address |
+| Someone watching both ends | May match timing | Content |
+
+On Nostr, the message format and size may show that a message came from this app.
+
+## What this does not solve
+
+- **A lookalike address.** If a message tells the guest to use
+  `news-example.com`, that site can publish its own card. Only a trusted list
+  helps, and only if the guest notices that it is missing.
+- **A website that swaps the card,** when the guest has neither a full address
+  nor a list.
+- **The other person keeping a copy.**
+- **A false copy of our program.**
+- **Floods.**
+
+## Work
+
+| Part | What | Needs first |
+| --- | --- | --- |
+| 1. Decisions and formats | ADRs, card, first message, answer, statement, limits, threat model, formal model | Owner approval |
+| 2. Throwaway network test | One locked test message over Tor to someone offline, through each network. Settles message size, SimpleX certificates, start time and whether relays limit reading. Uses the repository's own dependency versions. Never shipped. | Owner approval |
+| 3. Groundwork, one person | Empty crates, licence and coverage settings, the connection interface, mailbox facts and closing, a Tor profile, and one shared test set. Allows sending on one network and receiving on another. | 2 |
+| 4. SimpleX adapter | Our own small client, from the public specification | 3 |
+| 5. Nostr adapter | The `nostr` library for messages, our own connection | 3 |
+| 6. Tor path | The one component that opens connections | 3 |
+| 7. Host storage | Card keys, waiting messages, used request IDs, a passphrase, key destruction | 3 |
+| 8. Vouching | Website, full address, test list | 1 reviewed, 6 |
+| 9. Joining and chat | Steps 3 to 7, headless, on an in-memory mailbox | 1 reviewed, 3 |
+| 10. Putting it together | The new terminal program and the three mailbox pairings. One owner. | 4 to 9 |
+
+**Order.** Parts 1 and 2 start together. Parts 4 to 7 only carry or store locked
+bytes, so they can run at the same time and do not wait for the outside review.
+**Parts 8 and 9 wait for it.** Each part has its own crate. Shared files belong
+to the owner of part 3. No more than four people or agents build at once, and
+someone who did not write a part reviews it.
+
+**Every part** also covers fuzzing of anything it parses, a run with two clocks
+that differ, macOS, Linux and Windows, and a review of
+[mailbox lessons](../MAILBOX_LESSONS.md).
+
+**Test servers.** Use a SimpleX server and a Nostr relay that we run. The test
+computer publishes them at Tor addresses with the standard Tor program. The
+website check needs a test certificate authority or a test domain. Contact
+public servers only after the owner accepts their terms, and only with invented
+messages.
+
+## Done when
+
+1. A guest writes while the host is off. The host starts more than an hour
+   later, accepts, and both chat.
+2. That passes for SimpleX, Nostr and one of each, with the same formats. One
+   locked object is byte-for-byte the same through both adapters.
+3. Both adapters pass the shared tests, or report the exact fact they lack.
+4. A mailbox that repeats, reorders, swaps or alters messages cannot change who
+   is in the chat or the text shown. Dropped messages appear as a gap once a
+   later one arrives.
+5. Each of these is refused: a changed card, a wrong address, a full address
+   that does not match, two different cards from one site, an expired card, a
+   repeated first message, a first message for another card, and a false answer.
+6. A website that swaps the card is caught by the full address and by the list.
+   With neither, the app shows the warning above.
+7. Packet captures of our program on macOS, Linux and Windows show connections
+   only to Tor, including when Tor stops during a chat.
+8. After `/end`, the chat's store cannot be opened again, and the app states
+   what each mailbox was asked to do.
+9. All existing RC10 tests pass unchanged.
+
+## First version limits
+
+- **The guest must keep the app open until the host replies.** A guest that
+  restarts loses its key and must write again. The repository already lists this
+  as [unsolved](../specs/GUEST_WELCOME_RECOVERY_V1.md). It is the first thing to
+  fix afterwards, because few people will wait with a window open.
+- **An open chat ends if either app closes.** The host's card and waiting
+  messages do survive a restart.
+- Desktop terminal only. No QR codes.
+
+## Still to settle
+
+| Question | Who decides |
+| --- | --- |
+| Who reviews the handshake from outside the project. Parts 8 and 9 wait for this. | Owner |
+| Whether 7 days is the right wait for a first message | Owner, 7 days unless changed |
+| Accept SimpleX's conditions, including the notice in the app | Owner, before any public server |
+| Which group publishes the first real list | Owner, after the test list works |
+| Which public relays limit reading, if any | Builder, in part 2 |
+| Sizes and other limits above | Builder, in part 1 |
+
+## If this is accepted
+
+Update [product](../PRODUCT_V2.md), [roadmap](../ROADMAP_V2.md),
+[transports](../TRANSPORTS.md), [threat model](../THREAT_MODEL.md) and
+`AGENTS.md` in one change. `AGENTS.md` requires a confidential handoff and an
+independent comparison. Those rules stay for secret invitations. Public cards
+need their own rule. Tor moves from research to required, mixnets stay later,
+and independent clients stay on the roadmap. Take new ADR numbers after 0042,
+which an unmerged branch already uses.
