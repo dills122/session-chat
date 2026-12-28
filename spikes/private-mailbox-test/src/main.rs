@@ -24,6 +24,7 @@ const FIRST_STARTS: u32 = 3;
 const LATER_STARTS: u32 = 5;
 const OPENS: u32 = 40;
 const OPENS_AT_ONCE: u32 = 4;
+const RAN_OUT: &str = ", first attempt ran out of time";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -51,7 +52,10 @@ async fn tor_time() -> Result<(), Box<dyn Error>> {
     let mut failures = 0;
     let mut used = None;
     println!(
-        "Seconds from the start of each run. Limits: {} for Tor to start, {} for a connection.",
+        "Seconds from the start of each run. Limits: {} for Tor to start, {} for a connection.\n\
+         The connection time is the real measure. On a later start, \"ready\" only means that\n\
+         the saved directory was loaded, without contacting anyone. Later starts run in this\n\
+         same process.",
         START_LIMIT.as_secs(),
         OPEN_LIMIT.as_secs()
     );
@@ -92,17 +96,24 @@ async fn start(name: &str, state: &std::path::Path, relay: &Address) -> bool {
         }
     };
     let ready = seconds();
-    match path.open(relay).await {
+    let opening = Instant::now();
+    let result = path.open(relay).await;
+    let note = if opening.elapsed() >= ATTEMPT_LIMIT {
+        RAN_OUT
+    } else {
+        ""
+    };
+    match result {
         Ok(_) => {
             println!(
-                "{name}: Tor ready {ready}, first connection open {}",
+                "{name}: ready {ready}, first connection open {}{note}",
                 seconds()
             );
             true
         }
         Err(error) => {
             println!(
-                "{name}: Tor ready {ready}, connection FAILED at {}: {error}",
+                "{name}: ready {ready}, connection FAILED at {}{note}: {error}",
                 seconds()
             );
             false
@@ -133,7 +144,7 @@ async fn tor_open() -> Result<(), Box<dyn Error>> {
                 let mut notes = String::new();
                 if took >= ATTEMPT_LIMIT {
                     ran_out += 1;
-                    notes += ", first attempt ran out of time";
+                    notes += RAN_OUT;
                 }
                 if let Err(error) = result {
                     failed += 1;

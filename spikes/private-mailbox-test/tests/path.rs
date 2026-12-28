@@ -10,7 +10,7 @@ use safelog::DisplayRedacted;
 use std::{path::PathBuf, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
+    net::{TcpListener, TcpSocket},
     time::{Instant, timeout},
 };
 use tor_hscrypto::pk::{HsId, HsIdKey};
@@ -94,6 +94,25 @@ async fn loopback_refuses_other_hosts() {
     assert_eq!(nobody.err(), Some(TestError::Closed));
 }
 
+/// On Tokio's paused clock, so it takes no real time.
+#[tokio::test(start_paused = true)]
+async fn a_silent_loopback_port_does_not_wait_for_ever() {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    // It never accepts, so its short queue fills and later connections wait.
+    let silent = socket.listen(1).unwrap();
+    let to = address("127.0.0.1", silent.local_addr().unwrap().port());
+    let mut waiting = Vec::new();
+    let error = loop {
+        let result = timeout(OPEN_LIMIT + SLACK, Path::Loopback.open(&to)).await;
+        match result.expect("open must end by itself") {
+            Ok(stream) => waiting.push(stream),
+            Err(error) => break error,
+        }
+    };
+    assert_eq!(error, TestError::Closed);
+}
+
 #[tokio::test]
 async fn tor_refuses_non_onion_names() {
     let path = TorPath::with_dead_directory_for_test(&state("non-onion"), 1).unwrap();
@@ -134,7 +153,7 @@ async fn tor_failure_is_final() {
         .await
         .expect("the start must end by itself, before this test stops it");
     assert_eq!(result.err(), Some(TestError::TorUnavailable));
-    assert!(begun.elapsed() < LIMIT + SLACK);
+    assert!(begun.elapsed() <= LIMIT, "{:?}", begun.elapsed());
 }
 
 /// Arti locks its folder and asks nobody while another client holds the lock.
@@ -151,9 +170,8 @@ async fn a_failed_tor_start_leaves_nothing_running() {
         let begun = Instant::now();
         let (result, asked) = tokio::join!(path.start(LIMIT), timeout(LIMIT, silent.accept()));
         assert_eq!(result.err(), Some(TestError::TorUnavailable));
-        assert!(begun.elapsed() >= LIMIT);
-        assert!(begun.elapsed() < LIMIT + SLACK);
         assert!(asked.is_ok(), "the {client} client asked nobody");
+        assert!(begun.elapsed() <= LIMIT, "{:?}", begun.elapsed());
     }
 }
 

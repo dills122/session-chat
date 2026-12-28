@@ -35,7 +35,9 @@ To see how long Tor takes to start and to reach that relay:
     cargo run --locked --release -- tor-time
 
 It makes 3 starts with an empty folder and 5 with a used one, and can take
-several minutes. Everything that Tor saves goes in `target/`.
+several minutes. Everything that Tor saves goes in `target/`. The connection time
+is the real measure. On a later start, "ready" only means that the saved directory
+was loaded, without contacting anyone. Later starts run in the same process.
 
 To see how often a connection to that relay is slow or fails, in 40 tries:
 

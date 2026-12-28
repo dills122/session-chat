@@ -11,7 +11,7 @@ use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
     runtime::Runtime,
-    time::timeout,
+    time::{Instant, timeout},
 };
 use tor_rtcompat::tokio::TokioRustlsRuntime;
 
@@ -19,7 +19,8 @@ use tor_rtcompat::tokio::TokioRustlsRuntime;
 pub const ATTEMPT_LIMIT: Duration = Duration::from_secs(60);
 /// For the whole of one `open` over Tor, which makes at most two attempts.
 pub const OPEN_LIMIT: Duration = Duration::from_secs(2 * ATTEMPT_LIMIT.as_secs());
-const STOP_LIMIT: Duration = Duration::from_secs(1);
+/// For stopping Arti's own tasks after a failed start.
+pub const STOP_LIMIT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Address {
@@ -41,23 +42,33 @@ pub enum Path {
 }
 
 impl Path {
-    /// Starts Tor, or fails within `limit`. There is no other route after that.
+    /// Starts Tor, or fails within `limit`, which includes stopping Arti again.
+    /// There is no other route after that. Give it more than `STOP_LIMIT`.
     ///
     /// `state` is Arti's own folder. With a directory saved there from an earlier
     /// start this can succeed without contacting anyone, so only the first `open`
     /// shows that Tor works.
     pub async fn tor(state: &std::path::Path, limit: Duration) -> Result<Self, TestError> {
-        TorPath::new(settings(state))?.start(limit).await
+        let begun = Instant::now();
+        let tor = TorPath::new(settings(state))?;
+        tor.start(limit.saturating_sub(begun.elapsed())).await
     }
 
     /// Opens a connection, or fails within `OPEN_LIMIT`. On Tor it shares no circuit
     /// with another. It fails with `TorUnavailable` if Tor is the problem, and with
     /// `Closed` if Tor works but the destination cannot be reached.
+    ///
+    /// Accepted limit: if Tor worked in this client and is then blocked by a network
+    /// that says nothing, the answer is `Closed`. Arti cannot tell the two apart. A
+    /// new start gives `TorUnavailable`.
     pub async fn open(&self, to: &Address) -> Result<Box<dyn Duplex>, TestError> {
         match self {
             Self::Loopback if to.host == "127.0.0.1" => {
-                let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, to.port)).await;
-                Ok(Box::new(stream.map_err(|_| TestError::Closed)?))
+                let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, to.port));
+                match timeout(OPEN_LIMIT, stream).await {
+                    Ok(Ok(stream)) => Ok(Box::new(stream)),
+                    Ok(Err(_)) | Err(_) => Err(TestError::Closed),
+                }
             }
             Self::Loopback => Err(TestError::Protocol("loopback opens only 127.0.0.1")),
             Self::Tor(tor) if to.host.ends_with(".onion") => tor.open(to).await,
@@ -151,7 +162,9 @@ impl TorPath {
     }
 
     /// Consumes the client, so that a failed one cannot be used or tried again.
+    /// Dropping it here is part of `limit`.
     pub async fn start(self, limit: Duration) -> Result<Path, TestError> {
+        let limit = limit.saturating_sub(STOP_LIMIT);
         match timeout(limit, self.client.bootstrap()).await {
             Ok(Ok(())) => Ok(Path::Tor(self)),
             Ok(Err(_)) | Err(_) => Err(TestError::TorUnavailable),
@@ -262,6 +275,18 @@ fn why_not_open(kind: Option<ErrorKind>, tor_worked: bool) -> TestError {
             | Kind::RemoteStreamReset,
         ) => TestError::Closed,
 
+        // A fault in Arti, or settings of ours that ask for what this build cannot
+        // do. Neither Tor nor the destination is to blame.
+        Some(
+            Kind::Internal
+            | Kind::InvalidConfig
+            | Kind::InvalidConfigTransition
+            | Kind::NoHomeDirectory
+            | Kind::NotImplemented
+            | Kind::FeatureDisabled
+            | Kind::ForbiddenStreamTarget,
+        ) => TestError::Protocol("Arti has a fault, or our settings for it are wrong"),
+
         // The limit ran out, or the kind fits both. `TorNetworkTimeout`,
         // `CircuitCollapse` and `CircuitRefused` can come from any relay on the way.
         // `OnionServiceConnectionFailed` also covers having no relay to ask.
@@ -281,7 +306,6 @@ fn settings(state: &std::path::Path) -> TorClientConfigBuilder {
 mod tests {
     use super::*;
     use std::{cell::Cell, future::pending};
-    use tokio::time::Instant;
 
     #[derive(Clone, Copy)]
     enum Attempt {
@@ -361,11 +385,23 @@ mod tests {
         for (kind, tor_worked, error) in [
             (ErrorKind::OnionServiceNotFound, true, TestError::Closed),
             (ErrorKind::TorNetworkTimeout, true, TestError::Closed),
+            (
+                ErrorKind::TorNetworkTimeout,
+                false,
+                TestError::TorUnavailable,
+            ),
             (ErrorKind::TorAccessFailed, true, TestError::TorUnavailable),
             (ErrorKind::TorAccessFailed, false, TestError::TorUnavailable),
         ] {
             let played = play(&[Fails(kind), Opens], tor_worked).await;
             assert_eq!(played, (Err(error), 1, Duration::ZERO), "{kind:?}");
+        }
+        for kind in [ErrorKind::Internal, ErrorKind::InvalidConfig] {
+            for tor_worked in [true, false] {
+                let (result, made, _) = play(&[Fails(kind), Opens], tor_worked).await;
+                assert!(matches!(result, Err(TestError::Protocol(_))), "{kind:?}");
+                assert_eq!(made, 1);
+            }
         }
         // The error may also come from the second attempt.
         let after = [NeverEnds, Fails(ErrorKind::OnionServiceNotFound), Opens];
