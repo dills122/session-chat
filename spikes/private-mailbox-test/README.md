@@ -19,3 +19,23 @@ addresses on the public Tor network, which can take a few minutes.
 start makes new addresses.
 
 A NIP-42 client must name the relay `ws://relay.example/`, however it connects.
+
+## Tests
+
+    cargo test --locked
+
+These stay on this computer. One test opens our own relay over the public Tor
+network, so it runs only when asked. Start the servers first.
+
+    cargo test --locked --test path -- --ignored
+
+To see how long Tor takes to start and to reach that relay:
+
+    cargo run --locked --release -- tor-time
+
+It makes 3 starts with an empty folder and 5 with a used one, and can take
+several minutes. Everything that Tor saves goes in `target/`.
+
+The first build is slow because it compiles SQLCipher and OpenSSL, which need
+Perl. Never run `cargo clean` while the servers are up. It deletes
+`target/servers.json`.

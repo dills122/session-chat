@@ -1,0 +1,38 @@
+[package]
+name = "private-mailbox-test"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Throwaway test of leaving a locked message over Tor"
+
+# This spike must never depend on a Session Chat crate. See README.md.
+[dependencies]
+arti-client = { version = "=0.49.0", default-features = false, features = [
+  "onion-service-client",
+  "rustls",
+  "tokio",
+] }
+hpke = { version = "=0.14.1", default-features = false, features = ["aes", "alloc", "getrandom", "x25519"] }
+# Not used by name. It makes Arti run on the one SQLite that Session Chat builds.
+rusqlite = { version = "=0.42.0", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+tokio = { version = "=1.55.1", default-features = false, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+tor-rtcompat = { version = "=0.49.0", default-features = false, features = ["rustls", "tokio"] }
+zeroize = { version = "=1.9.0", default-features = false, features = ["alloc"] }
+
+[workspace]
+
+[profile.release]
+overflow-checks = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+todo = "deny"
+unimplemented = "deny"
