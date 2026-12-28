@@ -155,9 +155,10 @@ has small order, and check the equation without multiplying by the cofactor.
 | Welcome digest | The bytes of the Welcome field |
 
 **Libraries differ.** An app must make these checks itself where its library does not.
-Two known cases: `ed25519-dalek` 3.0.0 accepts some public keys that RFC 8032 refuses,
-because it reduces a y value that is too large. `mls-rs` 0.56.0 accepts a lifetime during
-its end second. This page refuses both.
+Known cases include these two: `ed25519-dalek` 3.0.0 accepts some public keys that RFC 8032
+refuses, because it reduces a y value that is too large. `mls-rs` 0.56.0 accepts a lifetime during
+its end second. This page refuses both. The section on the [group](#group) names two possible ones
+in `mls-rs`.
 
 ### X25519 public keys
 
@@ -290,11 +291,18 @@ app can fetch it again. The app says, with both times:
 > not mean that the clock is wrong. The disk may be full, or this app may not be allowed to write
 > to it. This app goes on once it can save again. Until then it erases no message by itself.
 
+**If the clock cannot be read,** there is no time to show or to confirm. The app then says this
+instead:
+
+> This app cannot read this computer's clock, so it collects, sends and accepts nothing. Check the
+> computer's date and time settings. This app can go on only when it can read the clock again.
+> Until then it erases no message by itself.
+
 | What is wrong | The way out |
 | --- | --- |
 | The clock is slow now | The person sets it. The app goes on once it is at most 300 seconds below the last value used. |
 | The clock was far ahead before, so the last value is wrong | The person [confirms the clock](#confirming-the-clock) |
-| The clock cannot be read | It has to work again. There is nothing to confirm. |
+| The clock cannot be read | It has to work again. The app shows the third message above. There is nothing to confirm, and the app does not offer it. |
 | The saved value is missing or unreadable | The person confirms the clock. The app says "This app cannot read the last time that it used" in place of that time and of "One of them is wrong". |
 | The value cannot be saved | Saving has to work again. The app shows the second message above. Confirming does not help, and the app does not offer it. |
 
@@ -920,8 +928,9 @@ ciphersuite, a group ID that the app does not already have, the tree hash, the p
 leaf, a leaf that is identical to the guest's own, and the confirmation tag. If one fails, opening
 the Welcome (R7) fails. The group check below comes on top and replaces none of them. The
 [joining part](../plans/PUBLIC_CARD_CHAT.md#work) must show with test vectors that each one is made.
-The join code of `mls-rs` 0.56.0 was read, not run. The comparison with the KeyPackage's
-ciphersuite and the check of the group ID were not found in it.
+The join code of `mls-rs` 0.56.0 was read, not run. By that reading, it compares neither the
+Welcome's nor the GroupInfo's ciphersuite with the KeyPackage's, and does not check that the group
+ID is new.
 
 **The group check.** The host runs it after the Add and before saving. The guest runs
 it after opening the Welcome and before using the group.
@@ -1222,7 +1231,7 @@ An app has at most one live request. Everything here is in memory only.
 | --- | --- | --- | --- | --- |
 | None | The person types an address that [reads correctly](#read-what-the-person-typed) | No connection and no name lookup for it | The [line about ordinary browsers](#fetching-a-card), with [get the card] and [stop] | Asking |
 | Asking | [stop] | Keep nothing | Nothing | None |
-| | [get the card] | The rest of the [card checks](#guest-checks-a-card), then steps S1 to S3 | See there | Ready, if all pass |
+| | [get the card] | The rest of the [card checks](#guest-checks-a-card), then steps S1 to S3 | See there | Ready, if all pass, otherwise None |
 | Ready | The wait of S4 ends, and S5 passes | First try. Start collecting from its own chat mailbox. | "Sending" | Sending |
 | Sending | Accepted | Nothing more is sent | "Sent. Locked so only the card's owner can open it. This does not mean it was read. Keep this window open." | Waiting |
 | | Full | Erase this request's keys. Close its chat mailbox. | "This mailbox says it is full and kept nothing. You can write to another mailbox on this card." | Ended |
@@ -1302,7 +1311,7 @@ Locking the same answer again would give other bytes, and is not a retry.
 
 | Who | Tries to | Result |
 | --- | --- | --- |
-| Website | Swap the card, with a short address and no list | **It works.** The guest was warned. The website can read the whole chat and answer as the host. |
+| Website | Swap the card, with a short address and no current list that names this address | **It works.** The guest was warned. The website can read the whole chat and answer as the host. |
 | | Swap it, when the guest has a full address from somewhere they trust other than the website, or a current list that names this address | Refused at C6 or C9 |
 | | Swap it, and show guests a full address that fits the false card | **It works,** if the guest took the full address from this website and no current list names the address |
 | | Add, change or remove a mailbox on a real card | Fails C5 |
@@ -1360,8 +1369,9 @@ backup or a snapshot is such a copy.** It also keeps keys that the app has destr
   key stays the same. So after that time the thief needs a way to give guests a false card, such as
   the website, its domain or a certificate for it. The false card passes the full address and the
   list.
-- **A new address with a new signing key protects the guests who use the new address.** Those who
-  hold the old full address stay exposed, and nothing tells them.
+- **A new address with a new signing key protects the guests who use the new full address, or a
+  current list that names the new key.** With only the new short address, the website can still swap
+  the card. Those who hold the old full address stay exposed, and nothing tells them.
 
 What this page says about a thief of an opening key holds only if that thief has nothing else. The
 [model](../models/public-card/README.md#what-the-model-leaves-out) does not cover this case.
@@ -1435,7 +1445,7 @@ padding byte that is not zero, and an all-zero encapsulated key.
 
 | Check | Cases |
 | --- | --- |
-| Clock, noticed | On the host, at a restart and between two collections: 300 seconds below the last value (goes on with the last value) and 301 (unknown). No readable clock. **A restart with the clock a day slow: no message is erased, nothing is collected, accepted or confirmed, and no connection is made. With the clock right again, the same messages are shown.** An acceptance given just before time became unknown is not used, and a save that had begun is looked up. [ignore], "ignore all" and `/end` work. A mailbox, a website and a message each claiming another time change nothing. |
+| Clock, noticed | On the host, at a restart and between two collections: 300 seconds below the last value (goes on with the last value) and 301 (unknown). **No readable clock, with and without a saved value: unknown, the app says that it cannot read the clock, shows no time and offers no confirming.** **A restart with the clock a day slow: no message is erased, nothing is collected, accepted or confirmed, and no connection is made. With the clock right again, the same messages are shown.** An acceptance given just before time became unknown is not used, and a save that had begun is looked up. [ignore], "ignore all" and `/end` work. A mailbox, a website and a message each claiming another time change nothing. |
 | Clock, not noticed | Last value 09:00, true time 17:00, clock at 12:00: time is known. **A message with issue time 16:00 is kept, recorded, confirmed and shown with the note, and has no [accept]. It can be accepted once the clock is right.** A request that ended at 15:00 passes. This is the known limit. |
 | Clock, saved value | Missing, unreadable, and impossible to save, each with data present: unknown, and confirming is offered only in the first two. No data at all: a first run, any readable clock is taken. **A stop after the value is saved and before the app acts on it, for collecting, erasing and finishing a card: after the restart the step is done once, and no message is lost. For accepting: the message waits, and the person decides again.** An old copy of the app's data: cards past their end plus 7 days are finished at once, a card that ended yesterday is Late, and a repeated request that was accepted since is shown again. This is the known limit. |
 | Clock, far ahead | A saved value four years ahead: still unknown after a restart, until the person confirms the clock. After that nothing erased comes back. **A computer that was off for a month: time is known and nothing is asked. Cards past their end plus 7 days are finished before anything is collected, and waiting messages that ended are erased, with their records kept if the card still has its key.** |

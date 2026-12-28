@@ -149,7 +149,9 @@ make ended requests look current and keep keys for longer.
 
 **The rule notices only a clock that is slower than the last value used.** A clock that is
 slow but above it is taken as right. Ended requests can then pass, and keys live longer.
-Someone who controls the host's clock controls every time limit in the host's app. An old
+Someone who controls the host's clock controls every time limit in the host's app. That can
+also be someone on the host's network, because computers usually set their clock over a
+connection that is not authenticated and does not go through Tor. An old
 copy of the app's data also brings back an old clock value, and the app cannot notice. The
 [format specification](../specs/PUBLIC_CARD_V1.md#time) has the details.
 
@@ -232,8 +234,9 @@ Each change applies to mode 2 only.
   end, and for up to 7 days more for requests already sent. Recorded first messages to the old
   cards stay readable for as long as the copy exists. After that time the thief needs a way to
   give guests a false card, such as the website, its domain or a certificate for it. A new
-  address with a new signing key protects the guests who use the new address. Those who hold the
-  old full address stay exposed, and nothing tells them. The
+  address with a new signing key protects the guests who use the new full address, or a current
+  list that names the new key. With only the new short address, the website can still swap the
+  card. Those who hold the old full address stay exposed, and nothing tells them. The
   [format specification](../specs/PUBLIC_CARD_V1.md#a-copy-of-everything-that-the-hosts-app-saves)
   has the details.
 

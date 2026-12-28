@@ -919,8 +919,9 @@ What remains:
   end, and for up to 7 days more for requests already sent. Recorded first messages to the old
   cards stay readable for as long as the copy exists. After that time the thief needs a way to
   give guests a false card, such as the website, its domain or a certificate for it. A new
-  address with a new signing key protects the guests who use the new address. Those who hold the
-  old full address stay exposed.
+  address with a new signing key protects the guests who use the new full address, or a current
+  list that names the new key. With only the new short address, the website can still swap the
+  card. Those who hold the old full address stay exposed.
 - **A guest can show others what the host wrote.** The signed statement names the host's member
   key for the chat, and that key signs every message. A changed guest app can also prove the
   text of the first message that the host accepted.

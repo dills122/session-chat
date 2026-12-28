@@ -46,10 +46,10 @@ About 16,300 words and 18 lines of ProVerif. There is no program code.
 | Page | Read | Skip |
 | --- | --- | --- |
 | 1. [Design](PUBLIC_CARD_CHAT.md) | "Who vouches for a card", "How a chat starts", "Who can see what": 900 words | The rest |
-| 2. [Specification](../specs/PUBLIC_CARD_V1.md) | Numbers and labels, handshake, encoding, locked object, objects, address, making and fetching a card, MLS rules, mailboxes, checks, states, hostile parties, keys, open items: 11,800 words | Text, sizes, the list format and the rest. "Time", 1,700 words, helps with question 5. |
+| 2. [Specification](../specs/PUBLIC_CARD_V1.md) | Numbers and labels, handshake, encoding, locked object, objects, address, making and fetching a card, MLS rules, mailboxes, checks, states, hostile parties, keys, open items: 11,800 words | Text, sizes, the list format and the rest. "Time", 1,800 words, helps with question 5. |
 | 3. [Model](../models/public-card/README.md) | "Results" to "What each result rests on", and "What the model leaves out": 2,700 words. For what "full address" means: `GuestFull` in [`protocol.pvl`](../models/public-card/protocol.pvl) and [its scenario](../models/public-card/website-hostile-full.pv), 18 lines. | The rest |
 | 4. [ADR 0045](../adr/0045-allow-longer-key-packages-for-public-cards.md) | "Proposed decision" and "Consequences and limits": 900 words | The rest |
-| 5. [ADR 0043](../adr/0043-admit-a-guest-through-a-public-card.md) | Optional, for our reasons: 2,900 words | |
+| 5. [ADR 0043](../adr/0043-admit-a-guest-through-a-public-card.md) | Optional, for our reasons: 3,000 words | |
 
 ADR 0045 is in scope, because it lets the guest's one-use KeyPackage live for 7 days instead of
 one hour. [ADR 0044](../adr/0044-require-tor-and-separate-mailboxes-per-direction.md) is not. It
@@ -110,8 +110,8 @@ pages that it changes.]**
 
 - Should an offline main key certify a short-lived key for each card? How would a key or card
   be retired? Today one key signs every card and every answer. One copy of the host's data lets a
-  thief answer as the host, and that key stays useful to the thief until the host changes address.
-  No card can be withdrawn before its end.
+  thief answer as the host. That key stays useful to the thief until the host changes address, and
+  after that against guests who hold the old one. No card can be withdrawn before its end.
 - Should there be an opening key for each day? Today one theft opens every recorded message to
   that card, and a backup keeps the key longer.
 - Should a chat be deniable? Today it is not.
