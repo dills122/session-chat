@@ -1,5 +1,8 @@
 # Public card network test: work plan
 
+Status: stopped by the owner on 2026-12-28. Tasks 1 to 4 are done. Task 5 is not finished,
+and task 6 was replaced by a short page: [results](../evidence/private-mailbox-test.md).
+
 > **For agentic workers:** use superpowers:subagent-driven-development or
 > superpowers:executing-plans to carry out this plan task by task. Steps use
 > checkbox syntax for tracking.

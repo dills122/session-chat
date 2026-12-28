@@ -75,6 +75,7 @@ are background. [Contributor guidance](../AGENTS.md) defines security rules.
 ### Plans and test evidence
 
 - [Public card chat](plans/PUBLIC_CARD_CHAT.md), approved design for starting a chat from a posted card over Tor
+  - [Test results and where we are](evidence/private-mailbox-test.md): a message left over Tor for somebody offline, and the decisions that are open
   - Work plans: [network test](plans/PUBLIC_CARD_NETWORK_TEST.md) and [formats](plans/PUBLIC_CARD_FORMATS.md)
   - [Checked model, proposed](models/public-card/README.md): ProVerif runs of the handshake, including the website attack. Not reviewed outside the project.
   - [Request for review](plans/PUBLIC_CARD_REVIEW_REQUEST.md), draft for the owner to send: one page and five questions for a reviewer outside the project
