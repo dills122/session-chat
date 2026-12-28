@@ -2,7 +2,10 @@
 //! them with the key libraries directly, so that they check the published layout
 //! and not only that our own functions agree.
 
-use crypto_box::{PublicKey, SalsaBox, SecretKey, aead::Aead};
+use crypto_box::{
+    PublicKey, SalsaBox, SecretKey,
+    aead::{Aead, AeadCore, OsRng},
+};
 use ed25519_dalek::{Signature, SigningKey, Verifier};
 use private_mailbox_test::{
     TestError,
@@ -30,12 +33,12 @@ fn is_protocol<T>(result: Result<T, TestError>) -> bool {
 /// What a visitor with another program would send, around any `content`.
 fn foreign_drop_off(reader: &SecretKey, content: &[u8]) -> Vec<u8> {
     let sender = SecretKey::from([9; 32]);
-    let nonce = [5; 24];
+    let nonce = SalsaBox::generate_nonce(&mut OsRng);
     let mut padded = (content.len() as u16).to_be_bytes().to_vec();
     padded.extend(content);
     padded.resize(15_904, b'#');
     let locked = SalsaBox::new(&reader.public_key(), &sender)
-        .encrypt(&nonce.into(), padded.as_slice())
+        .encrypt(&nonce, padded.as_slice())
         .unwrap();
     [
         b"\x00\x01".as_slice(),
@@ -155,7 +158,8 @@ fn only_our_own_kind_of_drop_off_opens() {
 #[test]
 fn a_delivery_is_opened_and_checked() {
     let (server, owner) = (SecretKey::from([1; 32]), SecretKey::from([2; 32]));
-    let id = [6; 24];
+    // The message ID is also the nonce.
+    let id: [u8; 24] = SalsaBox::generate_nonce(&mut OsRng).into();
     let deliver = |content: &[u8]| {
         let sealed = SalsaBox::new(&owner.public_key(), &server)
             .encrypt(&id.into(), wire::pad(content, 16_066).unwrap().as_slice())
