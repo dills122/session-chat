@@ -136,9 +136,9 @@ sites. A real list needs a real group, which the owner chooses later.
    the message, a new mailbox for this chat, a reply key and an end time. It
    goes to one mailbox on the card.
 4. **Review.** The host's app opens it. It refuses anything that does not name
-   its own card, has expired, or repeats a request ID or KeyPackage seen since
-   the card's key was made. Then it shows the message. Nothing in it proves who
-   sent it.
+   its own card, has expired, or repeats a request ID or KeyPackage. Repeats are
+   checked against all of the host's cards whose opening keys still exist. Then it
+   shows the message. Nothing in it proves who sent it.
 5. **Accept.** The host creates a new two-person MLS group and adds that exact
    KeyPackage once. It locks one answer to the reply key: the MLS Welcome, the
    host's new mailbox for this chat, and a signed statement. A retry sends the

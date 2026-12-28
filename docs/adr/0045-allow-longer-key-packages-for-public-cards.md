@@ -51,7 +51,7 @@ In example 2, a checker whose clock says 13:58 accepts the start. Rounding alone
 would have given 14:00, which that checker refuses.
 
 **Why the host does it too.** Without it, a guest whose clock is one second slow
-would refuse a group that the host has already made. The
+could refuse a group that the host has already made. The
 [local stream profile](../specs/LOCAL_STREAM_PROFILE_V1.md#limits-and-boundaries)
 records this for today's clients. It would use up the guest's one join attempt.
 
@@ -96,9 +96,9 @@ one hour and does not start early.
   ([ADR 0033](0033-make-transient-mls-identities-one-shot.md)).
 - **One kind of reuse is not noticed.** A guest with a changed app could send the
   same KeyPackage to a newer card after the old card's opening key is destroyed,
-  while the KeyPackage is still valid. The host must still accept it, and that
-  makes a separate chat. The guest would have the same member keys in both, so the
-  two chats could be linked. ADR 0033 prevents this in our own app.
+  while the KeyPackage is still valid. The host would still have to approve it, and
+  that would make a separate chat. The guest would have the same member keys in
+  both, so the two chats could be linked. ADR 0033 prevents this in our own app.
 - **This does not limit how long a chat lasts.** ADR 0041 does not either.
 - **Clocks more than 5 minutes apart can still cause a refusal.** Clock rules for
   other profiles stay open as

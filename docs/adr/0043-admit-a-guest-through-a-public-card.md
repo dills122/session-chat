@@ -41,7 +41,7 @@ message and accepts or ignores it. Ignoring sends nothing.
 | Its opening key is destroyed | 7 days after that card ends |
 | A first message waits | At most 7 days |
 | Waiting first messages the host holds | At most 200 |
-| Requests the host remembers | At most 10,000 in all |
+| Requests the host remembers | At most 100,000 for each card |
 
 ### What replaces the handoff and the comparison
 
@@ -105,13 +105,15 @@ chooses a real group later.
 
 The host refuses a request ID or KeyPackage that it has already seen on any of
 its cards whose opening key still exists. It shows one request only once, even if
-copies arrive through two mailboxes. An operator can copy what it holds.
+copies arrive through two mailboxes. The guest's app sends a request to one
+mailbox only. A copy can still reach a second one, because the operator of the
+first can copy what it holds and drop it off there.
 
 To do this, the host keeps one record for each request it has seen, with the
 request ID and the KeyPackage. The record stays until that card's opening key is
-destroyed. The host keeps at most 10,000 records in all. When they are full, the
-app stops collecting messages and tells the host. It never drops an old record to
-make room.
+destroyed. The host keeps at most 100,000 records for each card. A card that
+reaches the limit stops collecting, and the app tells the host. A new card starts
+its own count. The app never drops an old record to make room.
 
 A waiting first message survives a restart of the host's app. The app loads it,
 runs every check again and opens a fresh review. Loading a saved message is not a
@@ -133,7 +135,7 @@ Each change applies to mode 2 only.
 | Use up an invitation when a member joins. Reuse needs explicit counters and policy. | [ADR 0008](0008-use-an-inviter-owned-transactional-invitation-lifecycle.md#consequences) | A card is not used up. Each request is, and it leads to at most one chat. |
 | Sign with a key made for one invitation, not a long-lived one | [ADR 0007](0007-sign-capability-invitations-with-ed25519.md#a-long-lived-device-or-external-identity-key) | The signing key stays when a card is renewed, so full addresses and lists keep working. It is never a member's key inside a chat. |
 | A restart abandons a request that was waiting for approval. The guest must send a new one. | [ADR 0023](0023-use-restartable-durable-capability-authorization-shadows.md#durable-authorization-shadow), [ADR 0022](0022-use-a-provider-neutral-approval-context.md#amendment-bind-one-answer-to-one-live-review) | The host saves the waiting message and reviews it afresh. It never saves a review, an acceptance to use later or the power to add a member. |
-| One waiting request for each invitation. At most 8 live attempts, and at most 8 remembered for each invitation. | ADR 0022 and ADR 0023, in the same sections | One card may have many waiting messages, up to 200 for the host in all. Each has its own review. The host remembers at most 10,000 requests in all. The limits of 8 do not count any of these. |
+| One waiting request for each invitation. At most 8 live attempts, and at most 8 remembered for each invitation. | ADR 0022 and ADR 0023, in the same sections | One card may have many waiting messages, up to 200 for the host in all. Each has its own review. The host remembers at most 100,000 requests for each card. The limits of 8 do not count any of these. |
 
 ## Rules that stay
 
@@ -160,10 +162,11 @@ Each change applies to mode 2 only.
   specification and a formal model first.
 - Approval, locking and storage work only with a secret invitation today. Mode 2
   needs new code for each.
-- **A flood can stop new messages.** Anyone can write to a public card, so anyone
-  can fill the 10,000 records. A new card does not free them. Space returns only
-  when an old opening key is destroyed, which can take up to 21 days. A flood can
-  also fill the mailbox itself.
+- **A flood can stop a card.** Anyone can write to a public card, so anyone can
+  fill its 100,000 records. At 15,000 bytes a message, that takes about 1.5 GB.
+  The card then collects nothing more, and messages still waiting in its mailboxes
+  are not read. A new card works again, until someone floods that one too. A flood
+  can also fill the mailbox itself, with far fewer messages.
 - A lookalike site can publish its own valid card. Only a trusted list helps, and
   only if the guest notices that it is missing.
 - If the signing key is stolen, a swapped card signed with it still matches the
