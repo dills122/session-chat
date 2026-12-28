@@ -3,7 +3,7 @@
 use private_mailbox_test::{
     TestError,
     object::ReaderSecretKey,
-    path::{Address, OPEN_LIMIT, Path, TorPath},
+    path::{ATTEMPT_LIMIT, Address, OPEN_LIMIT, Path, TorPath},
     servers,
 };
 use safelog::DisplayRedacted;
@@ -198,8 +198,8 @@ async fn blocked_tor_is_reported_on_a_later_start() {
     for port in [1, silent.local_addr().unwrap().port()] {
         let path = TorPath::with_blocked_relays_for_test(&state, port).unwrap();
         let path = path.start(START_LIMIT).await.unwrap();
-        let result = timeout(OPEN_LIMIT + SLACK, path.open(&relay)).await;
-        let result = result.expect("open must end by itself");
+        let result = timeout(ATTEMPT_LIMIT + SLACK, path.open(&relay)).await;
+        let result = result.expect("open must end by itself, after one attempt");
         assert_eq!(result.err(), Some(TestError::TorUnavailable));
     }
 }

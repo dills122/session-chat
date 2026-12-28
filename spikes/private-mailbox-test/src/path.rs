@@ -15,8 +15,10 @@ use tokio::{
 };
 use tor_rtcompat::tokio::TokioRustlsRuntime;
 
-/// For the whole of one `open` over Tor.
-pub const OPEN_LIMIT: Duration = Duration::from_secs(60);
+/// For one attempt to open a connection over Tor.
+pub const ATTEMPT_LIMIT: Duration = Duration::from_secs(60);
+/// For the whole of one `open` over Tor, which makes at most two attempts.
+pub const OPEN_LIMIT: Duration = Duration::from_secs(2 * ATTEMPT_LIMIT.as_secs());
 const STOP_LIMIT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,10 +50,9 @@ impl Path {
         TorPath::new(settings(state))?.start(limit).await
     }
 
-    /// Opens a connection. On Tor each one gets an isolation group of its own, so
-    /// it shares no circuit with another, and ends within `OPEN_LIMIT`. It fails
-    /// with `TorUnavailable` if Tor is the problem, and with `Closed` if Tor works
-    /// but the destination cannot be reached.
+    /// Opens a connection, or fails within `OPEN_LIMIT`. On Tor it shares no circuit
+    /// with another. It fails with `TorUnavailable` if Tor is the problem, and with
+    /// `Closed` if Tor works but the destination cannot be reached.
     pub async fn open(&self, to: &Address) -> Result<Box<dyn Duplex>, TestError> {
         match self {
             Self::Loopback if to.host == "127.0.0.1" => {
@@ -158,18 +159,21 @@ impl TorPath {
     }
 
     async fn open(&self, to: &Address) -> Result<Box<dyn Duplex>, TestError> {
-        let mut choices = StreamPrefs::new();
-        choices
-            .new_isolation_group()
-            .connect_to_onion_services(BoolOrAuto::Explicit(true));
-        let stream = self
-            .client
-            .connect_with_prefs((to.host.as_str(), to.port), &choices);
-        match timeout(OPEN_LIMIT, stream).await {
-            Ok(Ok(stream)) => Ok(Box::new(stream)),
-            Ok(Err(error)) => Err(why_not_open(Some(error.kind()), self.tor_worked())),
-            Err(_) => Err(why_not_open(None, self.tor_worked())),
-        }
+        let attempt = || {
+            // An isolation group of its own, so each attempt gets new circuits.
+            let mut choices = StreamPrefs::new();
+            choices
+                .new_isolation_group()
+                .connect_to_onion_services(BoolOrAuto::Explicit(true));
+            async move {
+                self.client
+                    .connect_with_prefs((to.host.as_str(), to.port), &choices)
+                    .await
+                    .map_err(|error| error.kind())
+            }
+        };
+        let stream = at_most_twice(attempt, || self.tor_worked()).await?;
+        Ok(Box::new(stream))
     }
 
     /// Whether this client has a current directory and has completed a handshake
@@ -177,6 +181,32 @@ impl TorPath {
     /// never takes the handshake back, so this stays true if Tor is blocked later.
     fn tor_worked(&self) -> bool {
         self.client.bootstrap_status().ready_for_traffic()
+    }
+}
+
+/// Makes a second attempt only if the first ran out of time while Tor worked. One
+/// silent relay can use all of an attempt. Trying again is safe: nothing is sent
+/// before a connection opens, and the destination stays the same.
+///
+/// `timeout` drops an attempt that runs out, so it can no longer give a connection.
+/// Arti may still finish a circuit for it, which then carries nothing.
+async fn at_most_twice<T, F>(
+    mut attempt: impl FnMut() -> F,
+    tor_worked: impl Fn() -> bool,
+) -> Result<T, TestError>
+where
+    F: Future<Output = Result<T, ErrorKind>>,
+{
+    let mut ended = timeout(ATTEMPT_LIMIT, attempt()).await;
+    let mut worked = tor_worked();
+    if ended.is_err() && worked {
+        ended = timeout(ATTEMPT_LIMIT, attempt()).await;
+        worked = tor_worked();
+    }
+    match ended {
+        Ok(Ok(connection)) => Ok(connection),
+        Ok(Err(kind)) => Err(why_not_open(Some(kind), worked)),
+        Err(_) => Err(why_not_open(None, worked)),
     }
 }
 
@@ -244,4 +274,102 @@ fn why_not_open(kind: Option<ErrorKind>, tor_worked: bool) -> TestError {
 
 fn settings(state: &std::path::Path) -> TorClientConfigBuilder {
     TorClientConfigBuilder::from_directories(state.join("state"), state.join("cache"))
+}
+
+/// These use Tokio's paused clock, so they take no real time.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, future::pending};
+    use tokio::time::Instant;
+
+    #[derive(Clone, Copy)]
+    enum Attempt {
+        Opens,
+        Fails(ErrorKind),
+        NeverEnds,
+    }
+    use Attempt::{Fails, NeverEnds, Opens};
+
+    struct Running<'a>(&'a Cell<bool>);
+
+    impl Drop for Running<'_> {
+        fn drop(&mut self) {
+            self.0.set(false);
+        }
+    }
+
+    /// Plays `attempts` in order. Gives the number of the attempt that opened, how
+    /// many were made, and how long it took.
+    async fn play(
+        attempts: &[Attempt],
+        tor_worked: bool,
+    ) -> (Result<usize, TestError>, usize, Duration) {
+        let (made, running) = (Cell::new(0), Cell::new(false));
+        let begun = Instant::now();
+        let result = at_most_twice(
+            || {
+                assert!(!running.replace(true), "the last attempt is still running");
+                let running = Running(&running);
+                let attempt = attempts[made.get()];
+                made.set(made.get() + 1);
+                let number = made.get();
+                async move {
+                    let _running = running;
+                    match attempt {
+                        Opens => Ok(number),
+                        Fails(kind) => Err(kind),
+                        NeverEnds => pending().await,
+                    }
+                }
+            },
+            || tor_worked,
+        )
+        .await;
+        (result, made.get(), begun.elapsed())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_open_connection_needs_no_second_attempt() {
+        let played = play(&[Opens, Opens], true).await;
+        assert_eq!(played, (Ok(1), 1, Duration::ZERO));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_attempt_is_made_once_more() {
+        let (result, made, took) = play(&[NeverEnds, Opens], true).await;
+        assert_eq!((result, made), (Ok(2), 2));
+        assert_eq!(took.as_secs(), ATTEMPT_LIMIT.as_secs());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn two_silent_attempts_are_the_end() {
+        let (result, made, took) = play(&[NeverEnds, NeverEnds, Opens], true).await;
+        assert_eq!((result, made), (Err(TestError::Closed), 2));
+        assert_eq!(took.as_secs(), OPEN_LIMIT.as_secs());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn silence_without_tor_is_not_tried_again() {
+        let (result, made, took) = play(&[NeverEnds, Opens], false).await;
+        assert_eq!((result, made), (Err(TestError::TorUnavailable), 1));
+        assert_eq!(took.as_secs(), ATTEMPT_LIMIT.as_secs());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_definite_error_is_not_tried_again() {
+        for (kind, tor_worked, error) in [
+            (ErrorKind::OnionServiceNotFound, true, TestError::Closed),
+            (ErrorKind::TorNetworkTimeout, true, TestError::Closed),
+            (ErrorKind::TorAccessFailed, true, TestError::TorUnavailable),
+            (ErrorKind::TorAccessFailed, false, TestError::TorUnavailable),
+        ] {
+            let played = play(&[Fails(kind), Opens], tor_worked).await;
+            assert_eq!(played, (Err(error), 1, Duration::ZERO), "{kind:?}");
+        }
+        // The error may also come from the second attempt.
+        let after = [NeverEnds, Fails(ErrorKind::OnionServiceNotFound), Opens];
+        let (result, made, _) = play(&after, true).await;
+        assert_eq!((result, made), (Err(TestError::Closed), 2));
+    }
 }

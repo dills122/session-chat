@@ -37,6 +37,10 @@ To see how long Tor takes to start and to reach that relay:
 It makes 3 starts with an empty folder and 5 with a used one, and can take
 several minutes. Everything that Tor saves goes in `target/`.
 
+To see how often a connection to that relay is slow or fails, in 40 tries:
+
+    cargo run --locked --release -- tor-open
+
 The first build is slow because it compiles SQLCipher and OpenSSL, which need
 Perl. Never run `cargo clean` while the servers are up. It deletes
 `target/servers.json`.

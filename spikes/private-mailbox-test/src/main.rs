@@ -1,23 +1,37 @@
-//! Commands for the test. Only `tor-time` exists so far.
+//! Commands for the test: `tor-time` and `tor-open`.
 #![allow(clippy::print_stderr, clippy::print_stdout)]
 
 use private_mailbox_test::{
-    path::{Address, OPEN_LIMIT, Path},
+    path::{ATTEMPT_LIMIT, Address, OPEN_LIMIT, Path},
     servers,
 };
-use std::{env, error::Error, fs, path::PathBuf, process::ExitCode, time::Duration};
-use tokio::time::Instant;
+use std::{
+    env,
+    error::Error,
+    fs,
+    path::PathBuf,
+    process::ExitCode,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{task::JoinSet, time::Instant};
 
 const START_LIMIT: Duration = Duration::from_secs(60);
 const FIRST_STARTS: u32 = 3;
 const LATER_STARTS: u32 = 5;
+const OPENS: u32 = 40;
+const OPENS_AT_ONCE: u32 = 4;
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let arguments: Vec<_> = env::args().skip(1).collect();
     let result = match arguments.as_slice() {
         [command] if command == "tor-time" => tor_time().await,
-        _ => Err("usage: private-mailbox-test tor-time".into()),
+        [command] if command == "tor-open" => tor_open().await,
+        _ => Err("usage: private-mailbox-test tor-time | tor-open".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -31,14 +45,8 @@ async fn main() -> ExitCode {
 /// First starts each get a new, empty folder. Later starts share the folder of a
 /// first start that worked.
 async fn tor_time() -> Result<(), Box<dyn Error>> {
-    let relay = Address {
-        host: servers::read("relay_onion")?,
-        port: 80,
-    };
-    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("target/tor-time")
-        .join(std::process::id().to_string());
-    fs::create_dir_all(&folder)?;
+    let relay = relay()?;
+    let folder = new_folder("tor-time")?;
 
     let mut failures = 0;
     let mut used = None;
@@ -100,4 +108,69 @@ async fn start(name: &str, state: &std::path::Path, relay: &Address) -> bool {
             false
         }
     }
+}
+
+/// Opens many connections to our relay with one Tor client.
+async fn tor_open() -> Result<(), Box<dyn Error>> {
+    let relay = Arc::new(relay()?);
+    let folder = new_folder("tor-open")?;
+    let path = Arc::new(Path::tor(&folder, START_LIMIT).await?);
+    println!("{OPENS} connections, {OPENS_AT_ONCE} at once. Seconds for each:");
+    let started = Arc::new(AtomicU32::new(0));
+    let mut lanes = JoinSet::new();
+    for _ in 0..OPENS_AT_ONCE {
+        let (path, relay, started) = (path.clone(), relay.clone(), started.clone());
+        lanes.spawn(async move {
+            let (mut ran_out, mut failed) = (0, 0);
+            loop {
+                let number = started.fetch_add(1, Ordering::Relaxed) + 1;
+                if number > OPENS {
+                    return (ran_out, failed);
+                }
+                let begun = Instant::now();
+                let result = path.open(&relay).await;
+                let took = begun.elapsed();
+                let mut notes = String::new();
+                if took >= ATTEMPT_LIMIT {
+                    ran_out += 1;
+                    notes += ", first attempt ran out of time";
+                }
+                if let Err(error) = result {
+                    failed += 1;
+                    notes += &format!(", FAILED: {error}");
+                }
+                println!("{number}: {:.1}{notes}", took.as_secs_f64());
+            }
+        });
+    }
+    let (mut ran_out, mut failed) = (0, 0);
+    while let Some(lane) = lanes.join_next().await {
+        let lane = lane?;
+        ran_out += lane.0;
+        failed += lane.1;
+    }
+    drop(path);
+    fs::remove_dir_all(&folder)?;
+    println!("{ran_out} first attempts ran out of time, {failed} connections failed.");
+    if failed > 0 {
+        return Err(format!("{failed} connections failed").into());
+    }
+    Ok(())
+}
+
+fn relay() -> Result<Address, Box<dyn Error>> {
+    Ok(Address {
+        host: servers::read("relay_onion")?,
+        port: 80,
+    })
+}
+
+/// A folder of its own for each run, so nothing else holds Arti's lock on it.
+fn new_folder(command: &str) -> std::io::Result<PathBuf> {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(command)
+        .join(std::process::id().to_string());
+    fs::create_dir_all(&folder)?;
+    Ok(folder)
 }
