@@ -81,7 +81,8 @@ not in force.
 
 Parts 1 and 2 run at the same time. Parts 4 to 7 only carry or store locked bytes,
 so they do not wait for the outside review. **Parts 8 and 9 wait for it.** No vouching
-or joining code comes before that review. The [design](plans/PUBLIC_CARD_CHAT.md#done-when)
+or joining code comes before that review. The [request for it](plans/PUBLIC_CARD_REVIEW_REQUEST.md)
+is a draft for the owner to send. The [design](plans/PUBLIC_CARD_CHAT.md#done-when)
 says when the program is done.
 
 These stay on the roadmap:
