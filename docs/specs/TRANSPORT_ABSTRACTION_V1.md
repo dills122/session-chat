@@ -794,9 +794,10 @@ updating ADR 0010 or superseding ADR 0015.
 ## Proposed exception for public cards, not in force
 
 [ADR 0044](../adr/0044-require-tor-and-separate-mailboxes-per-direction.md) proposes the
-changes below for one new profile, `session-chat.transport.public-card.v1`. Nothing is
-built, and the binder accepts no such profile. Every rule above stays in force for every
-profile. If the ADR is accepted, this contract, ADR 0010, ADR 0015 and
+changes below for one new profile. The [public card spec](PUBLIC_CARD_V1.md#transport-profile)
+names it `session-chat.transport.public-card.v1`. Nothing is built, and the binder accepts no
+such profile. Every rule above stays in force for every profile. If the ADR is accepted, this
+contract, ADR 0010, ADR 0015 and
 [SEC-003](../SECURITY_INVARIANTS.md#sec-003--authority-stays-within-its-scope) change together.
 
 | Rule above | For public cards only |

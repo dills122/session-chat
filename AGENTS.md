@@ -36,7 +36,9 @@ owner, forbidden side effects and evidence limits for changes to these boundarie
   versions, ciphersuite, KeyPackage reference, credential type and identity,
   and leaf signature key. Add the exact verified package once. Consume the
   invitation only when membership commits. Resolve uncertain commits with
-  the authoritative owner before retry.
+  the authoritative owner before retry. For public cards only, proposed
+  [ADR 0043](docs/adr/0043-admit-a-guest-through-a-public-card.md) would replace
+  the invitation and challenge with the exact card and a request ID.
 - Require the exact open [vault](docs/adr/0016-use-a-session-scoped-sealed-vault-contract.md)
   and generation for privileged operations. Keep plaintext, keys, capabilities,
   proofs, tokens and stable identifiers out of transport envelopes, logs, crash

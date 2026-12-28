@@ -207,7 +207,7 @@ host's app [keeps it](#a-message-dated-later) and does not accept it yet.
 the last value. **Time is unknown** if one of these holds:
 
 - The clock cannot be read, or is more than 300 seconds below the last value used.
-- The host's app has data, but the saved value is missing or unreadable.
+- The host's app has [data](#keys), but the saved value is missing or unreadable.
 - The host's app cannot save the value.
 
 **The host's app saves the last value used, and saves it before acting on it.** So the rule
@@ -215,9 +215,11 @@ also holds after a restart. If the app stops between the two, no message is lost
 step after the restart. Only an acceptance needs a new decision. The guest's app saves nothing,
 so its last value counts for one run.
 
-**How the host's app knows its first run:** it has no data at all. Only then does it take any
-clock that it can read. It saves the first value in the same step in which it makes its data.
-So data without a readable value is never a first run. If someone deletes all of the data,
+**How the host's app knows its first run:** it has no data at all. **Data** means the saved
+items listed under [Keys](#keys). Settings are not data. An app that was used only as a guest,
+with only settings saved, is still on its first run as a host. Only on a first run does the app
+take any clock that it can read. It saves the first value in the same step in which it makes its
+data. So data without a readable value is never a first run. If someone deletes all of the data,
 no card, key or message is left for an old clock to bring back.
 
 ### What this rule cannot notice
@@ -240,14 +242,20 @@ this power.
 **An old copy of the app's data brings back what it held:** the old clock value, keys that
 were destroyed since, and erased messages. What was recorded since is missing. So a request
 that was already accepted can be shown and accepted again. The app cannot notice this. It
-goes on by the clock and finishes what has ended by it.
+goes on by the clock. Cards past their end plus 7 days are finished at once. A card that ended
+yesterday is Late.
 
 ### What has ended stays ended
 
 When the app first sees that a card has ended, it saves that with the card. When a waiting
 message has ended, the app erases it and keeps its record, in one step. No later clock value
 reverses either. **A card never goes from Late back to Live.** For one run, the same holds
-for an answered request, a guest's request, and a vouch list that the app has seen past its end.
+for an answered request and a guest's request.
+
+**A vouch list that the app has seen past its end never shows "yes" again in that run.** If the
+clock later puts the list within its dates again, the list still [refuses a card](#who-vouches)
+when it names another key. Otherwise a clock jump would switch off that check for the rest of
+the run. With a short address, only a list stops a website that swaps the card.
 
 This covers what the app keeps. An object that was refused because it came too late leaves no
 record, so nothing marks it as ended.
@@ -269,13 +277,19 @@ app can fetch it again. The app says, with both times:
 > Since this app noticed the difference, it has collected and accepted nothing, and erased no
 > message by itself.
 
+**If the value cannot be saved,** no time has to be wrong. The app then says this instead:
+
+> This app cannot save the time, so it has stopped collecting, sending and accepting. This does
+> not mean that the clock is wrong. The disk may be full, or this app may not be allowed to write
+> to it. This app goes on once it can save again. Until then it erases no message by itself.
+
 | What is wrong | The way out |
 | --- | --- |
 | The clock is slow now | The person sets it. The app goes on once it is at most 300 seconds below the last value used. |
 | The clock was far ahead before, so the last value is wrong | The person [confirms the clock](#confirming-the-clock) |
 | The clock cannot be read | It has to work again. There is nothing to confirm. |
-| The saved value is missing or unreadable | The person confirms the clock. The app says "This app cannot read the last time that it used" in place of that time. |
-| The value cannot be saved | Saving has to work again. Confirming does not help, and the app does not offer it. |
+| The saved value is missing or unreadable | The person confirms the clock. The app says "This app cannot read the last time that it used" in place of that time and of "One of them is wrong". |
+| The value cannot be saved | Saving has to work again. The app shows the second message above. Confirming does not help, and the app does not offer it. |
 
 ### Confirming the clock
 
@@ -298,8 +312,9 @@ Then the host's app does this in one step:
    key and records, and erases the card's waiting messages.
 3. It starts the [7 days](#ending) of each answered request and open chat again at the new value.
 
-After that it asks the mailboxes of the finished cards to close. It tells the host to take each
-finished card's file off the website and to make a new card.
+After that it asks the mailboxes of the finished cards to close. If that fails or the app stops
+first, it asks again after a restart. It tells the host to take each finished card's file off
+the website and to make a new card.
 
 **Why it finishes those cards.** A card made while the clock was far ahead starts in the future.
 Guests refuse it until then (C7), and its opening key would live for years. **The signed file
@@ -801,7 +816,9 @@ than 16,384 bytes.
 | Signed list, valid and current | Names this address with this signing key | Shows the list's name and "yes" |
 | | Names this address with another key | Refuses the card |
 | | Does not name this address | Shows "not on this list" |
-| Signed list, past its end, now or [earlier in this run](#what-has-ended-stays-ended) | Whatever it names, even an old key | Shows **"out of date"**. Never "yes", and never a refusal. |
+| Signed list, past its end now | Whatever it names, even an old key | Shows **"out of date"**. Never "yes", and never a refusal. |
+| Signed list, within its dates now, but seen past its end [earlier in this run](#what-has-ended-stays-ended) | Names this address with another key | Refuses the card |
+| | Anything else | Shows **"out of date"**. Never "yes". |
 | Signed list, unreadable, wrongly signed, not begun, not reachable or in conflict | — | Shows "could not check" |
 
 If there is no matching fingerprint and no current list says "yes", the app must
@@ -940,7 +957,7 @@ key, record, group or outgoing message. It never means that a server kept nothin
 | C6 | With a full address: the fingerprint matches | "This card does not belong to the full address you typed. The website may have swapped it." | Nothing |
 | C7 | The card is live and lasts at most 14 days | "This card has ended", or "is not valid yet" | Nothing |
 | C8 | The opening key passes the X25519 rule | As C5 | Nothing |
-| C9 | No current list names another key | "[List] names a different key for this address. The card may have been swapped." | Nothing |
+| C9 | No list that is within its dates names another key, even one that was [seen past its end](#who-vouches) earlier | "[List] names a different key for this address. The card may have been swapped." | Nothing |
 | C10 | At least one mailbox on the card has a kind that the app can use | "This app cannot use any mailbox on this card. A newer app might." | Nothing |
 
 After a refusal the app sends no message. The person can start again. Otherwise the
@@ -1048,8 +1065,11 @@ saves, records, confirms and shows it like any other, with a note:
 
 - **It cannot be accepted until `now` reaches its issue time.** Then the note goes and [accept]
   appears. A2 and A4 check the issue time and the KeyPackage's start again, in full.
-- It can be ignored. It counts toward the 200. It ends at its own end time, so by this clock
-  it may wait longer than 7 days.
+- It can be ignored. It counts toward the 200. It ends at its own end time.
+- **By a correct clock it can wait up to 21 days:** its issue time can be up to 14 days away,
+  just before its card's end, and it lasts up to 7 days from then. This is the one exception to
+  the design's [7 days for a first message](../plans/PUBLIC_CARD_CHAT.md#messages). Ending it 7
+  days after it arrived would erase good messages when a slow clock is corrected.
 - **It never makes time unknown and never changes the last value used.** Otherwise a stranger
   could stop the app with one message.
 - Its issue time is before its card's end. A message dated later than that fails H5.
@@ -1256,7 +1276,7 @@ Locking the same answer again would give other bytes, and is not a retry.
 | | Hide controls or links in the text | Cleaned, plain text, no link is opened |
 | | Send text that looks empty, hides characters or spills over | [Possible](#text). The frame and the count show that a message is there. |
 | | Offer a bad, long-lived or reused KeyPackage | H8 or H9, while the old card's opening key exists. After that the old KeyPackage has ended, unless the host's clock is or was wrong. The same keys signed again with new dates [are not noticed](../adr/0045-allow-longer-key-packages-for-public-cards.md#consequences-and-limits). The host still has to accept. |
-| | Date a message later than now | It is [kept with a note](#a-message-dated-later) and cannot be accepted before then. It holds one of the 200 places, like any message. It never changes the app's time. |
+| | Date a message later than now | It is [kept with a note](#a-message-dated-later) and cannot be accepted before then. It holds one of the 200 places, by a correct clock for up to 21 days and not 7. It never changes the app's time. |
 | | Name someone else's mailbox, or its own server | The host contacts it only after a person accepts, only through Tor, and sends only the same 15,000 bytes. The server learns when the host was active. |
 | | Pretend to be someone | Possible. Nothing in a first message proves who sent it. |
 | | Show others that the host accepted | Possible. The statement is signed. |
@@ -1343,11 +1363,11 @@ padding byte that is not zero, and an all-zero encapsulated key.
 | --- | --- |
 | Clock, noticed | On the host, at a restart and between two collections: 300 seconds below the last value (goes on with the last value) and 301 (unknown). No readable clock. **A restart with the clock a day slow: no message is erased, nothing is collected, accepted or confirmed, and no connection is made. With the clock right again, the same messages are shown.** An acceptance given just before time became unknown is not used, and a save that had begun is looked up. [ignore], "ignore all" and `/end` work. A mailbox, a website and a message each claiming another time change nothing. |
 | Clock, not noticed | Last value 09:00, true time 17:00, clock at 12:00: time is known. **A message with issue time 16:00 is kept, recorded, confirmed and shown with the note, and has no [accept]. It can be accepted once the clock is right.** A request that ended at 15:00 passes. This is the known limit. |
-| Clock, saved value | Missing, unreadable, and impossible to save, each with data present: unknown, and confirming is offered only in the first two. No data at all: a first run, any readable clock is taken. **A stop after the value is saved and before the app acts on it, for collecting, erasing and finishing a card: after the restart the step is done once, and no message is lost. For accepting: the message waits, and the person decides again.** An old copy of the app's data: cards that have ended since are finished at once, and a repeated request that was accepted since is shown again. This is the known limit. |
+| Clock, saved value | Missing, unreadable, and impossible to save, each with data present: unknown, and confirming is offered only in the first two. No data at all: a first run, any readable clock is taken. **A stop after the value is saved and before the app acts on it, for collecting, erasing and finishing a card: after the restart the step is done once, and no message is lost. For accepting: the message waits, and the person decides again.** An old copy of the app's data: cards past their end plus 7 days are finished at once, a card that ended yesterday is Late, and a repeated request that was accepted since is shown again. This is the known limit. |
 | Clock, far ahead | A saved value four years ahead: still unknown after a restart, until the person confirms the clock. After that nothing erased comes back. **A computer that was off for a month: time is known and nothing is asked. Cards past their end plus 7 days are finished before anything is collected, and waiting messages that ended are erased, with their records kept if the card still has its key.** |
 | Clock, confirming | A card that starts at the new value (goes on) and 1 second later (finished: key and records destroyed, waiting messages erased, mailboxes asked to close, the host told to take the file down). The app stops during the step: either all of it is saved or none. An open chat started from a finished card goes on. **A clock 10 days slow is confirmed: a Late card stays Late, an ended waiting message does not come back, a repeated ended request without a record is shown.** The finished card's file is served when its time comes: a guest accepts it, and the host cannot open the message. |
 | Clock, chat | Time becomes unknown in Answered and in Chatting: the try stops, nothing is sent or collected, and the chat stays open. Known again: the same bytes go to the same mailbox. More than 7 days have passed: it ends at once. After confirming: 7 days are counted from the new value. `/end` while unknown: erased, and no connection. |
-| Clock, guest | Set back 301 seconds in Ready, Sending, Unclear, Waiting and Chatting: no connection, keys kept, and Sending becomes Unclear. Confirmed: nothing is saved, and the app goes on. A request that starts after the new value: not sent if still in Ready, otherwise the guest is told. A list seen past its end stays "out of date" for that run. After a restart no last value is known. |
+| Clock, guest | Set back 301 seconds in Ready, Sending, Unclear, Waiting and Chatting: no connection, keys kept, and Sending becomes Unclear. Confirmed: nothing is saved, and the app goes on. A request that starts after the new value: not sent if still in Ready, otherwise the guest is told. **A list seen past its end, then within its dates again because the clock was confirmed: "out of date" if it names the right key, and refused at C9 if it names another.** After a restart no last value is known. |
 | Making a card | One mailbox under two addresses with different bytes, such as one SimpleX queue under two server names. The same mailbox on two cards. In both, no card is saved or shown. |
 | W1 to W4 | The current card (nothing shown). An older card of the same app, still live and ended. A foreign file. **Another card signed by the same key that this app did not make.** The current card in one fetch, with a foreign file, an older card or no answer in the other. A card finished by confirming the clock, with and without a newer card. Status 404 and a redirect. Collecting goes on in every case. |
 | C0 | Every refused row of the [address table](#read-what-the-person-typed). A site part that mixes Latin and Cyrillic. `U` in the fingerprint. 23 and 25 characters. U+00A0 at the end of the address. No clock. A clock set back 301 seconds during a run. Tor off. |

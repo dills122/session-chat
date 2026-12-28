@@ -460,7 +460,7 @@ The following remain research questions:
 
 - Whether Tor/Arti can support a separately named Private Interactive profile
   with verifiable egress isolation and acceptable desktop behavior. Connecting out
-  through Tor is already required for [public cards](#public-card-transport-proposed).
+  through Tor would be required for [public cards](#public-card-transport-proposed).
 - How SimpleX and Nostr mailboxes really behave. The owner chose both for public cards,
   and the [network test](plans/PUBLIC_CARD_NETWORK_TEST.md) has to show it.
 - Whether a mailbox protocol of our own is worth building, using the
