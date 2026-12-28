@@ -191,6 +191,9 @@ says nothing about what the model leaves out.
 | R4, statement signature: the `checksign(ssig, ...)` line | honest, hostile short, hostile full, stolen opening key | Stolen opening key: 2 and 4 become attacks. The other three: nothing. |
 | R4, first message digest: [break 2](break-first-message-digest.pvl) | honest, hostile full, stolen opening key | Stolen opening key: 4 becomes an attack. The other two: nothing. |
 | R4, Welcome digest: [break 1](break-welcome-digest.pvl) | honest, hostile full, stolen opening key | No run |
+| R4, first message digest and Welcome digest together | stolen opening key | 4 becomes an attack, as with the first message digest alone. 2 still holds. |
+| R4, first message digest, and R8, GroupInfo signature, together | stolen opening key | The same |
+| R4, both digests, and R8, GroupInfo signature, together | stolen opening key | 2 and 4 become attacks |
 | All of R4 together: the statement signature and the card, first message and Welcome digests | honest, hostile full | No run |
 | H2, mailbox digest in the first message `info`: [break 3](break-mailbox-digest.pvl) | honest, hostile full | 4, 8, 9 and 13 become attacks |
 | R8, GroupInfo signature: the `checksign(gisig, ...)` line | honest, hostile short, hostile full, stolen opening key | No run |
@@ -225,6 +228,14 @@ address column with C5 removed, the statement signature keeps queries 2 and 4
 true, and the first message digest is not needed there. Removing only the
 GroupInfo check, only the KeyPackage signature or only the Welcome digest
 changes no result in any run above.
+
+**The Welcome digest and the GroupInfo check back each other up.** With a stolen
+opening key and no first message digest, chat secrecy for the guest (query 2)
+holds while either one is left, and fails when both are removed. So "no run" for
+each one alone is no reason to drop either. "GroupInfo check" means only its
+signature check here: the comparisons of group ID, epoch and member keys stayed
+in place, and so did the statement signature. This holds for this model with
+ideal cryptography, and does not show how real MLS behaves.
 
 ## How to run
 

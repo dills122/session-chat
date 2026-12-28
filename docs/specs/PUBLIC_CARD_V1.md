@@ -17,8 +17,12 @@ would have to do if this is adopted.
 
 **With only a website vouching, that website can swap the card and read the
 chat.** So can anyone who hacks it. This page claims no anonymity, deletion,
-interoperability or production readiness. A [formal model](../plans/PUBLIC_CARD_FORMATS.md)
-is planned and does not exist yet.
+interoperability or production readiness.
+
+A [formal model](../models/public-card/README.md) of the handshake finds that website
+attack and, with ideal cryptography, finds no way to read the chat with an honest website
+or a full address, but it says nothing about timing, storage, real MLS or any program,
+and nobody outside the project has reviewed it.
 
 ## The handshake
 
@@ -158,15 +162,41 @@ The first rule is an input check by the app, made before a library sees the key.
 stricter than [RFC 7748 section 5](https://www.rfc-editor.org/rfc/rfc7748#section-5),
 which tells implementations to ignore the top bit and to accept and reduce larger values.
 That gives one key several byte forms, and a guest could use them to pass the
-[repeat check](#host-checks-a-first-message) twice with the same key.
+[repeat check](#host-checks-a-first-message) twice with the same key. The rule stops
+these other byte forms. It does not stop every related key, which is another key that
+works with the same private key. No harm from those is known.
 
 ## Time
 
 `now` is the app's own clock in whole Unix seconds, read again before each step
-that depends on it. In one run it never goes down: if the clock reads less than
-the last value used, use the last value. **Time is unknown** if the clock cannot
-be read or is more than 300 seconds below the last value used. The app then
-stops and says so.
+that depends on it. It never goes down: if the clock reads less than the last value
+used, use the last value. **Time is unknown** if the clock cannot be read or is more
+than 300 seconds below the last value used.
+
+**The host's app saves the last value used, and saves it before acting on it.** So both
+rules also hold after a restart. Otherwise a computer that starts with a clock a day slow
+would refuse good waiting messages and erase them. The guest's app saves nothing, so its
+last value counts for one run.
+
+**While time is unknown, the app does nothing that depends on it.** It contacts nothing.
+It does not collect, send, accept or confirm. It erases only what the person asks it to,
+such as with `/end`. An acceptance that is not saved yet ([A6](#host-accepts)) is gone. An
+open chat waits. The app says:
+
+> Your computer's clock looks wrong. It says 27 December 2026, 14:02. This app last ran on
+> 28 December 2026, 14:05. Nothing was collected, accepted or erased.
+
+| What was wrong | How it ends |
+| --- | --- |
+| The clock is slow now, or cannot be read | The person sets it right. The app goes on once the clock is at most 300 seconds below the saved value. |
+| The clock was far ahead before, so the saved value is wrong | The person checks the date and time somewhere else, then confirms that the clock is right. The app first warns that a wrong answer can erase good messages, because they would look as if they had not begun. Then it saves the clock's value as the last one used and goes on. |
+
+Only the person at the app can confirm. The app never does it by itself, or because a
+mailbox, a website or a message says so. **Confirming brings nothing back.** What the app
+erased, finished or destroyed while the clock was ahead stays gone. A card made at that time
+starts in the future, and guests refuse it until then (C7), so the host makes a new one. The
+app cannot tell a clock that is far ahead from a computer that was off for a long time, so
+it cannot prevent that loss.
 
 Every start is set early, and every check is strict:
 
@@ -611,7 +641,8 @@ The host's app does this in order. It stops at the first failure.
 3. Make a new opening key and one new mailbox on each of the 1 to 4 servers that
    the person chose. **A mailbox belongs to one card only.** It is never on two, and the
    card gives it only one address. A message locked for one address of a mailbox would
-   not open under another.
+   not open under another. The app compares the mailboxes themselves, by queue ID or
+   mailbox key and not only by address bytes. If one is there twice, it makes no card.
 4. Sign the card. Run the guest's checks C3 to C8 on it.
 5. Save the card, both private keys and the rights to its mailboxes in one step. With
    each right, save which address on the card it belongs to.
@@ -879,7 +910,8 @@ same keys again and get other bytes.
 - **The same first message twice in one mailbox:** the second fails H9. The host sees it
   once.
 - **A copy in another mailbox of the card:** fails H2 there, whichever arrives first.
-  Nothing is shown and no record is kept. The original still opens in its own mailbox.
+  The host sees no message, only the count of unusable ones, and no record is kept. The
+  original still opens in its own mailbox.
 - **One request ID or one KeyPackage in two requests:** the second fails H9, also if they
   went to two mailboxes or two cards.
 - **A message to a card that was replaced:** H2 uses that card's own opening key, so
@@ -980,8 +1012,11 @@ M8 can only come from the other member. Pickup is confirmed in every row.
 | The person types `/end` or closes the app | Lock one `close`. Erase the chat's keys and text. Then drop off the `close` and ask its own chat mailbox to close. | What was asked of which mailbox |
 | `close` arrives | Show any missing numbers. Erase the keys and text, then ask its own mailbox to close. Send nothing. | "They ended the chat" |
 | 604,800 seconds pass since the last object it sent or accepted, or since the Add or join | As `/end` | "This chat ended after 7 days without a message" |
-| Broken rules (M8), or time is unknown | As `/end`, without a `close` | The reason |
-| Tor is down | Erase first in every case. Never connect another way. | "Not asked to close:" each mailbox, and when its objects should expire |
+| Broken rules (M8) | As `/end`, without a `close` | The reason |
+| One of these while Tor is down or [time is unknown](#time) | Erase first in every case. Send nothing. Never connect another way. | "Not asked to close:" each mailbox, and when its objects should expire |
+
+Unknown time alone does not end a chat. The chat waits until the clock is right or the
+person ends it.
 
 Each app can close only its own mailbox. "Erase" means that the app deletes what it
 has. It is not proof that a disk or a mailbox kept nothing. Say "asked to close",
@@ -1028,7 +1063,8 @@ itself. It offers one only after "full" or "refused", or after the warning.
 | | The card's end | Guests now refuse the card. Goes on collecting. | "Ended. Still collecting late messages until" the end plus 7 days | Late |
 | Live, Late | The 200th message waits | Takes no further object for any card until fewer wait. Leaves the [rest of the batch](#host-checks-a-first-message). | "200 messages are waiting. Accept or ignore some. [ignore all]" | Same |
 | | The 100,000th record | Stops collecting for this card for good. Keeps every record. Other cards go on. | "This card has reached its limit. Publish a new card." | Stopped |
-| Live, Late, Stopped | 604,800 seconds after the card's end | Destroys the opening key and this card's records. Asks its mailboxes to close. | "This card is finished" | Finished |
+| Live, Late, Stopped | [Time is unknown](#time) | Collects, erases and finishes nothing | "Your computer's clock looks wrong" | Same |
+| | 604,800 seconds after the card's end | Destroys the opening key and this card's records. Asks its mailboxes to close. | "This card is finished" | Finished |
 
 No request can outlive its card's opening key. H5 requires it to start before the
 card's end and to last at most 7 days.
@@ -1044,7 +1080,7 @@ host's other cards, and the repeat check H9 covers every card whose opening key 
 | | The app can no longer use the guest's kind of mailbox (A0) | Offers no [accept] | The message, and that it cannot be answered | Waiting |
 | | Accept | A2 to A6 | "Accepted. Waiting for them to join." | Answered |
 | | The request's end | Erases the message. Keeps the record. | "Expired" | Closed |
-| | The app restarts | Loads the saved bytes, and the card and mailbox that they came from. Runs H1 to H8 again. Skips H9, because loading is not a repeat. Opens a fresh review. | The message again | Waiting |
+| | The app restarts | Does nothing until [time is known](#time). Then loads the saved bytes, and the card and mailbox that they came from. Runs H1 to H8 again. Skips H9, because loading is not a repeat. Opens a fresh review. | The message again | Waiting |
 | | One of H1 to H8 fails after a restart | Erases the message. Keeps the record. Sends nothing. | "A waiting message has expired or cannot be read" | Closed |
 | Accepting, before A6 is saved | The app restarts | Finds no "used" mark. The guest was not added in any group that left the app. **The acceptance is gone.** | The message again, for a new decision. An empty chat mailbox may be left on its server. | Waiting |
 | Answered | Drop-off accepted | Sends the answer no more | "Waiting for them to join" | Answered |
@@ -1108,7 +1144,8 @@ The owner of a card could make two signing keys with the same fingerprint, with 
 | List key | The group that publishes the list | Outside this page |
 
 No key in this table is derived from another. Only the host's cards, signing key, opening
-keys, mailbox rights, records, "used" marks and waiting messages are saved. The
+keys, mailbox rights, records, "used" marks, waiting messages and the
+[last clock value used](#time) are saved. The
 [storage part](../plans/PUBLIC_CARD_CHAT.md#work) decides how.
 
 ## Limits
@@ -1130,6 +1167,7 @@ keys, mailbox rights, records, "used" marks and waiting messages are saved. The
 | Any start | `now` | `now + 1` |
 | Any end | `now + 1` | `now` |
 | Opening key after the card's end | 604,799 s | 604,800 |
+| Clock below the last value used, saved or not | 300 s | 301 |
 | Collected from one mailbox in a row | 50 | 51 |
 | Waiting first messages, all cards, checked before each object | 200 | 201 |
 | Records, each card, checked before each object | 100,000 | 100,001 |
@@ -1160,6 +1198,8 @@ padding byte that is not zero, and an all-zero encapsulated key.
 
 | Check | Cases |
 | --- | --- |
+| Clock | On the host, at a restart and between two collections: 300 seconds below the saved value (goes on with the saved value) and 301 (unknown). **A restart with the clock a day slow: no message is erased, nothing is collected, accepted or confirmed, and no connection is made. With the clock right again, the same messages are shown.** An acceptance given just before time became unknown is not used. A saved value four years ahead: still unknown after a restart, until the person confirms the clock. After that, nothing erased comes back. A mailbox, a website and a message each claiming another time change nothing. |
+| Making a card | One mailbox under two addresses with different bytes, such as one SimpleX queue under two server names. The same mailbox on two cards. In both, no card is saved or shown. |
 | W1 to W4 | The current card (nothing shown). An older card of the same app, still live and ended. A foreign file. **Another card signed by the same key that this app did not make.** The current card in one fetch, with a foreign file, an older card or no answer in the other. Status 404 and a redirect. Collecting goes on in every case. |
 | C0 | Every refused row of the [address table](#read-what-the-person-typed). A site part that mixes Latin and Cyrillic. `U` in the fingerprint. 23 and 25 characters. U+00A0 at the end of the address. No clock. A clock set back 301 seconds during a run. Tor off. |
 | C1 | Bad certificate, certificate for another name, status 404 and 301, redirect to the same and another site, 16,385 bytes, a compressed body, one of two fetches failing |
@@ -1175,7 +1215,7 @@ padding byte that is not zero, and an all-zero encapsulated key.
 | S2, S3 | No chat mailbox. No random numbers. In both, nothing is sent. |
 | S4, S5 | Cancel during the wait. The card ends during the wait. |
 | S6 | Lost connection, then a retry: same bytes, same mailbox. **The true answer arriving while that retry runs, in both orders with its result.** "Full" and "refused" at the first try, and "full" after an unclear one. No other mailbox is ever contacted without a person. |
-| H1 to H4 | Random bytes, 14,999 bytes, an answer or chat object in a card's mailbox, a message for a second card of the same host, a foreign digest inside a well-locked object. **A copy of a first message in the card's other mailbox, before and after the original arrives: the copy shows nothing and leaves no record, and the original opens.** An object locked for an address that is on no card of this host. |
+| H1 to H4 | Random bytes, 14,999 bytes, an answer or chat object in a card's mailbox, a message for a second card of the same host, a foreign digest inside a well-locked object. **A copy of a first message in the card's other mailbox, before and after the original arrives: the copy shows no message, adds one to the count of unusable ones and leaves no record, and the original opens.** An object locked for an address that is on no card of this host. |
 | H5 | Guest clock 4 minutes and 300 seconds ahead (accepted). Issue one second after `now`. At the end. 604,801 seconds. Issue at the card's end. **A message to a replaced card, up to the last second (accepted).** |
 | H6 | Invalid UTF-8, a surrogate, 2,001 characters. Text with controls and direction marks is shown cleaned. 2,001 characters that cleaning would cut to 2,000 (refused). U+200B alone and U+3164 alone (accepted, and visible as a message). |
 | H7 | Each address refusal. Kind 3. Kind 2 when this card lists only kind 1, also if another live card of the same host lists kind 2. Kind 2 through a kind 1 mailbox when the card lists both (accepted). A small-order reply key. The guest's server must see no contact before an acceptance. |

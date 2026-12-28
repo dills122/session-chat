@@ -108,9 +108,10 @@ its cards whose opening key still exists. So it shows one request only once, eve
 a mailbox delivers it twice or a guest uses one KeyPackage in two requests.
 
 The guest's app sends a request to one mailbox only, and locks it for that mailbox.
-A copy in another mailbox does not open, and the host is shown nothing. The operator
-can still delay the message, drop it, repeat it in its own mailbox, or give the
-locked bytes to others. They cannot open them without the card's opening key.
+A copy in another mailbox does not open. The host sees no message, only the count of
+objects that could not be used. The operator can still delay the message, drop it,
+repeat it in its own mailbox, or give the locked bytes to others. They cannot open them
+without the card's opening key.
 
 To do this, the host keeps one record for each request it has seen, with the
 request ID and the KeyPackage's init key, the one-use key that the Welcome is locked
@@ -125,6 +126,13 @@ runs every check again and opens a fresh review. Loading a saved message is not 
 repeat. **An acceptance that had not yet added the guest never carries over.** The
 host must decide again. If the app stopped while adding a guest, it first finds
 out whether that happened. It never adds a guest twice.
+
+The host's app saves the last clock value it used. If the clock is later more than 300
+seconds below it, the app collects, accepts and confirms nothing, and erases nothing by
+itself. It goes on when the clock is right, or when the person confirms that the clock is
+right and the saved value was wrong. Without this rule, a slow clock at a restart would
+erase good waiting messages. The [format specification](../specs/PUBLIC_CARD_V1.md#time)
+has the details.
 
 ## Existing rules this changes
 
