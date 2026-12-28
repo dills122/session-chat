@@ -1,7 +1,8 @@
 # ADR 0009: Bind admission to the MLS KeyPackage actually added
 
 Status: accepted for the Phase 1 admission contract; restart persistence
-constrained by ADR 0023
+constrained by ADR 0023; exception for
+public cards proposed in [ADR 0043](0043-admit-a-guest-through-a-public-card.md), not in force
 
 Date: 2026-08-16
 

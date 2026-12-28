@@ -791,6 +791,25 @@ The initial Rust API can change while the Phase 1 laboratory is internal, but
 the authority boundaries and portable semantics cannot be weakened without
 updating ADR 0010 or superseding ADR 0015.
 
+## Proposed exception for public cards, not in force
+
+[ADR 0044](../adr/0044-require-tor-and-separate-mailboxes-per-direction.md) proposes the
+changes below for one new profile. The [public card spec](PUBLIC_CARD_V1.md#transport-profile)
+names it `session-chat.transport.public-card.v1`. Nothing is built, and the binder accepts no
+such profile. Every rule above stays in force for every profile. If the ADR is accepted, this
+contract, ADR 0010, ADR 0015 and
+[SEC-003](../SECURITY_INVARIANTS.md#sec-003--authority-stays-within-its-scope) change together.
+
+| Rule above | For public cards only |
+| --- | --- |
+| [One adapter for a profile](#profile-bound-delivery-runtime) | One adapter for each mailbox, so up to two for a running chat. They serve two directions and are not a fallback for each other. |
+| [A mailbox refuses one ID with different bytes](#deposit-idempotency) | The receiving app finds and refuses the conflict |
+| [Separate rights to read and to delete](#acknowledgement) | The adapter declares which rights the network really separates. Where one key does both, the app treats them as one power. The right to deposit never allows reading. |
+
+An adapter would also declare five facts about its mailboxes, and there would be a way to
+ask a mailbox to close. A mailbox may keep an expired object, so only the app's own expiry
+check would count.
+
 ## Deferred decisions after the first dispatch increment
 
 - Whether later evidence justifies replacing the static future-returning trait

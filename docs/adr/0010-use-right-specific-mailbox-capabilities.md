@@ -1,6 +1,7 @@
 # ADR 0010: Use right-specific mailbox capabilities
 
-Status: accepted; local Welcome and deterministic memory adapters implemented
+Status: accepted; local Welcome and deterministic memory adapters implemented; exception for
+public cards proposed in [ADR 0044](0044-require-tor-and-separate-mailboxes-per-direction.md), not in force
 
 Date: 2026-08-16
 

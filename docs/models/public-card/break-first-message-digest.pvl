@@ -1,0 +1,4 @@
+(* Deliberate break 2: the statement has no first message digest. *)
+letfun welcomeBinding(w: bitstring) = H(w).
+letfun firstMessageBinding(x: bitstring) = NO_FIELD.
+letfun mailboxBinding(mb: bitstring) = H(mb).

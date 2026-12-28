@@ -35,6 +35,13 @@ distinguishes test results from design requirements.
   Private transport exists.
 - ADR 0012 isolates two-party MLS behind a reduced-feature provider.
   The lack of a full independent mls-rs audit remains a release risk.
+- [Public card chat](plans/PUBLIC_CARD_CHAT.md) would let a stranger write to a
+  host from a posted card, over Tor. The project owner has approved the design.
+  Nothing is built. Nobody outside the project has reviewed it. Its three
+  decisions, [ADR 0043](adr/0043-admit-a-guest-through-a-public-card.md),
+  [ADR 0044](adr/0044-require-tor-and-separate-mailboxes-per-direction.md) and
+  [ADR 0045](adr/0045-allow-longer-key-packages-for-public-cards.md), are proposed
+  and not in force. Text marked "public cards" below describes that design only.
 
 ### Platform validation priorities
 
@@ -93,6 +100,8 @@ handles only the minimum information required for its role.
 - Identity-to-session-key bindings
 - Participant network addresses and communication relationships
 - Mailbox capabilities and undisclosed realm endpoints
+- Public cards: the card's signing key and opening keys, and first messages that
+  wait for the host
 - User expectations about verification, ephemerality, and privacy profiles
 - Update-signing and release credentials
 
@@ -140,6 +149,16 @@ handles only the minimum information required for its role.
   reports status for verifiable credentials.
 - **Transport operator**: runs relays, gateways, mixes, service nodes, or PKI
   components.
+- **Card website** (public cards): serves a host's card. It may be honest, hacked
+  or hostile, and it can give one visitor a different card.
+- **Card mailbox operator** (public cards): holds locked first messages for one
+  card. Anyone can write to that mailbox.
+- **Chat mailbox operator** (public cards): holds locked messages for one person
+  in one chat. Each person has their own mailbox, and one operator may run both.
+- **Tor network** (public cards): carries every connection of both people through
+  relays that other people run.
+- **List publisher** (public cards): signs a list that says which signing key
+  belongs to which address. It may be wrong or hacked.
 - **Network attacker**: observes, delays, drops, reorders, duplicates, injects,
   or redirects traffic within their position.
 - **Software supply-chain attacker**: compromises dependencies, build systems,
@@ -357,6 +376,48 @@ Assumptions:
 - Application traffic patterns can undermine transport-layer privacy.
 - Private mode is allowed to become unavailable rather than downgrade.
 
+### Trust boundary: client to card website, mailboxes and Tor
+
+**Public cards, proposed and not in force.** Nothing here is built or tested. The
+[format specification](specs/PUBLIC_CARD_V1.md) has the exact checks. The table
+says what each party would see:
+
+| Who | Sees | Does not see |
+| --- | --- | --- |
+| The website | A Tor visitor fetched the card, and when. **The network address of anyone who opens its pages in an ordinary browser. It may match the two by time.** | The network address, from our app. **Content too, unless it swapped the card.** |
+| The card's mailbox | Whose card it is, times, a fixed message size | Content, or the guest's network address |
+| A chat mailbox | A random address, times, a fixed message size | Content, names, network addresses |
+| The public, on an open Nostr relay | When messages reach a card | Content. We refuse such relays for this reason. |
+| The guest's provider | That Tor is in use, unless hidden by other means | Whom they contacted |
+| The host | The guest's words, reply times and choice of mailbox | The guest's network address, unless the host runs the website and matches the times as above |
+| Someone watching both ends | May match timing | Content |
+
+On Nostr, the message format and size may show that a message came from this app.
+
+Assumptions:
+
+- **Whoever supplies the card can supply a false one.** Only the website, the full
+  address and a signed list can vouch for a card. The app names who vouched. It
+  never says who the host is.
+- **A signed list is as good as its publisher.** The first one is a test list for
+  invented sites. A list past its end date never vouches.
+- A mailbox can drop, delay, repeat, reorder or withhold objects, and copy them.
+  The app checks for repeats, gaps and expiry itself. Neither person can see that
+  the newest messages are missing.
+- What a mailbox deletes, and when, is its operator's promise. The app can ask. It
+  cannot check.
+- **Tor hides the app's network address from the website, the mailboxes and the other
+  person.** It hides nothing that a person does outside the app. A guest who opens the
+  host's web page in an ordinary browser shows it their address, and the website, or a host
+  who runs it, may match that visit with the fetch by time. The app says so, and connects to
+  nothing for a typed address until the person confirms. Tor also does not stop someone who
+  watches both ends from matching times. A network or provider may see that Tor is in use, and
+  some countries block it. This is not a claim of anonymity.
+- One operator that runs both mailboxes of a chat may match them by time.
+- What this page says about SimpleX and Nostr comes from their own documents and
+  source. **It is read, not tested** ([mailbox lessons](MAILBOX_LESSONS.md)). The
+  [network test](plans/PUBLIC_CARD_NETWORK_TEST.md) comes first.
+
 ### Trust boundary: delivery coordinator, profile binder, and adapter
 
 The session core supplies canonical opaque envelopes to a coordinator. Local
@@ -402,6 +463,12 @@ downgraded route. New risks would be a wrong shared clock refusing valid
 sessions, a profile value revealing the client's choice to whoever reads the
 invitation, and pressure to accept the old value for compatibility. It would
 not hide metadata, prove an operator's behavior or identify the host.
+
+**Proposed for public cards, not in force:** [ADR 0044](adr/0044-require-tor-and-separate-mailboxes-per-direction.md)
+would bind one adapter for each mailbox, so up to two for a running chat. One
+component would open every connection, always through Tor. A library that opens its
+own connection would bypass that, so packet captures must show connections to Tor
+only. The two adapters serve two directions. They are not a fallback for each other.
 
 #### Local stream profile, proposed and not in force
 
@@ -500,6 +567,8 @@ Assumptions:
 - Join requests, KeyPackages, credential presentations, and attestations
 - Mailbox identifiers, encrypted envelopes, acknowledgements, cursors, and
   transport frames
+- Public cards: typed addresses, cards, signed lists, website responses, locked
+  objects, first messages and answers
 - MLS proposals, Commits, Welcome messages, and application messages
 - GitHub/OAuth callback parameters and provider API responses
 - DID documents, issuer metadata, credential schemas, status data, and redirects
@@ -541,6 +610,9 @@ The system does not claim to prevent:
 - Coercion or social engineering outside the protocol
 - All traffic analysis against every adversary and deployment
 - Availability when infrastructure or networks intentionally refuse service
+- A website from swapping a public card and reading the chat, when nothing else
+  vouches for that card
+- A flood of valid first messages from stopping a host's public cards
 - Real-world personhood from an arbitrary DID or self-issued credential
 
 These limitations do not make false UI statements, key leakage, identity
@@ -792,6 +864,115 @@ are waiting. The host approves Bob, and a fault delivers that answer to
 Mallory's request. Mallory must gain no membership, both requests must stay
 pending and unchanged, and Bob's answer must still admit only Bob.
 
+### Public cards
+
+**Proposed and not in force.** Nothing here is built, and no control below has been
+tested or reviewed outside the project.
+
+Relevant attacks include a swapped card, a lookalike address, a stolen opening or
+signing key, a first message that is repeated, copied or moved to another mailbox,
+KeyPackage reuse, a false answer, junk that uses up the guest's join attempt,
+flooding, hidden characters, a wrong clock and links between a chat's mailboxes.
+
+Required controls include two fetches over separate Tor circuits, a card checked
+against the typed address and against who vouches for it, a clear warning when only
+the website vouches, first messages locked to one card and one mailbox, a record of
+every request, a person's approval of each request, one signed answer for each
+request, and limits that are checked before each object. The app connects to nothing before the
+person has agreed once to use Tor. The host's app also fetches
+its own card and warns when it differs. A card or waiting message that it has seen end
+stays ended. A first message dated later than the host's clock is kept and shown with a
+note. It cannot be accepted yet and never changes the app's time. The specification lists
+[every check](specs/PUBLIC_CARD_V1.md#checks) and
+[what a hostile party can still do](specs/PUBLIC_CARD_V1.md#what-a-hostile-party-can-do).
+
+A [formal model](models/public-card/README.md) covers part of the handshake with
+ideal cryptography. With no stolen key, it finds the website attack below with a short
+address, and not with a full address. A stolen opening key was run separately, with an
+honest website and a short address. The thief reads first messages, and can write to
+the host in a guest's place and read that chat. The guest still joins only a chat with
+the card's owner, and the thief cannot read that one. **Theft of a signing key was not
+run.** The model assumes that a typed full address is the host's own. It leaves out clocks,
+timing, sizes, storage, floods, signed lists, mailbox kinds, Tor, theft of the guest's own keys
+and real MLS. It says nothing about a program.
+
+What remains:
+
+- **With only a website vouching, that website can swap the card and read the
+  chat.** So can anyone who hacks it. The two fetches and the host's own check make
+  this harder. They do not prevent it.
+- **A full address protects only if the guest got it from somewhere they trust other than the
+  website that it checks.** That website could show the full address that fits its false card.
+- **A lookalike address has its own valid card.** Only a trusted list helps, and only
+  if the guest notices that it is missing.
+- **A stolen opening key opens recorded first messages** to that card. The thief can
+  also write to the host in a guest's place. With that key alone, the thief cannot answer
+  as the host. The key lives until 7 days after the card ends, so up to 21 days by a correct
+  clock, and for as long as a copy or backup of it exists.
+- **A stolen signing key passes the full address and the list.** Its holder can
+  publish cards and answer guests as the host. If the host's app sees such a card on the
+  website, it says that only a new address helps.
+- **A copy of the host's device or app data gives all of these at once,** with the mailbox
+  rights, to anyone who can open it. The thief can collect first messages, answer as the host
+  through the real card, and write to the host in the guest's place. Every check of the guest
+  passes, and the host may see nothing. A backup or snapshot is such a copy. The model does not
+  cover it.
+- **Making a new card does not stop that thief on the old one.** The old card works until its
+  end, and for up to 7 days more for requests already sent. Recorded first messages to the old
+  cards stay readable for as long as the copy exists. After that time the thief needs a way to
+  give guests a false card, such as the website, its domain or a certificate for it. A new
+  address with a new signing key protects the guests who use the new full address, or a current
+  list that names the new key. With only the new short address, the website can still swap the
+  card. Those who hold the old full address stay exposed.
+- **A guest can show others what the host wrote.** The signed statement names the host's member
+  key for the chat, and that key signs every message. A changed guest app can also prove the
+  text of the first message that the host accepted.
+- **A card's file cannot be recalled before its end.** A website can keep serving an older
+  card that is still live, for up to 14 days. The host can destroy the card's keys in their own
+  app, or give up the address. Guests are not told, and what they write gets no answer. A copy or
+  backup of the key still opens it.
+- **A chat ends without a word if either app stops.** The other person is not told. After a
+  restart, the host's app tells the host and asks the chat's mailbox to close. For that it saves
+  a right that can also take locked objects out of this mailbox. The key that opens them is not
+  saved.
+- **The guest's computer shows that the app used Tor, and about when.** The app saves settings
+  and Tor's own files. It saves nothing about cards, requests or chats, and tells the guest
+  before the first connection.
+- **A chat can last for weeks without a key update.** Whoever copies the chat state
+  of one app can read everything that comes after it in that chat. The guest also adds no
+  randomness to the chat key, so a weak random generator on the host exposes the chat.
+- **About 200 valid messages, about 3 MB, stop all of a host's cards** until a person
+  clears them. Real messages among them are lost, and the sender can fill the places
+  again at once. This is the largest open problem.
+- **Nothing in a first message proves who wrote it.** The host cannot match a request
+  to a person.
+- **Invisible characters stay in the text.** A message can look empty or hide
+  characters. The app must frame each message and show how many characters arrived.
+- **A slow clock can go unnoticed.** The host's app would save the last clock value it
+  used, and do nothing while the clock is more than 5 minutes below it. A clock that is
+  slow but above that value is taken as right. Ended requests can then pass and keys live
+  longer. Someone who controls the host's clock controls every time limit in the host's
+  app. That can also be someone on the host's network. Computers usually set their clock over
+  a connection that is not authenticated and does not go through Tor.
+- **A clock far ahead loses good cards, messages and keys,** and nothing brings them back.
+  A card made at that time would keep its key for years. The app destroys that key when
+  the person confirms the right clock. The signed file cannot be recalled. If somebody
+  serves it when its time comes, guests can accept it, but this app cannot open what they
+  write. A copy or backup of the key still can.
+- **Confirming a wrong clock has a cost.** Good cards that start later are finished, other
+  keys live longer, and an ended request that the app has no record of can be accepted.
+- **An old copy of the app's data brings back old keys and an old clock value,** and lacks
+  the newer records. A request can then be accepted twice. The app cannot notice this.
+- **Both networks' behavior is read, not tested.**
+
+Attacker story: someone hacks the host's website and serves their own card to one
+guest. They pass messages between that guest and the real host. With a full address from
+somewhere the guest trusts other than that website, or a current list that names this address,
+the guest's app must refuse before the guest writes. With a short address and no such list the
+attack works, and the app must have said so before the guest wrote. With a full address taken from
+the hacked website and no such list it works too, and the app can say only that the address helps
+if it came from somewhere else.
+
 ### First-contact directory and sealed invitation mailboxes
 
 Relevant attacks include unauthorized address registration, receive-key
@@ -900,6 +1081,13 @@ that lasts more than 3,600 seconds in total
 - **Stored groups are not checked again**, so recovery cannot strand a
   committed member. A long leaf from another client would stay.
 
+**Proposed for public cards, not in force:** [ADR 0045](adr/0045-allow-longer-key-packages-for-public-cards.md)
+would allow 604,800 seconds (7 days) in that profile only, because a guest may write
+while the host is away. A stolen or forgotten init key could then be used for up to 7
+days instead of one hour. Every other profile keeps 3,600. Each object would also be
+locked again to the reader's key, so that a mailbox operator does not see the MLS
+group ID and epoch.
+
 Current isolated evidence covers bounded exact KeyPackage/Welcome/message
 parsing, retained KeyPackage ownership through Add and Welcome targeting,
 two-member roster enforcement, explicit prepare/apply and abandoned-pending
@@ -968,6 +1156,13 @@ The implemented local one-use Welcome profile deliberately has no rotation
 operation. Its tested deposit, receive, and acknowledgement separation is local
 state-machine evidence only; reusable and network mailboxes still require
 explicit rotation, revocation, abuse controls, and metadata analysis.
+
+**Proposed for public cards, not in force:** on some networks one key both reads and
+deletes, and the mailbox does not refuse one ID with two contents.
+[ADR 0044](adr/0044-require-tor-and-separate-mailboxes-per-direction.md#existing-rules-this-changes)
+would have the adapter declare which rights are really separate, treat joined rights
+as one power, and leave the conflict check to the receiving app. The right to drop
+off must still never let anyone read.
 
 The local receive and acknowledgement values now have private fields and
 crate-only constructors, compile-fail evidence rejects cross-right substitution
@@ -1115,7 +1310,8 @@ conformance tests. An adapter's self-description cannot satisfy a privacy
 acceptance gate without external egress and packet-capture evidence.
 
 Attacker story: the mixnet is temporarily unavailable. The client must show the
-session as unavailable and must not connect to the peer or fast relay.
+session as unavailable and must not connect to the peer or fast relay. The same rule
+would hold for public cards when Tor fails: stop, say so and connect to nothing else.
 
 ### Client UI and content rendering
 
@@ -1448,6 +1644,8 @@ Examples:
   key.
 - Removing a member fails to prevent future message decryption.
 - Private mode silently connects directly or through the fast relay.
+- An app connects outside Tor for a public card, accepts a card that does not match
+  the full address, or leaves out the warning that only the website vouches.
 - A remotely supplied deep link achieves code execution or extracts local
   session secrets.
 - The mailbox service can substitute a joiner's key without detection.

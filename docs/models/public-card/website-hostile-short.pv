@@ -1,0 +1,10 @@
+(* Scenario 2: the website is hostile and the guest typed the short address.
+   The attacker chooses the card that the guest fetches. Run with
+   -lib primitives -lib bindings -lib protocol. *)
+
+let Guest = in(c, card: bitstring); GuestShort(card).
+
+process
+  new skH: skey;
+  out(c, spk(skH));
+  ((! new skO: xskey; HostCard(skH, skO)) | (! Guest))

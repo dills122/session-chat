@@ -1,0 +1,52 @@
+(* Public card v1 model, part 1 of 3: ideal cryptography and fixed values.
+   Proposed, not in force. See README.md for what this leaves out.
+   Spec: docs/specs/PUBLIC_CARD_V1.md *)
+
+(* The attacker runs the network, every mailbox and, in the hostile
+   scenarios, the website. Everything goes over this one public channel. *)
+free c: channel.
+
+type skey.   (* Ed25519 private key *)
+type pkey.   (* Ed25519 public key *)
+type xskey.  (* X25519 private key *)
+type xpkey.  (* X25519 public key *)
+type key.    (* the MLS chat key, standing for the whole epoch's secrets *)
+type nonce.  (* the fresh ephemeral randomness of one HPKE seal *)
+
+(* Ed25519 with strict checks: a valid signature only from the private key. *)
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall k: skey, m: bitstring; checksign(sign(k, m), spk(k), m) = true.
+
+(* HPKE base mode, one single-shot seal: recipient key, info, plaintext,
+   ephemeral randomness. It opens only with the matching private key and
+   exactly the same info. Anyone with the public key can seal, so it proves
+   nothing about the sender. aad is empty in the spec and is left out. *)
+fun xpk(xskey): xpkey.
+fun seal(xpkey, bitstring, bitstring, nonce): bitstring.
+reduc forall sk: xskey, info: bitstring, m: bitstring, e: nonce;
+  open(sk, info, seal(xpk(sk), info, m, e)) = m.
+
+(* SHA-256 digest, the 120-bit fingerprint of a signing key, the MLS
+   confirmation value that the GroupInfo signature covers, and an MLS
+   PrivateMessage under the chat key. All ideal. *)
+fun H(bitstring): bitstring.
+fun fp(pkey): bitstring.
+fun conf(key): bitstring.
+fun menc(key, bitstring): bitstring.
+reduc forall k: key, m: bitstring; mdec(k, menc(k, m)) = m.
+
+(* Signature labels and HPKE info labels. *)
+const L_CARD, L_STMT, L_FM, L_ANS, L_CHAT: bitstring.
+(* MLS's own labels: KeyPackage, GroupInfo, Welcome and message signatures. *)
+const L_KP, L_GI, L_WELCOME, L_MSG: bitstring.
+(* The 8-byte common part of every info: suite, mode, application, transport. *)
+const COMMON: bitstring.
+(* The fixed leading positions of each object, one constant per object:
+   card 0-6, first message 0-4, answer 0-3, statement 0-5, envelope 0-1. *)
+const CARD_FIXED, FM_FIXED, ANS_FIXED, STMT_FIXED, ENV_FIXED: bitstring.
+const EPOCH1, READY: bitstring.
+(* Stands in for a field that a deliberate break removes. *)
+const NO_FIELD: bitstring.
+(* The honest host's address, site and name, in normal form. Public. *)
+const SITE, NAME: bitstring.

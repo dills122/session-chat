@@ -48,7 +48,7 @@ In both, one side is known and checked and the other side is not named.
 | Say | Do not say |
 | --- | --- |
 | Mailboxes cannot read the chat | No server has to be trusted. A website that swaps its card could read it. |
-| Your app connects through Tor, so the other person and the mailbox do not get your network address | You are anonymous |
+| Your app connects through Tor and does not send your network address to the other person or the mailbox. A host who runs the website may match it by time if you opened that website in an ordinary browser | You are anonymous |
 | Your app erases its copy when the chat ends | The chat is gone everywhere |
 | This card is vouched for by news.example and by a named list | This is a real journalist |
 

@@ -17,6 +17,9 @@ terminal applies its startup rows. Tests exercise the retry gate, but no
 client uses it yet. [Current behavior](#current-behavior-and-gaps)
 separates what the code does from what remains open. All values are synthetic.
 
+It covers secret invitations. [Public cards](#public-cards-proposed) would differ in
+a few rows.
+
 ## Which routes are eligible
 
 A route is a transport profile plus the operators it contacts. It is eligible
@@ -122,6 +125,22 @@ Allowing a chat route does not allow an issuer. Decide the two separately.
 
 Provider advice to retry is an input. It never grants permission to change
 profile or operator, extend a deadline, reset an attempt count or sign in again.
+
+### Public cards, proposed
+
+**Not in force.** The project owner approved the [design](PUBLIC_CARD_CHAT.md). Nothing is
+built, and nobody outside the project has reviewed it. The
+[format specification](../specs/PUBLIC_CARD_V1.md#checks) has its own checks. These rows
+would differ most. A retry still changes neither operator nor profile.
+
+| Rows | Today | For a public card |
+| --- | --- | --- |
+| S1-H, S4-G contact | One eligible route, then one endpoint | Tor for every connection of both people. The app only connects out, to the card's website, list servers and mailboxes. If Tor fails, refuse. No connection at all before the person has [agreed once to use Tor](../specs/PUBLIC_CARD_V1.md#agreeing-to-use-tor). The answer is saved. |
+| S2-G | No lookup before the guest has reviewed a private file | Typing an address contacts nothing. The app first says that the website may match the fetch with a visit in an ordinary browser. Only the person's confirmation allows it to fetch that card, through Tor. It contacts no mailbox until the guest has seen who vouches and has written a message. |
+| S4-H reserve | One reserved request for a live invitation | Up to 200 waiting messages, each with its own review. The host remembers every request until the card's opening key is destroyed. |
+| S6-H restart | Report facts and resume a committed outbox item | A waiting message is loaded, checked again and reviewed afresh. An acceptance that was not saved grants nothing. A chat that was cut off does not go on. The app tells the host and asks the chat's mailbox to close, with a [saved right](../specs/PUBLIC_CARD_V1.md#the-used-mark). |
+| [Unix time that moved back](#time-that-is-unknown-moves-or-stops) | Any earlier value is unknown | Up to 300 seconds back, use the last value. More is unknown. The host's app saves that value, so this also holds after a restart. A person can [confirm the clock](../specs/PUBLIC_CARD_V1.md#confirming-the-clock) if the saved value was wrong. A card or waiting message that was seen to end stays ended, and cards that start after the confirmed time are finished. **If the confirmed time is too early, keys live longer, and an ended request that the app has no record of can be accepted.** The same can happen without confirming when the clock is slow but [above the last value](../specs/PUBLIC_CARD_V1.md#what-this-rule-cannot-notice). |
+| Request dated after `now` | Refuse. The host allows [0 seconds](../specs/OPEN_PROTOCOL_PROFILE_V1.md#request-issue-time). Only the check in memory allows 5, and the store then refuses. | Keep a first message and show it with a note. Refuse to accept it until `now` reaches its issue time. It never changes the app's time. |
 
 ## Independent limits
 
@@ -366,7 +385,7 @@ ADR and a [threat model](../THREAT_MODEL.md) update in the same change before us
 | Proposal | Why it changes a boundary |
 | --- | --- |
 | Read Unix time again under the commit lock. Refuse if it is earlier than staging, otherwise use the later result. | Replaces the ADR 0023 elapsed-time rule and makes the store trust a second clock |
-| Persist the latest accepted Unix time | Adds security state and a schema change. A bad forward jump could block a client, and snapshot rollback stays possible. |
+| Persist the latest accepted Unix time | Adds security state and a schema change. A bad forward jump could block a client, and snapshot rollback stays possible. [Proposed for public cards only](#public-cards-proposed), where a person can confirm the clock after such a jump. Snapshot rollback stays possible there too. |
 | Persist the selected route binding for restart checks | Adds sensitive route metadata to durable state |
 | Add realm policy or an operator allowlist | Introduces a trust authority that needs issuance, freshness and revocation rules |
 | Offer or negotiate profiles in an invitation | Needs a new wire version and downgrade tests |

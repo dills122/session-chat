@@ -1,0 +1,15 @@
+(* Scenario 4, the evidence for R4: the website is honest and the guest
+   typed the short address, but the attacker has every card's opening key
+   from the moment it is made. This is key theft, which the main scenarios
+   leave out. Here the attacker knows what is in each first message, so the
+   signed statement decides query 4. It checks the spec's claim that a thief
+   of the opening key "cannot sign, and fails R4", and shows what the first
+   message digest in the statement is for. Run with
+   -lib primitives -lib bindings -lib protocol. *)
+
+let Guest = get website(card: bitstring) in GuestShort(card).
+
+process
+  new skH: skey;
+  out(c, spk(skH));
+  ((! new skO: xskey; out(c, skO); HostCard(skH, skO)) | (! Guest))

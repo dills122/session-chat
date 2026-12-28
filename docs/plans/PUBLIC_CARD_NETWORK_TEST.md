@@ -263,6 +263,7 @@ down to the hour. Log in only with the mailbox's own key.
 | Is a later Tor start under 30 seconds, and a first start under 90? | Keep Tor inside the app | Show progress, and look at a background helper |
 | Does the relay hide a mailbox from strangers? | Keep Nostr's rule | Nostr cannot hold a card's mailbox |
 | Can Tor and our storage share one database library? | One program | Two programs, or change versions |
+| Which networks must an app support? | Both pass: the owner decides whether every app must support both | One fails: only the other can be required |
 | Can we connect to an Ed448 server? | Nothing | Refuse those servers with a clear message, or use another TLS library |
 
 - [ ] **Step 3: See which public relays limit reading.** Read only the public

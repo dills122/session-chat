@@ -1,6 +1,7 @@
 # ADR 0041: Cap the total lifetime of a KeyPackage leaf at one hour
 
-Status: accepted for the Phase 1 laboratory
+Status: accepted for the Phase 1 laboratory; exception for
+public cards proposed in [ADR 0045](0045-allow-longer-key-packages-for-public-cards.md), not in force
 
 Date: 2026-12-25
 
