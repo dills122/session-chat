@@ -23,41 +23,64 @@ other profile keeps 3,600.
 
 - **The total is still the end time minus the start time.** Time before "now"
   counts, as in ADR 0041.
-- **The guest's app rounds the start time down to the hour.** The design
-  [rounds any time that others can see](../plans/PUBLIC_CARD_CHAT.md#hiding-timing).
-  The rounded part counts towards the 604,800.
-- **Both apps check it at the same two points as ADR 0041.** The host checks the
+- **Both apps set the start early.** Each takes its own clock, subtracts 300
+  seconds and rounds down to the hour. The guest does this for its KeyPackage. The
+  host does it for its own member entry in the new group, which carries the same
+  kind of lifetime and has the same limit. All of the added time counts towards
+  the 604,800.
+- **The check itself allows nothing extra.** By the checking app's own clock, the
+  start must not be in the future and the end must not have passed. Because the
+  start is early, two clocks up to 5 minutes apart still agree that it has begun.
+- **Both apps check at the same two points as ADR 0041.** The host checks the
   guest's KeyPackage before it can be added. The guest checks every member entry
   that carries a lifetime, including the host's, before using the group.
 - **Each app takes the limit from the profile it is running.** It never takes it
   from a KeyPackage, a card or the other person. The same KeyPackage offered in
   any other profile is held to 3,600.
 
-| Example | Value |
+| | Example 1 | Example 2, just after the hour |
+| --- | --- | --- |
+| Made, by the maker's clock | Monday 14:40 | Monday 14:02 |
+| Minus 300 seconds | Monday 14:35 | Monday 13:57 |
+| Starts, rounded down | Monday 14:00 | Monday 13:00 |
+| Latest end | The next Monday, 14:00 | The next Monday, 13:00 |
+| Total | 604,800 seconds, accepted | 604,800 seconds, accepted |
+| Time left when made | 6 days, 23 hours, 20 minutes | 6 days, 22 hours, 58 minutes |
+
+In example 2, a checker whose clock says 13:58 accepts the start. Rounding alone
+would have given 14:00, which that checker refuses.
+
+**Why the host does it too.** Without it, a guest whose clock is one second slow
+would refuse a group that the host has already made. The
+[local stream profile](../specs/LOCAL_STREAM_PROFILE_V1.md#limits-and-boundaries)
+records this for today's clients. It would use up the guest's one join attempt.
+
+**Why the hour.** The design
+[rounds any time that others can see](../plans/PUBLIC_CARD_CHAT.md#hiding-timing).
+
+## Existing rules this changes
+
+Both are in [ADR 0041](0041-cap-total-leafnode-lifetime.md#decision). The adapter
+it names is our code around the MLS library. "Application 1 with transport 1" is
+the pair of [numbers](../specs/PROTECTED_CAPABILITY_JOIN_V1.md#code-point-registry)
+that marks today's secret invitations.
+
+| Rule today | If this is accepted |
 | --- | --- |
-| Made | Monday 14:40 |
-| Starts, rounded down | Monday 14:00 |
-| Latest end | The next Monday, 14:00 |
-| Total | 604,800 seconds, accepted |
-| Time left when made | 6 days, 23 hours and 20 minutes |
+| The limit "applies to every profile that uses this adapter, including application 1 with transport 1". | One limit for each profile: 604,800 for public cards, and 3,600 for all others, including application 1 with transport 1 |
+| "Our clients still start a leaf at its creation second." A leaf is a member entry. | For public cards, both apps start it 300 seconds early and round down to the hour. All other profiles keep the rule they have. |
 
-## Existing rule this changes
-
-ADR 0041 says its limit "applies to every profile that uses this adapter,
-including application 1 with transport 1". The adapter is our code around the MLS
-library. If this is accepted, that sentence becomes one limit for each profile:
-604,800 for public cards and 3,600 for all others, including application 1 with
-transport 1.
-
-Everything else in ADR 0041 stays. That includes how the total is counted, the
-refusal of a range that ends before it starts, and the check that the KeyPackage
-is valid now. RC10, the current release candidate, keeps one hour.
+These parts of ADR 0041 stay: how the total is counted, the refusal of a range
+that ends before it starts, the strict check that a KeyPackage is valid now, and
+the two points where the apps check. RC10, the current release candidate, keeps
+one hour and does not start early.
 
 ## Consequences and limits
 
-- **A first message can wait slightly less than 7 days.** Rounding costs up to
-  3,599 seconds. After the KeyPackage ends, the host cannot accept it, so the app
-  must not promise a longer wait.
+- **A first message can wait slightly less than 7 days.** Starting early costs
+  from 300 to 3,899 seconds, which is just under 65 minutes. A host whose clock
+  runs 5 minutes ahead sees the end 5 minutes sooner. After the KeyPackage ends,
+  the host cannot accept it, so the app must not promise a longer wait.
 - **A late acceptance can still fail.** The host may accept just before the end
   and the guest may read the answer just after. The guest's app then refuses. The
   host has already added the guest and may show two members. ADR 0041 has the same
@@ -66,15 +89,13 @@ is valid now. RC10, the current release candidate, keeps one hour.
   private keys while it waits, for up to 7 days instead of one hour. Someone who
   takes over the guest's device in that time could open the answer. In the first
   version these keys end when the app closes.
-- **A longer life does not allow a second use.** The host refuses a KeyPackage it
-  has seen since the card's key was made. The guest still gets one join attempt
+- **A KeyPackage is still for one use.** The host refuses one that it has already
+  seen on any of its cards whose opening key still exists
+  ([ADR 0043](0043-admit-a-guest-through-a-public-card.md#repeats-and-restarts)).
+  The guest still gets one join attempt
   ([ADR 0033](0033-make-transient-mls-identities-one-shot.md)).
 - **This does not limit how long a chat lasts.** ADR 0041 does not either.
-- **Rounding does not settle clock differences.** Suppose the guest's clock is
-  four minutes ahead and it writes at 14:02 by its own clock. The KeyPackage
-  starts at 14:00, but the host's clock says 13:58. The design allows 5 minutes
-  of difference. The [format specification](../plans/PUBLIC_CARD_FORMATS.md) must
-  say how the check does so without raising the 604,800 total. Clock rules for
+- **Clocks more than 5 minutes apart can still cause a refusal.** Clock rules for
   other profiles stay open as
   [gap G1](../specs/OPEN_PROTOCOL_PROFILE_V1.md#gaps).
 - If this is accepted, these pages change with it:
@@ -83,8 +104,8 @@ is valid now. RC10, the current release candidate, keeps one hour.
   [local stream profile](../specs/LOCAL_STREAM_PROFILE_V1.md#related-decision-lifetime-ceiling),
   the [security invariants](../SECURITY_INVARIANTS.md#sec-009--expired-or-revoked-authority-stays-inactive)
   and the [threat model](../THREAT_MODEL.md#mls-and-session-state). Tests must
-  cover both sides of both limits, and a 7-day KeyPackage offered to another
-  profile.
+  cover both sides of both limits, a 7-day KeyPackage offered to another profile,
+  and clocks 5 minutes apart in each direction.
 
 ## Alternatives considered
 
@@ -95,7 +116,9 @@ is valid now. RC10, the current release candidate, keeps one hour.
   removes the reason for a public card.
 - **Have the guest send a new KeyPackage every hour.** It would fill the card's
   mailbox and show its operator that someone is still waiting.
-- **Allow 604,800 seconds plus the rounding.** Two apps could then disagree about
-  the limit. One exact number is easier to test.
+- **Allow 604,800 seconds plus the early start.** Two apps could then disagree
+  about the limit. One exact number is easier to test.
+- **Accept a start that is up to 5 minutes in the future.** The "valid now" check
+  would then differ between profiles. Starting early needs no change to it.
 - **Limit only the time remaining.** ADR 0041 already rejected this, because a
   KeyPackage made to last a year would pass near its end.

@@ -19,6 +19,10 @@ The [transport contract](../specs/TRANSPORT_ABSTRACTION_V1.md) was written befor
 we looked closely at real networks. Three of its rules
 [do not fit](../MAILBOX_LESSONS.md#where-our-mailbox-interface-does-not-fit).
 
+What this record says about SimpleX and Nostr comes from the projects' own
+documents and source. We have not tested it. Labels such as F1 and W1 are row
+numbers in our [mailbox lessons](../MAILBOX_LESSONS.md).
+
 ## Proposed decision
 
 These rules apply only to the public card profile.
@@ -31,12 +35,18 @@ These rules apply only to the public card profile.
    may open its own. Each fetch and each mailbox gets a separate connection and a
    separate Tor circuit, which is one route through the relays. The app only
    connects out. It does not host.
-3. **Each direction may use a different network.** Each person reads from their
-   own mailbox for the chat and drops messages in the other person's. One chat
-   may therefore bind two adapters. Each mailbox has exactly one, bound before
-   its first connection. The network path and mailboxes stay the same until the
-   chat ends.
-4. **Each adapter declares five facts about its mailboxes.** The app shows them in
+3. **Each direction of a chat may use a different network.** Each person reads
+   from their own mailbox for the chat and drops messages in the other person's.
+   A running chat may therefore bind two adapters, one for each of its two
+   mailboxes. An adapter is bound before its first connection. A chat's network
+   path and mailboxes stay the same until it ends.
+4. **A card's mailbox is separate.** It has its own binding, which does not count
+   towards those two. A guest sends a first message to one mailbox on the card.
+   If that mailbox refuses, is full or gives no clear result, the person may
+   choose to send the identical locked bytes to another mailbox on the same card.
+   The app never switches by itself. It never sends different bytes for the same
+   request. The host's app shows the message once.
+5. **Each adapter declares five facts about its mailboxes.** The app shows them in
    plain words before a mailbox is chosen.
 
 | Fact | SimpleX | Nostr |
@@ -51,15 +61,16 @@ These facts are the operator's promises, not proof. An adapter that cannot do
 something says so. It must not return success. The app may say that it asked for
 deletion. It must not say that the message is gone.
 
-## Transport rules this changes
+## Existing rules this changes
 
 Each change applies to this profile only.
 
 | Rule today | Under this profile | Why |
 | --- | --- | --- |
-| [One adapter.](../specs/TRANSPORT_ABSTRACTION_V1.md#profile-bound-delivery-runtime) The runtime binds a profile to "one adapter or to one explicitly reviewed composite adapter". | One adapter for each mailbox, so up to two for a chat | The two people may choose [different networks](../MAILBOX_LESSONS.md#where-our-mailbox-interface-does-not-fit) (F6) |
+| [One adapter.](../specs/TRANSPORT_ABSTRACTION_V1.md#profile-bound-delivery-runtime) The runtime binds a profile to "one adapter or to one explicitly reviewed composite adapter". | One adapter for each mailbox. That is up to two for a running chat. Each card mailbox in use has its own. | The two people may choose different networks (F6) |
 | [The mailbox refuses conflicts.](../specs/TRANSPORT_ABSTRACTION_V1.md#deposit-idempotency) Reusing an ID with different bytes "MUST produce a conflict". | The receiving app finds and refuses the conflict. The mailbox need not. | Neither network checks this (F5) |
-| [Separate rights.](../specs/TRANSPORT_ABSTRACTION_V1.md#acknowledgement) The right to read alone "MUST NOT authorize deletion". Every provider must [prevent one right from giving another](../specs/TRANSPORT_ABSTRACTION_V1.md#delivery-interfaces). | The adapter declares which rights the network really separates. Where one key both reads and deletes, the app treats them as one power. | On SimpleX one key does both. Nostr's rights differ again (F1). |
+| [Separate rights.](../specs/TRANSPORT_ABSTRACTION_V1.md#acknowledgement) The right to read alone "MUST NOT authorize deletion". Every provider must [prevent one right from giving another](../specs/TRANSPORT_ABSTRACTION_V1.md#delivery-interfaces). [SEC-003](../SECURITY_INVARIANTS.md#sec-003--authority-stays-within-its-scope) says transport "must distinguish deposit, receive and acknowledgement". | The adapter declares which rights the network really separates. Where one key both reads and deletes, the app treats them as one power. | On SimpleX one key does both. Nostr's rights differ again (F1). |
+| [Stay with the chosen operator.](../SECURITY_INVARIANTS.md#sec-007--privacy-policy-cannot-silently-weaken) SEC-007 covers retries too. The [project rules](../../AGENTS.md#security-requirements) say to retry "without changing operator". The [policy table](../plans/POLICY_BEFORE_CONTACT.md#6-retry-and-restart) allows a guest's retry only on the same route. | For a first message only, the person may choose another mailbox on the same card, as in point 4. The profile stays the same. | One full or silent mailbox could otherwise stop a stranger from reaching the host |
 
 **What does not bend:** the right to drop off never lets anyone read. On Nostr
 the app uses only relays that refuse to show a mailbox to strangers, and it tests
@@ -86,13 +97,16 @@ not use the second, a separate process for a library that opens its own.
 The contract [cannot be weakened](../specs/TRANSPORT_ABSTRACTION_V1.md#versioning-and-compatibility)
 without updating [ADR 0010](0010-use-right-specific-mailbox-capabilities.md) or
 replacing [ADR 0015](0015-bind-transport-adapters-to-versioned-profiles.md). If
-this is accepted, both records and the contract gain this exception in the same
-change.
+this is accepted, these change together: the contract, ADR 0010, ADR 0015,
+SEC-003, SEC-007, the project rules and the policy table. The proposed
+[ADR 0040](0040-require-a-complete-profile-for-interoperability.md#proposed-decision)
+also says that a retry stays with its operator, in point 6. It needs the same
+exception.
 
 ## Rules that stay
 
-- No list of adapters to try until one works. Two adapters serve two directions.
-  They are not two paths for one message.
+- The app never tries one adapter after another until one works. In a chat, two
+  adapters serve two directions. They are not two paths for one message.
 - Locked bytes are identical through every adapter.
 - Messages may be lost, late, repeated or out of order. The app checks for this
   and never relies on the mailbox.
@@ -109,14 +123,18 @@ change.
 - A mailbox operator sees times and a fixed message size. The operator of a card's
   mailbox also sees whose card it is. Either can hide the newest messages without
   the two people knowing.
-- A chat now depends on two mailboxes. If one stops, messages in that direction
-  stop. The app does not move them elsewhere.
-- Each app must be able to drop off on the network the other person reads from.
-  The [format specification](../plans/PUBLIC_CARD_FORMATS.md) must say which
-  networks a client has to support.
+- **A second mailbox on the card has a cost.** Two operators then hold the same
+  locked bytes. If they compare them, they can tell that one request went to both.
+- A chat depends on two mailboxes. If one stops, messages in that direction stop.
+  The app does not move them elsewhere.
 - Separate connections cost more circuits and more waiting. One shared connection
   would tell an operator that two mailboxes belong together (W8).
-- This record does not name the profile or turn on any of the contract's
+- Each app must be able to drop off on the network the other person reads from.
+  Which networks a client must support stays open until the
+  [network test](../plans/PUBLIC_CARD_NETWORK_TEST.md) reports.
+- This profile has no name yet. The format specification, described in the
+  [format work plan](../plans/PUBLIC_CARD_FORMATS.md), settles it. This record
+  turns on none of the contract's
   [reserved profile names](../specs/TRANSPORT_ABSTRACTION_V1.md#stable-profile-identity-versus-adapter-identity).
 
 ## Alternatives considered
