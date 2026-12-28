@@ -23,6 +23,11 @@ pub enum TestError {
     Refused(String),
     /// The mailbox has no room.
     Full,
+    /// More than `most` messages wait in the mailbox, and we take no more at once.
+    /// `opened` of those that came were really for it. This is not a fault of the server,
+    /// as far as we can tell: anyone who knows the mailbox can cause it. Asking again
+    /// does not help.
+    TooMany { most: usize, opened: usize },
     /// The server is not the one that we were told to expect.
     Identity,
     /// The server offers only these versions of its protocol, and we speak none.
@@ -42,6 +47,11 @@ impl fmt::Display for TestError {
             // Escaped, so that a server cannot write control codes to a terminal.
             Self::Refused(reason) => write!(f, "the server refused: {reason:?}"),
             Self::Full => f.write_str("mailbox full"),
+            Self::TooMany { most, opened } => write!(
+                f,
+                "more than {most} messages wait in the mailbox, \
+                 and {opened} of those that came could be opened"
+            ),
             Self::Identity => f.write_str("this is not the expected server"),
             Self::Version { oldest, newest } => write!(
                 f,

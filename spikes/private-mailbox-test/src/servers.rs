@@ -1,6 +1,6 @@
 //! The addresses of our own test servers, which `servers/up.sh` writes.
 
-use crate::{TestError, path::Address, relay::RelayServer, smp::SmpServer};
+use crate::{TestError, path::Address, smp::SmpServer};
 use base64ct::{Base64Url, Encoding};
 use nostr::types::RelayUrl;
 
@@ -41,22 +41,23 @@ fn smp(address: Address) -> Result<SmpServer, TestError> {
 }
 
 /// Our Nostr relay on this computer.
-pub fn relay_loopback() -> Result<RelayServer, TestError> {
-    relay(loopback("relay_loopback")?)
+pub fn relay_loopback() -> Result<Address, TestError> {
+    loopback("relay_loopback")
 }
 
 /// The same relay through Tor.
-pub fn relay_onion() -> Result<RelayServer, TestError> {
-    relay(Address {
+pub fn relay_onion() -> Result<Address, TestError> {
+    Ok(Address {
         host: read("relay_onion")?,
         port: 80,
     })
 }
 
-fn relay(address: Address) -> Result<RelayServer, TestError> {
-    let login = RelayUrl::parse(RELAY_LOGIN)
-        .map_err(|_| TestError::Protocol("our relay has a wrong login address"))?;
-    Ok(RelayServer { address, login })
+/// What the owner of a mailbox on our relay names in a login. A visitor has no use for
+/// it, so it is never in a card.
+pub fn relay_login() -> Result<RelayUrl, TestError> {
+    RelayUrl::parse(RELAY_LOGIN)
+        .map_err(|_| TestError::Protocol("our relay has a wrong login address"))
 }
 
 /// An address on this computer, by its name in the file.

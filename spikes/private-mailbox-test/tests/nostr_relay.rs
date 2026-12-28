@@ -18,7 +18,7 @@ use private_mailbox_test::{
     path::{Address, Duplex, Path},
     relay::{
         ANSWER_LIMIT, Asked, LARGEST_ANSWER, MOST_EVENTS, Prepared, RelayConnection, RelayDropOff,
-        RelayMailbox, RelayServer,
+        RelayMailbox,
     },
     servers,
 };
@@ -55,7 +55,16 @@ fn in_an_hour() -> u64 {
 }
 
 fn new_mailbox() -> RelayMailbox {
-    RelayMailbox::new(servers::relay_loopback().unwrap())
+    let relay = servers::relay_loopback().unwrap();
+    RelayMailbox::new(relay, servers::relay_login().unwrap())
+}
+
+/// For a relay that we play. Our calls take only the login and the key from it.
+fn fake_mailbox() -> RelayMailbox {
+    RelayMailbox {
+        login: RelayUrl::parse("ws://fake.example/").unwrap(),
+        ..new_mailbox()
+    }
 }
 
 /// Any bytes of the right size. The relay cannot tell the difference.
@@ -69,7 +78,7 @@ async fn connect() -> RelayConnection {
         .unwrap()
 }
 
-async fn connect_to(relay: &RelayServer) -> Result<RelayConnection, TestError> {
+async fn connect_to(relay: &Address) -> Result<RelayConnection, TestError> {
     RelayConnection::connect(&Path::Loopback, relay).await
 }
 
@@ -86,7 +95,7 @@ async fn leave(to: &RelayMailbox, byte: u8) -> nostr::event::EventId {
 async fn found(mailbox: &RelayMailbox) -> (Vec<u8>, usize) {
     let mut owner = connect().await;
     let mut bytes: Vec<_> = owner
-        .collect(Some(&mailbox.keys), &mailbox.keys.public_key())
+        .collect(Some(mailbox), &mailbox.keys.public_key())
         .await
         .unwrap()
         .iter()
@@ -114,14 +123,14 @@ struct Raw {
 impl Raw {
     async fn connect(login: Option<&Keys>) -> Self {
         let relay = servers::relay_loopback().unwrap();
-        let stream = Path::Loopback.open(&relay.address).await.unwrap();
+        let stream = Path::Loopback.open(&relay).await.unwrap();
         let (socket, _) = client_async("ws://127.0.0.1/", stream).await.unwrap();
         let mut raw = Self { socket, asked: 0 };
         let challenge = raw.hear().await;
         assert_eq!(challenge[0], "AUTH");
         if let Some(keys) = login {
             let challenge = challenge[1].as_str().unwrap();
-            let event = ClientAuthentication::new(challenge, relay.login)
+            let event = ClientAuthentication::new(challenge, servers::relay_login().unwrap())
                 .finalize(keys)
                 .unwrap();
             raw.say(&json!(["AUTH", event])).await;
@@ -162,17 +171,14 @@ type Socket = WebSocketStream<TcpStream>;
 
 /// A relay that we play. `play` gets the socket of its only visitor, and the
 /// connection ends when it returns.
-async fn fake<F>(play: impl FnOnce(Socket) -> F) -> (RelayServer, impl Future<Output = F::Output>)
+async fn fake<F>(play: impl FnOnce(Socket) -> F) -> (Address, impl Future<Output = F::Output>)
 where
     F: Future,
 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let relay = RelayServer {
-        address: Address {
-            host: "127.0.0.1".to_owned(),
-            port: listener.local_addr().unwrap().port(),
-        },
-        login: RelayUrl::parse("ws://fake.example/").unwrap(),
+    let relay = Address {
+        host: "127.0.0.1".to_owned(),
+        port: listener.local_addr().unwrap().port(),
     };
     let task = async move {
         let (stream, _) = listener.accept().await.unwrap();
@@ -233,10 +239,7 @@ async fn round_trip() {
     for _ in 0..2 {
         let mut owner = connect_to(&mailbox.relay).await.unwrap();
         for _ in 0..2 {
-            let received = owner
-                .collect(Some(&mailbox.keys), &to.mailbox)
-                .await
-                .unwrap();
+            let received = owner.collect(Some(&mailbox), &to.mailbox).await.unwrap();
             assert_eq!(received.len(), 1);
             assert_eq!(received[0].0, id);
             assert_eq!(received[0].1.as_bytes(), sent.as_bytes());
@@ -267,8 +270,8 @@ async fn strangers_see_nothing() {
         let kind = |event: &Value| event["kind"] == 1059;
         events.into_iter().filter(kind).collect()
     };
-    let stranger = Keys::generate();
-    for login in [None, Some(&stranger)] {
+    let stranger = new_mailbox();
+    for login in [None, Some(&stranger.keys)] {
         let mut raw = Raw::connect(login).await;
         // Our relay does not know this request, so it gives no number.
         raw.say(&json!(["COUNT", "count", questions[2].1])).await;
@@ -428,9 +431,9 @@ fn content(signer: &Keys, to: &PublicKey, bytes: &[u8]) -> String {
 /// A lying relay. Every line is one that a check of ours has to stop alone.
 #[tokio::test]
 async fn foreign_or_changed_messages_are_ignored() {
-    let keys = Keys::generate();
+    let mailbox = fake_mailbox();
     let (public, other, signer) = (
-        keys.public_key(),
+        mailbox.keys.public_key(),
         Keys::generate().public_key(),
         Keys::generate(),
     );
@@ -498,7 +501,7 @@ async fn foreign_or_changed_messages_are_ignored() {
         ("the good one again", json!(valid)),
     ];
     let valid = json!(valid);
-    let (keys, valid) = (&keys, &valid);
+    let (mailbox, valid) = (&mailbox, &valid);
     let collect = async |events: &[&Value]| {
         let (relay, play) = fake(|mut socket| async move {
             let asked = next(&mut socket).await.unwrap();
@@ -513,7 +516,7 @@ async fn foreign_or_changed_messages_are_ignored() {
         .await;
         let visit = async {
             let mut owner = connect_to(&relay).await.unwrap();
-            let found = owner.collect(Some(keys), &public).await.unwrap();
+            let found = owner.collect(Some(mailbox), &public).await.unwrap();
             (found, owner.ignored())
         };
         tokio::join!(play, visit).1
@@ -568,7 +571,8 @@ async fn only_the_end_of_the_list_means_empty() {
             refused("auth-required: log in"),
         ),
     ];
-    let keys = Keys::generate();
+    let mailbox = fake_mailbox();
+    let public = mailbox.keys.public_key();
     for (name, lie, outcome) in &cases {
         for ends in [false, true] {
             let (relay, play) = fake(|mut socket| async move {
@@ -583,7 +587,7 @@ async fn only_the_end_of_the_list_means_empty() {
             .await;
             let visit = async {
                 let mut owner = connect_to(&relay).await.unwrap();
-                let result = owner.collect(Some(&keys), &keys.public_key()).await;
+                let result = owner.collect(Some(&mailbox), &public).await;
                 result.map(|found| found.len())
             };
             let result = tokio::join!(play, visit).1;
@@ -602,15 +606,17 @@ async fn a_relay_cannot_send_without_end() {
         HugeMessage,
         EndlessTalk,
     }
-    let keys = Keys::generate();
-    let junk = event(&keys, 1, json!([]), "junk");
+    let mailbox = fake_mailbox();
+    let public = mailbox.keys.public_key();
+    let junk = event(&mailbox.keys, 1, json!([]), "junk");
     for (flood, outcome) in [
         (Flood::AsManyAsAllowed, Ok(MOST_EVENTS)),
         (
             Flood::OneMore,
-            Err(TestError::Protocol(
-                "the relay has more messages than we take at once",
-            )),
+            Err(TestError::TooMany {
+                most: MOST_EVENTS,
+                opened: 0,
+            }),
         ),
         (
             Flood::HugeMessage,
@@ -647,12 +653,41 @@ async fn a_relay_cannot_send_without_end() {
         .await;
         let visit = async {
             let mut owner = connect_to(&relay).await.unwrap();
-            let result = owner.collect(Some(&keys), &keys.public_key()).await;
+            let result = owner.collect(Some(&mailbox), &public).await;
             result.map(|found| found.len() + owner.ignored())
         };
         let result = tokio::join!(play, visit).1;
         assert_eq!(result, outcome, "{flood:?}");
     }
+}
+
+/// Real messages on our own relay. Everybody with the card can do this, and the owner
+/// must be able to tell it from a broken relay and from an empty mailbox.
+#[tokio::test]
+async fn a_stranger_can_fill_a_mailbox() {
+    let _turn = OUR_RELAY.lock().await;
+    let mailbox = new_mailbox();
+    let public = mailbox.keys.public_key();
+    leave(&mailbox, 1).await;
+    let mut stranger = connect().await;
+    for _ in 1..MOST_EVENTS {
+        let junk = Prepared::of_size(&public, 600, in_an_hour()).unwrap();
+        stranger.send(&junk).await.unwrap();
+    }
+    assert_eq!(found(&mailbox).await, (vec![1], MOST_EVENTS - 1));
+
+    let junk = Prepared::of_size(&public, 600, in_an_hour()).unwrap();
+    stranger.send(&junk).await.unwrap();
+    let mut owner = connect().await;
+    let result = owner.collect(Some(&mailbox), &public).await;
+    let too_many = TestError::TooMany {
+        most: MOST_EVENTS,
+        opened: 1,
+    };
+    assert_eq!(result.err(), Some(too_many));
+    // The rest can still be on its way, so the connection is not used again.
+    let result = owner.collect(Some(&mailbox), &public).await;
+    assert_eq!(result.err(), Some(TestError::Closed));
 }
 
 /// "Sent" needs the relay's own OK for this very message, and so does a "no".
@@ -775,10 +810,14 @@ async fn a_visitor_never_logs_in() {
 /// The common flow of NIP-42, and what is in the login.
 #[tokio::test]
 async fn the_owner_logs_in_only_with_the_given_key() {
-    let keys = Keys::generate();
-    let public = keys.public_key();
+    let mailbox = fake_mailbox();
+    let public = mailbox.keys.public_key();
     let sent = event_of(&Prepared::new(&public, &object(1), in_an_hour()).unwrap());
-    for (as_key, says_yes) in [(None, true), (Some(&keys), true), (Some(&keys), false)] {
+    for (as_owner, says_yes) in [
+        (None, true),
+        (Some(&mailbox), true),
+        (Some(&mailbox), false),
+    ] {
         let sent = &sent;
         let (relay, play) = fake(|mut socket| async move {
             let (mut logins, mut names) = (Vec::new(), HashSet::new());
@@ -810,11 +849,11 @@ async fn the_owner_logs_in_only_with_the_given_key() {
         .await;
         let visit = async {
             let mut owner = connect_to(&relay).await.unwrap();
-            let result = owner.collect(as_key, &public).await;
+            let result = owner.collect(as_owner, &public).await;
             result.map(|found| found.len())
         };
         let (logins, result) = tokio::join!(play, visit);
-        let Some(keys) = as_key else {
+        let Some(mailbox) = as_owner else {
             assert!(is_refused(result, "auth-required: log in"));
             assert!(logins.is_empty());
             continue;
@@ -827,9 +866,9 @@ async fn the_owner_logs_in_only_with_the_given_key() {
         assert_eq!(logins.len(), 1);
         let login: Event = serde_json::from_value(logins[0].clone()).unwrap();
         login.verify().unwrap();
-        assert_eq!(login.pubkey, keys.public_key());
+        assert_eq!(login.pubkey, mailbox.keys.public_key());
         assert_eq!(login.kind, Kind::Authentication);
-        // The setting of this relay, and not the address that we connected to.
+        // The setting of this mailbox, and not the address that we connected to.
         assert_eq!(
             json!(login.tags),
             json!([
@@ -849,15 +888,16 @@ async fn a_failed_login_is_not_an_empty_mailbox() {
     let mut mailbox = new_mailbox();
     leave(&mailbox, 1).await;
     // The address that we really connect to, which this relay does not accept.
-    mailbox.relay.login = RelayUrl::parse("ws://127.0.0.1:18080/").unwrap();
+    mailbox.login = RelayUrl::parse("ws://127.0.0.1:18080/").unwrap();
     let mut owner = connect_to(&mailbox.relay).await.unwrap();
     let result = owner
-        .collect(Some(&mailbox.keys), &mailbox.keys.public_key())
+        .collect(Some(&mailbox), &mailbox.keys.public_key())
         .await;
     assert!(is_refused(
         result,
         "restricted: authentication error: Invalid AUTH message"
     ));
+    mailbox.login = servers::relay_login().unwrap();
     assert_eq!(found(&mailbox).await, (vec![1], 0));
 }
 
@@ -875,23 +915,23 @@ async fn one_connection_has_one_purpose() {
     let other = visitor.drop_off(&b, &object(1), in_an_hour()).await;
     assert!(is_protocol(other));
     // A login here would tell the relay that the visitor is the owner.
-    assert!(is_protocol(visitor.collect(Some(&first.keys), &a).await));
-    assert!(is_protocol(visitor.ask_to_erase_mailbox(&first.keys).await));
+    assert!(is_protocol(visitor.collect(Some(&first), &a).await));
+    assert!(is_protocol(visitor.ask_to_erase_mailbox(&first).await));
     visitor
         .drop_off(&a, &object(2), in_an_hour())
         .await
         .unwrap();
 
     let mut owner = connect().await;
-    owner.collect(Some(&first.keys), &a).await.unwrap();
-    assert!(is_protocol(owner.collect(Some(&second.keys), &b).await));
-    assert!(is_protocol(owner.collect(Some(&second.keys), &a).await));
+    owner.collect(Some(&first), &a).await.unwrap();
+    assert!(is_protocol(owner.collect(Some(&second), &b).await));
+    assert!(is_protocol(owner.collect(Some(&second), &a).await));
     // It would still be logged in.
     assert!(is_protocol(owner.collect(None, &a).await));
     assert!(is_protocol(owner.drop_off(&a, &object(3), 1).await));
-    assert!(is_protocol(owner.ask_to_erase_mailbox(&second.keys).await));
-    assert!(is_protocol(owner.ask_to_delete(&first.keys, &[]).await));
-    assert_eq!(owner.collect(Some(&first.keys), &a).await.unwrap().len(), 2);
+    assert!(is_protocol(owner.ask_to_erase_mailbox(&second).await));
+    assert!(is_protocol(owner.ask_to_delete(&first, &[]).await));
+    assert_eq!(owner.collect(Some(&first), &a).await.unwrap().len(), 2);
     assert_eq!(found(&first).await, (vec![1, 2], 0));
     assert_eq!(found(&second).await, (vec![], 0));
 }
@@ -911,7 +951,7 @@ enum Proxy {
 }
 
 struct Proxied {
-    relay: RelayServer,
+    relay: Address,
     mode: watch::Sender<Proxy>,
     /// Everything that the relay said, as it was on the wire.
     said: Arc<Mutex<Vec<u8>>>,
@@ -938,9 +978,9 @@ impl Proxied {
 /// One connection to our real relay through a proxy that can cut it.
 async fn proxy() -> Proxied {
     let mut relay = servers::relay_loopback().unwrap();
-    let real = relay.address.clone();
+    let real = relay.clone();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    relay.address.port = listener.local_addr().unwrap().port();
+    relay.port = listener.local_addr().unwrap().port();
     let (mode, current) = watch::channel(Proxy::Passes);
     let said = Arc::new(Mutex::new(Vec::new()));
     let record = said.clone();
@@ -1045,7 +1085,7 @@ async fn the_same_event_twice_leaves_one_message() {
 /// A late answer must not be taken for the answer to the next request.
 #[tokio::test]
 async fn a_cancelled_call_ends_the_connection() {
-    let keys = Keys::generate();
+    let mailbox = fake_mailbox();
     let (relay, play) = fake(|mut socket| async move {
         let mut heard = 0;
         while next(&mut socket).await.is_some() {
@@ -1056,12 +1096,12 @@ async fn a_cancelled_call_ends_the_connection() {
     .await;
     let visit = async {
         let mut owner = connect_to(&relay).await.unwrap();
-        let public = keys.public_key();
-        let collect = owner.collect(Some(&keys), &public);
+        let public = mailbox.keys.public_key();
+        let collect = owner.collect(Some(&mailbox), &public);
         assert!(timeout(Duration::from_millis(100), collect).await.is_err());
-        let again = owner.collect(Some(&keys), &public).await;
+        let again = owner.collect(Some(&mailbox), &public).await;
         assert_eq!(again.err(), Some(TestError::Closed));
-        let asked = owner.ask_to_erase_mailbox(&keys).await;
+        let asked = owner.ask_to_erase_mailbox(&mailbox).await;
         assert_eq!(asked, Err(TestError::Closed));
     };
     assert_eq!(tokio::join!(play, visit).0, 1);
@@ -1094,12 +1134,12 @@ async fn delete_requests_are_reported_honestly() {
         (Asked::NoAnswer, _) => false,
     };
 
-    let asked = owner.ask_to_delete(&mailbox.keys, &[id]).await.unwrap();
+    let asked = owner.ask_to_delete(&mailbox, &[id]).await.unwrap();
     assert!(agrees(&asked), "{asked:?}, but {}", answer());
     let left = found(&mailbox).await.0;
     println!("asked to delete message 1: {asked:?}. Still served: {left:?}");
 
-    let asked = owner.ask_to_erase_mailbox(&mailbox.keys).await.unwrap();
+    let asked = owner.ask_to_erase_mailbox(&mailbox).await.unwrap();
     assert!(agrees(&asked), "{asked:?}, but {}", answer());
     let left = found(&mailbox).await.0;
     println!("asked to erase the mailbox: {asked:?}. Still served: {left:?}");
@@ -1136,10 +1176,9 @@ async fn a_request_is_what_the_relay_answered() {
         ),
         ("silence", |_| vec![], Asked::NoAnswer),
     ];
-    let keys = Keys::generate();
-    let id = Prepared::new(&keys.public_key(), &object(1), 1)
-        .unwrap()
-        .id();
+    let mailbox = fake_mailbox();
+    let public = mailbox.keys.public_key();
+    let id = Prepared::new(&public, &object(1), 1).unwrap().id();
     for (name, lie, outcome) in cases {
         for erase in [false, true] {
             let (relay, play) = fake(|mut socket| async move {
@@ -1153,9 +1192,9 @@ async fn a_request_is_what_the_relay_answered() {
             let visit = async {
                 let mut owner = connect_to(&relay).await.unwrap();
                 if erase {
-                    owner.ask_to_erase_mailbox(&keys).await.unwrap()
+                    owner.ask_to_erase_mailbox(&mailbox).await.unwrap()
                 } else {
-                    owner.ask_to_delete(&keys, &[id]).await.unwrap()
+                    owner.ask_to_delete(&mailbox, &[id]).await.unwrap()
                 }
             };
             let (request, asked) = tokio::join!(play, visit);
@@ -1163,7 +1202,7 @@ async fn a_request_is_what_the_relay_answered() {
             assert_eq!(request[0], "EVENT");
             let request: Event = serde_json::from_value(request[1].clone()).unwrap();
             request.verify().unwrap();
-            assert_eq!(request.pubkey, keys.public_key());
+            assert_eq!(request.pubkey, public);
             assert_eq!(request.created_at.as_secs() % 3600, 0);
             let (kind, tags) = if erase {
                 (62, json!([["relay", "ws://fake.example/"]]))
@@ -1181,7 +1220,7 @@ async fn a_request_is_what_the_relay_answered() {
 async fn a_relay_that_is_not_there_is_closed() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut relay = servers::relay_loopback().unwrap();
-    relay.address.port = listener.local_addr().unwrap().port();
+    relay.port = listener.local_addr().unwrap().port();
     let accepts = tokio::spawn(async move {
         drop(listener.accept().await.unwrap());
         let (mut stream, _) = listener.accept().await.unwrap();
@@ -1205,24 +1244,31 @@ async fn a_relay_that_is_not_there_is_closed() {
 
 #[test]
 fn saved_forms() {
-    let mailbox = RelayMailbox::new(RelayServer {
-        address: Address {
-            host: "invented.onion".to_owned(),
-            port: 80,
-        },
-        login: RelayUrl::parse("wss://relay.example/path").unwrap(),
-    });
+    let relay = Address {
+        host: "invented.onion".to_owned(),
+        port: 80,
+    };
+    let login = RelayUrl::parse("wss://relay.example/path").unwrap();
+    let mailbox = RelayMailbox::new(relay.clone(), login.clone());
     let drop_off = mailbox.drop_off();
     let card = drop_off.to_bytes().unwrap();
     let saved = mailbox.to_bytes().unwrap();
     assert_eq!(RelayDropOff::from_bytes(&card).unwrap(), drop_off);
     let again = RelayMailbox::from_bytes(&saved).unwrap();
+    assert_eq!((&again.relay, &again.login), (&relay, &login));
     assert_eq!(again.drop_off(), drop_off);
     assert_eq!(again.to_bytes().unwrap(), saved);
 
     // Taking one for the other would send the secret key to a relay.
     assert!(is_protocol(RelayDropOff::from_bytes(&saved)));
     assert!(is_protocol(RelayMailbox::from_bytes(&card)));
+
+    // The card is public. The address in it is the one to connect to, and it does not
+    // say which other name the relay has.
+    let public = mailbox.keys.public_key();
+    let host = b"invented.onion".as_slice();
+    let parts = [&[1, 0, 80, 14], host, public.as_bytes()];
+    assert_eq!(card, parts.concat());
 
     // The card has no secret, and nothing prints one.
     let secret = mailbox.keys.secret_key().to_secret_bytes();
@@ -1249,9 +1295,8 @@ fn saved_forms() {
         assert!(is_protocol(RelayMailbox::from_bytes(&longer)));
     }
     // Not a point on the curve, and not a secret key.
-    let key = card.len() - 32;
-    let bad = [&card[..key], &[0xff; 32]].concat();
+    let bad = [&card[..card.len() - 32], &[0xff; 32]].concat();
     assert!(is_protocol(RelayDropOff::from_bytes(&bad)));
-    let bad = [&card[..key], &[0; 32]].concat();
+    let bad = [&saved[..saved.len() - 32], &[0; 32]].concat();
     assert!(is_protocol(RelayMailbox::from_bytes(&bad)));
 }

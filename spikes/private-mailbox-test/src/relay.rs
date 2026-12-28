@@ -45,35 +45,26 @@ pub const LARGEST_ANSWER: usize = 2 * 1024 * 1024;
 
 type Stream = WebSocketStream<Box<dyn Duplex>>;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RelayServer {
-    /// Where we connect to.
-    pub address: Address,
-    /// The address that the relay believes it has. A login and a request to erase a
-    /// mailbox must name it. It can be another one than `address`: a relay behind an
-    /// onion address may know only its public name.
-    pub login: RelayUrl,
-}
-
-/// What a visitor needs to leave a message. All of it is public.
+/// What a visitor needs to leave a message. All of it is public. It does not have the
+/// relay's own name for itself, because a visitor never logs in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelayDropOff {
-    pub relay: RelayServer,
+    pub relay: Address,
     pub mailbox: PublicKey,
 }
 
 impl RelayDropOff {
     pub fn to_bytes(&self) -> Result<Vec<u8>, TestError> {
-        let mut bytes = Vec::new();
-        save(&mut bytes, Saved::DropOff, &self.relay)?;
+        let mut bytes = vec![DROP_OFF];
+        save_address(&mut bytes, &self.relay)?;
         bytes.extend(self.mailbox.as_bytes());
         Ok(bytes)
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, TestError> {
         let read = || {
-            let (relay, key) = read_saved(bytes, Saved::DropOff)?;
-            let mailbox = PublicKey::from_byte_array(*key);
+            let (relay, key) = read_address(bytes.strip_prefix(&[DROP_OFF])?)?;
+            let mailbox = PublicKey::from_byte_array(key.try_into().ok()?);
             // Checks that it is a point on the curve.
             mailbox.xonly().ok()?;
             Some(Self { relay, mailbox })
@@ -88,15 +79,20 @@ impl RelayDropOff {
 /// the memory to check it. Copies that a function or a move leaves on the stack are
 /// not overwritten.
 pub struct RelayMailbox {
-    pub relay: RelayServer,
+    /// Where we connect to.
+    pub relay: Address,
+    /// The address that the relay believes it has. A login and a request to erase the
+    /// mailbox must name it, and only the owner sends those. It can be another one than
+    /// `relay`: a relay behind an onion address may know only its public name.
+    pub login: RelayUrl,
     pub keys: Keys,
 }
 
 impl RelayMailbox {
     /// A new key. This sends nothing.
-    pub fn new(relay: RelayServer) -> Self {
+    pub fn new(relay: Address, login: RelayUrl) -> Self {
         let keys = Keys::generate();
-        Self { relay, keys }
+        Self { relay, login, keys }
     }
 
     pub fn drop_off(&self) -> RelayDropOff {
@@ -110,16 +106,21 @@ impl RelayMailbox {
     pub fn to_bytes(&self) -> Result<Zeroizing<Vec<u8>>, TestError> {
         // Room for everything, so that no copy is left behind by growing.
         let mut bytes = Zeroizing::new(Vec::with_capacity(MOST_SAVED));
-        save(&mut bytes, Saved::SecretMailbox, &self.relay)?;
+        bytes.push(SECRET_MAILBOX);
+        save_address(&mut bytes, &self.relay)?;
+        save_text(&mut bytes, self.login.as_str())?;
         bytes.extend(self.keys.secret_key().as_secret_bytes());
         Ok(bytes)
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, TestError> {
         let read = || {
-            let (relay, key) = read_saved(bytes, Saved::SecretMailbox)?;
+            let (relay, rest) = read_address(bytes.strip_prefix(&[SECRET_MAILBOX])?)?;
+            let (login, key) = read_text(rest)?;
+            let login = RelayUrl::parse(login).ok()?;
+            // Checks the length too.
             let keys = Keys::new(SecretKey::from_slice(key).ok()?);
-            Some(Self { relay, keys })
+            Some(Self { relay, login, keys })
         };
         read().ok_or(BROKEN)
     }
@@ -133,40 +134,32 @@ impl fmt::Debug for RelayMailbox {
 
 /// The first byte of a saved form. Without it, a secret key could be read as a public
 /// one, and then we would send it to the relay.
-#[derive(Clone, Copy)]
-enum Saved {
-    DropOff = 1,
-    SecretMailbox = 2,
+const DROP_OFF: u8 = 1;
+const SECRET_MAILBOX: u8 = 2;
+/// The first byte, the port, two texts with a byte for their length, and the key.
+const MOST_SAVED: usize = 1 + 2 + 2 * (1 + u8::MAX as usize) + 32;
+
+fn save_address(to: &mut Vec<u8>, address: &Address) -> Result<(), TestError> {
+    to.extend(address.port.to_be_bytes());
+    save_text(to, &address.host)
 }
 
-const KEY_BYTES: usize = 32;
-/// The kind, the port, two texts with a byte for their length, and the key.
-const MOST_SAVED: usize = 1 + 2 + 2 * (1 + u8::MAX as usize) + KEY_BYTES;
-
-/// Everything but the key.
-fn save(to: &mut Vec<u8>, kind: Saved, relay: &RelayServer) -> Result<(), TestError> {
-    to.push(kind as u8);
-    to.extend(relay.address.port.to_be_bytes());
-    for text in [relay.address.host.as_str(), relay.login.as_str()] {
-        let size = u8::try_from(text.len())
-            .map_err(|_| TestError::Protocol("an address of a relay is too long"))?;
-        to.push(size);
-        to.extend(text.as_bytes());
-    }
+fn save_text(to: &mut Vec<u8>, text: &str) -> Result<(), TestError> {
+    let size = u8::try_from(text.len())
+        .map_err(|_| TestError::Protocol("an address of a relay is too long"))?;
+    to.push(size);
+    to.extend(text.as_bytes());
     Ok(())
 }
 
-fn read_saved(bytes: &[u8], kind: Saved) -> Option<(RelayServer, &[u8; KEY_BYTES])> {
-    let rest = bytes.strip_prefix(&[kind as u8])?;
-    let (port, rest) = rest.split_first_chunk()?;
+fn read_address(bytes: &[u8]) -> Option<(Address, &[u8])> {
+    let (port, rest) = bytes.split_first_chunk()?;
     let (host, rest) = read_text(rest)?;
-    let (login, key) = read_text(rest)?;
     let address = Address {
         host: host.to_owned(),
         port: u16::from_be_bytes(*port),
     };
-    let login = RelayUrl::parse(login).ok()?;
-    Some((RelayServer { address, login }, key.try_into().ok()?))
+    Some((address, rest))
 }
 
 fn read_text(bytes: &[u8]) -> Option<(&str, &[u8])> {
@@ -279,7 +272,6 @@ pub struct RelayConnection {
     /// Taken for each call, and put back only after a definite answer. So a late answer
     /// can never be taken for the answer to another call.
     stream: Option<Stream>,
-    login: RelayUrl,
     purpose: Option<Purpose>,
     logged_in: bool,
     /// The last one that the relay sent. It can come at any time.
@@ -295,9 +287,9 @@ impl RelayConnection {
     ///
     /// Not checked: whether this is the right relay. Over Tor the onion address does
     /// that. On loopback nothing does.
-    pub async fn connect(path: &Path, relay: &RelayServer) -> Result<Self, TestError> {
-        let stream = path.open(&relay.address).await?;
-        let Address { host, port } = &relay.address;
+    pub async fn connect(path: &Path, relay: &Address) -> Result<Self, TestError> {
+        let stream = path.open(relay).await?;
+        let Address { host, port } = relay;
         let limits = WebSocketConfig::default()
             .max_message_size(Some(LARGEST_ANSWER))
             .max_frame_size(Some(LARGEST_ANSWER));
@@ -314,7 +306,6 @@ impl RelayConnection {
             })?;
         Ok(Self {
             stream: Some(stream),
-            login: relay.login.clone(),
             purpose: None,
             logged_in: false,
             challenge: None,
@@ -363,20 +354,27 @@ impl RelayConnection {
     /// Every message in the mailbox that is really for it, after the relay has said that
     /// it sent all it has. The relay keeps them. See `ignored` for the rest.
     ///
-    /// It logs in with `as_key` if the relay asks for a login, and with `None` never.
+    /// It logs in as `as_owner` if the relay asks for a login, and with `None` never.
     /// Only the mailbox's own key opens a message.
     ///
     /// An empty list is what the relay says, not the truth: a relay can hide or lose
     /// messages. Ours hides them from everybody but the owner without saying so.
+    ///
+    /// Any stranger who knows the mailbox can make every `collect` fail, and on our relay
+    /// the owner cannot delete those messages. More than `MOST_EVENTS` messages end as
+    /// `TooMany`. Fewer but very long ones can take more than `ANSWER_LIMIT`, and that
+    /// ends as `Closed`. The real messages are still on the relay, and this client has no
+    /// way to reach them.
     ///
     /// Our relay sometimes gives no answer at all if it is asked twice in the same
     /// moment, also by others. That ends as `Closed` after `ANSWER_LIMIT`. Asking again
     /// on a new connection is safe, because it changes nothing.
     pub async fn collect(
         &mut self,
-        as_key: Option<&Keys>,
+        as_owner: Option<&RelayMailbox>,
         mailbox: &PublicKey,
     ) -> Result<Vec<(EventId, LockedObject)>, TestError> {
+        let as_key = as_owner.map(|owner| &owner.keys);
         self.serve(Purpose::Read {
             mailbox: *mailbox,
             as_key: as_key.map(Keys::public_key),
@@ -386,9 +384,9 @@ impl RelayConnection {
         // Only now do we know whether this relay wants a login. If it does, its first
         // answer does not count, also if it looks complete.
         let answered = matches!(first, Ok(_) | Err(TestError::Refused(_)));
-        let found = match (as_key, self.challenge.clone()) {
-            (Some(key), Some(challenge)) if answered && !self.logged_in => {
-                self.log_in(&mut stream, key, challenge).await?;
+        let found = match (as_owner, self.challenge.clone()) {
+            (Some(owner), Some(challenge)) if answered && !self.logged_in => {
+                self.log_in(&mut stream, owner, challenge).await?;
                 self.read(&mut stream, as_key, mailbox).await?
             }
             _ => first?,
@@ -409,14 +407,14 @@ impl RelayConnection {
         self.notice.as_deref()
     }
 
-    /// Asks the relay to delete messages of the mailbox that belongs to `as_key`.
+    /// Asks the relay to delete messages of this mailbox.
     ///
     /// The request is public and stays on the relay. It shows the mailbox key and the
     /// IDs to everybody, also on a relay that hides the messages. An error means that
     /// nothing was sent.
     pub async fn ask_to_delete(
         &mut self,
-        as_key: &Keys,
+        mailbox: &RelayMailbox,
         ids: &[EventId],
     ) -> Result<Asked, TestError> {
         if ids.is_empty() {
@@ -424,15 +422,18 @@ impl RelayConnection {
         }
         let kind = Tag::custom("k", [Kind::GiftWrap.as_u16().to_string()]);
         let request = EventDeletionRequest::new().ids(ids.iter().copied());
-        self.ask(as_key, request.into_event_builder().tag(kind))
+        self.ask(&mailbox.keys, request.into_event_builder().tag(kind))
             .await
     }
 
-    /// Asks the relay to delete everything for and from the key. It is public too. An
-    /// error means that nothing was sent.
-    pub async fn ask_to_erase_mailbox(&mut self, as_key: &Keys) -> Result<Asked, TestError> {
-        let request = VanishRequest::new(VanishTarget::relay(self.login.clone()));
-        self.ask(as_key, request.into_event_builder()).await
+    /// Asks the relay to delete everything for and from the mailbox's key. It is public
+    /// too. An error means that nothing was sent.
+    pub async fn ask_to_erase_mailbox(
+        &mut self,
+        mailbox: &RelayMailbox,
+    ) -> Result<Asked, TestError> {
+        let request = VanishRequest::new(VanishTarget::relay(mailbox.login.clone()));
+        self.ask(&mailbox.keys, request.into_event_builder()).await
     }
 
     async fn ask(&mut self, as_key: &Keys, request: EventBuilder) -> Result<Asked, TestError> {
@@ -464,12 +465,12 @@ impl RelayConnection {
     async fn log_in(
         &mut self,
         stream: &mut Stream,
-        key: &Keys,
+        owner: &RelayMailbox,
         challenge: String,
     ) -> Result<(), TestError> {
         // With the exact time, because relays refuse an old login. It is not stored.
-        let event = ClientAuthentication::new(challenge, self.login.clone())
-            .finalize(key)
+        let event = ClientAuthentication::new(challenge, owner.login.clone())
+            .finalize(&owner.keys)
             .map_err(|_| CANNOT_SIGN)?;
         let id = event.id;
         let text = ClientMessage::auth(event).as_json();
@@ -559,9 +560,10 @@ impl RelayConnection {
                     None => self.ignored += 1,
                 }
                 if found.len() + self.ignored > MOST_EVENTS {
-                    return Err(TestError::Protocol(
-                        "the relay has more messages than we take at once",
-                    ));
+                    return Err(TestError::TooMany {
+                        most: MOST_EVENTS,
+                        opened: found.len(),
+                    });
                 }
             }
             // We want no new messages later. The list is complete also if this fails.
