@@ -2,14 +2,13 @@
 #![allow(clippy::print_stderr, clippy::print_stdout)]
 
 use private_mailbox_test::{
-    path::{Address, Path},
+    path::{Address, OPEN_LIMIT, Path},
     servers,
 };
 use std::{env, error::Error, fs, path::PathBuf, process::ExitCode, time::Duration};
-use tokio::time::{Instant, timeout};
+use tokio::time::Instant;
 
-/// One limit for starting Tor and one for the first connection, for every start.
-const LIMIT: Duration = Duration::from_secs(60);
+const START_LIMIT: Duration = Duration::from_secs(60);
 const FIRST_STARTS: u32 = 3;
 const LATER_STARTS: u32 = 5;
 
@@ -43,7 +42,11 @@ async fn tor_time() -> Result<(), Box<dyn Error>> {
 
     let mut failures = 0;
     let mut used = None;
-    println!("Seconds from the start of each run, with a limit of 60 for each step:");
+    println!(
+        "Seconds from the start of each run. Limits: {} for Tor to start, {} for a connection.",
+        START_LIMIT.as_secs(),
+        OPEN_LIMIT.as_secs()
+    );
     for number in 1..=FIRST_STARTS {
         let state = folder.join(number.to_string());
         fs::create_dir(&state)?;
@@ -73,7 +76,7 @@ async fn tor_time() -> Result<(), Box<dyn Error>> {
 async fn start(name: &str, state: &std::path::Path, relay: &Address) -> bool {
     let begun = Instant::now();
     let seconds = || format!("{:.1}", begun.elapsed().as_secs_f64());
-    let path = match Path::tor(state, LIMIT).await {
+    let path = match Path::tor(state, START_LIMIT).await {
         Ok(path) => path,
         Err(error) => {
             println!("{name}: FAILED at {}: {error}", seconds());
@@ -81,20 +84,20 @@ async fn start(name: &str, state: &std::path::Path, relay: &Address) -> bool {
         }
     };
     let ready = seconds();
-    let failure = match timeout(LIMIT, path.open(relay)).await {
-        Ok(Ok(_)) => {
+    match path.open(relay).await {
+        Ok(_) => {
             println!(
                 "{name}: Tor ready {ready}, first connection open {}",
                 seconds()
             );
-            return true;
+            true
         }
-        Ok(Err(error)) => error.to_string(),
-        Err(_) => "no connection within the limit".to_owned(),
-    };
-    println!(
-        "{name}: Tor ready {ready}, connection FAILED at {}: {failure}",
-        seconds()
-    );
-    false
+        Err(error) => {
+            println!(
+                "{name}: Tor ready {ready}, connection FAILED at {}: {error}",
+                seconds()
+            );
+            false
+        }
+    }
 }

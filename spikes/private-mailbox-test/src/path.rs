@@ -3,7 +3,7 @@
 
 use crate::TestError;
 use arti_client::{
-    BootstrapBehavior, StreamPrefs, TorClient,
+    BootstrapBehavior, ErrorKind, HasKind, StreamPrefs, TorClient,
     config::{BoolOrAuto, TorClientConfigBuilder, dir::FallbackDir},
 };
 use std::{net::Ipv4Addr, sync::Arc, thread, time::Duration};
@@ -15,6 +15,8 @@ use tokio::{
 };
 use tor_rtcompat::tokio::TokioRustlsRuntime;
 
+/// For the whole of one `open` over Tor.
+pub const OPEN_LIMIT: Duration = Duration::from_secs(60);
 const STOP_LIMIT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,8 +49,9 @@ impl Path {
     }
 
     /// Opens a connection. On Tor each one gets an isolation group of its own, so
-    /// it shares no circuit with another. That can take long, and this function
-    /// has no limit of its own.
+    /// it shares no circuit with another, and ends within `OPEN_LIMIT`. It fails
+    /// with `TorUnavailable` if Tor is the problem, and with `Closed` if Tor works
+    /// but the destination cannot be reached.
     pub async fn open(&self, to: &Address) -> Result<Box<dyn Duplex>, TestError> {
         match self {
             Self::Loopback if to.host == "127.0.0.1" => {
@@ -113,6 +116,21 @@ impl TorPath {
         Self::new(settings)
     }
 
+    /// For tests only. The real Tor network, but every connection to a relay goes
+    /// to `port` on this computer, as if this network blocked Tor. With nothing
+    /// listening there each one is refused. A listener that stays silent swallows
+    /// them.
+    pub fn with_blocked_relays_for_test(
+        state: &std::path::Path,
+        port: u16,
+    ) -> Result<Self, TestError> {
+        let proxy = format!("socks5://{}:{port}", Ipv4Addr::LOCALHOST);
+        let proxy = proxy.parse().map_err(|_| TestError::TorUnavailable)?;
+        let mut settings = settings(state);
+        settings.channel().outbound_proxy(Some(proxy));
+        Self::new(settings)
+    }
+
     fn new(settings: TorClientConfigBuilder) -> Result<Self, TestError> {
         // Arti panics unless the process has a default TLS provider, and has no
         // way to be given one. This is the only line that sets it, so an error
@@ -147,7 +165,80 @@ impl TorPath {
         let stream = self
             .client
             .connect_with_prefs((to.host.as_str(), to.port), &choices);
-        Ok(Box::new(stream.await.map_err(|_| TestError::Closed)?))
+        match timeout(OPEN_LIMIT, stream).await {
+            Ok(Ok(stream)) => Ok(Box::new(stream)),
+            Ok(Err(error)) => Err(why_not_open(Some(error.kind()), self.tor_worked())),
+            Err(_) => Err(why_not_open(None, self.tor_worked())),
+        }
+    }
+
+    /// Whether this client has a current directory and has completed a handshake
+    /// with at least one relay. Without that it cannot have built a circuit. Arti
+    /// never takes the handshake back, so this stays true if Tor is blocked later.
+    fn tor_worked(&self) -> bool {
+        self.client.bootstrap_status().ready_for_traffic()
+    }
+}
+
+/// The one place that decides whether Tor or the destination is the problem.
+/// `kind` is Arti's own, or `None` when the limit ran out.
+fn why_not_open(kind: Option<ErrorKind>, tor_worked: bool) -> TestError {
+    use ErrorKind as Kind;
+    match kind {
+        // Tor cannot be reached or used.
+        Some(
+            // No first relay could be reached. This is what a blocked network gives.
+            Kind::TorAccessFailed
+            // The connection to a relay broke.
+            | Kind::LocalNetworkError
+            // The client was never started, or its directory is missing or too old.
+            | Kind::BootstrapRequired
+            | Kind::DirectoryExpired
+            // The directory lists no relay that would do.
+            | Kind::NoPath
+            | Kind::TorDirectoryUnusable
+            // Tor needs the right time.
+            | Kind::ClockSkew
+            // The Tor network no longer accepts this version of Arti.
+            | Kind::SoftwareDeprecated
+            // Arti itself has stopped, or cannot use its own folder.
+            | Kind::ArtiShuttingDown
+            | Kind::ReactorShuttingDown
+            | Kind::CacheAccessFailed
+            | Kind::CacheCorrupted
+            | Kind::FsPermissions
+            | Kind::LocalResourceAlreadyInUse
+            | Kind::LocalResourceExhausted
+            | Kind::PersistentStateAccessFailed
+            | Kind::PersistentStateCorrupted,
+        ) => TestError::TorUnavailable,
+
+        // The address is malformed. Arti says so before it uses the network.
+        Some(Kind::InvalidStreamTarget | Kind::OnionServiceAddressInvalid)
+        // A relay answered that it knows no such service.
+        | Some(Kind::OnionServiceNotFound)
+        // Tor reached the service's own relays or the service, and got no further.
+        | Some(
+            Kind::OnionServiceNotRunning
+            | Kind::OnionServiceProtocolViolation
+            | Kind::OnionServiceMissingClientAuth
+            | Kind::OnionServiceWrongClientAuth
+            | Kind::RemoteConnectionRefused
+            // The service got our request but did not meet us in time.
+            | Kind::RemoteNetworkTimeout
+            | Kind::RemoteProtocolViolation
+            | Kind::RemoteStreamClosed
+            | Kind::RemoteStreamError
+            | Kind::RemoteStreamReset,
+        ) => TestError::Closed,
+
+        // The limit ran out, or the kind fits both. `TorNetworkTimeout`,
+        // `CircuitCollapse` and `CircuitRefused` can come from any relay on the way.
+        // `OnionServiceConnectionFailed` also covers having no relay to ask.
+        // `BadApiUsage` is what a port that the service does not offer gives. Arti
+        // may also add kinds.
+        _ if tor_worked => TestError::Closed,
+        _ => TestError::TorUnavailable,
     }
 }
 

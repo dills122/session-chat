@@ -2680,8 +2680,11 @@ dependencies = [
  "hpke",
  "rusqlite",
  "rustls",
+ "safelog",
  "serde_json",
  "tokio",
+ "tor-hscrypto",
+ "tor-llcrypto",
  "tor-rtcompat",
  "zeroize",
 ]

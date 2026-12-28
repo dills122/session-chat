@@ -2,15 +2,23 @@
 
 use private_mailbox_test::{
     TestError,
-    path::{Address, Path, TorPath},
+    object::ReaderSecretKey,
+    path::{Address, OPEN_LIMIT, Path, TorPath},
     servers,
 };
+use safelog::DisplayRedacted;
 use std::{path::PathBuf, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
     time::{Instant, timeout},
 };
+use tor_hscrypto::pk::{HsId, HsIdKey};
+use tor_llcrypto::pk::ed25519::Keypair;
+
+const START_LIMIT: Duration = Duration::from_secs(60);
+/// What a test allows on top of a limit.
+const SLACK: Duration = Duration::from_secs(5);
 
 fn address(host: &str, port: u16) -> Address {
     Address {
@@ -27,6 +35,13 @@ fn state(name: &str) -> PathBuf {
     }
     std::fs::create_dir_all(&state).unwrap();
     state
+}
+
+/// A well-formed onion address from a fresh random key, so nobody runs it.
+fn unused_onion() -> String {
+    let key = Keypair::from_bytes(&ReaderSecretKey::generate().to_bytes());
+    let id = HsId::from(HsIdKey::from(key.verifying_key()));
+    id.display_unredacted().to_string()
 }
 
 #[tokio::test]
@@ -46,7 +61,7 @@ async fn loopback_refuses_other_hosts() {
         "relay.invalid",
         "127.0.0.1.invalid",
         "192.0.2.1",
-        "2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion",
+        &unused_onion(),
     ] {
         let result = Path::Loopback.open(&address(host, port)).await;
         assert!(
@@ -100,10 +115,12 @@ async fn tor_refuses_non_onion_names() {
             "{host}"
         );
     }
-    // An onion name passes that check, then stops because Tor is not running.
-    let onion = "2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion";
-    let result = path.open(&address(onion, 80)).await;
-    assert_eq!(result.err(), Some(TestError::Closed));
+    // An onion name passes that check. This one is malformed, so Tor is not to
+    // blame. The next is well formed, but Tor is not running.
+    let malformed = path.open(&address("example.onion", 80)).await;
+    assert_eq!(malformed.err(), Some(TestError::Closed));
+    let onion = path.open(&address(&unused_onion(), 80)).await;
+    assert_eq!(onion.err(), Some(TestError::TorUnavailable));
 }
 
 /// Nothing listens on port 1 of this computer, so no directory can answer.
@@ -117,7 +134,7 @@ async fn tor_failure_is_final() {
         .await
         .expect("the start must end by itself, before this test stops it");
     assert_eq!(result.err(), Some(TestError::TorUnavailable));
-    assert!(begun.elapsed() < LIMIT + Duration::from_secs(5));
+    assert!(begun.elapsed() < LIMIT + SLACK);
 }
 
 /// Arti locks its folder and asks nobody while another client holds the lock.
@@ -135,7 +152,7 @@ async fn a_failed_tor_start_leaves_nothing_running() {
         let (result, asked) = tokio::join!(path.start(LIMIT), timeout(LIMIT, silent.accept()));
         assert_eq!(result.err(), Some(TestError::TorUnavailable));
         assert!(begun.elapsed() >= LIMIT);
-        assert!(begun.elapsed() < LIMIT + Duration::from_secs(5));
+        assert!(begun.elapsed() < LIMIT + SLACK);
         assert!(asked.is_ok(), "the {client} client asked nobody");
     }
 }
@@ -152,10 +169,9 @@ async fn tor_needs_a_usable_folder() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs servers/up.sh and the public Tor network"]
 async fn our_relay_answers_over_tor() {
-    const LIMIT: Duration = Duration::from_secs(60);
     let relay = address(&servers::read("relay_onion").unwrap(), 80);
-    let path = Path::tor(&state("onion"), LIMIT).await.unwrap();
-    let answer = timeout(LIMIT, async {
+    let path = Path::tor(&state("onion"), START_LIMIT).await.unwrap();
+    let answer = timeout(OPEN_LIMIT + SLACK, async {
         let mut stream = path.open(&relay).await.unwrap();
         let ask = b"GET / HTTP/1.1\r\nHost: relay.example\r\nConnection: close\r\n\r\n";
         stream.write_all(ask).await.unwrap();
@@ -165,4 +181,39 @@ async fn our_relay_answers_over_tor() {
         start
     });
     assert_eq!(&answer.await.expect("no answer in time"), b"HTTP/1.1 ");
+}
+
+/// Tor worked here before and is blocked now. The saved directory still lets it
+/// start, so `open` must say that Tor is the problem.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs servers/up.sh and the public Tor network"]
+async fn blocked_tor_is_reported_on_a_later_start() {
+    let relay = address(&servers::read("relay_onion").unwrap(), 80);
+    let state = state("blocked");
+    drop(Path::tor(&state, START_LIMIT).await.unwrap());
+
+    // First a network that refuses connections to relays, then one that swallows
+    // them. Nothing listens on port 1. The listener never accepts.
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    for port in [1, silent.local_addr().unwrap().port()] {
+        let path = TorPath::with_blocked_relays_for_test(&state, port).unwrap();
+        let path = path.start(START_LIMIT).await.unwrap();
+        let result = timeout(OPEN_LIMIT + SLACK, path.open(&relay)).await;
+        let result = result.expect("open must end by itself");
+        assert_eq!(result.err(), Some(TestError::TorUnavailable));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs servers/up.sh and the public Tor network"]
+async fn a_missing_destination_is_not_blamed_on_tor() {
+    let path = Path::tor(&state("missing"), START_LIMIT).await.unwrap();
+    // First an address that nobody runs, then a port that our relay does not offer.
+    for missing in [
+        address(&unused_onion(), 80),
+        address(&servers::read("relay_onion").unwrap(), 81),
+    ] {
+        let result = path.open(&missing).await;
+        assert_eq!(result.err(), Some(TestError::Closed));
+    }
 }

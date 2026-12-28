@@ -9,9 +9,10 @@ use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TestError {
-    /// Tor did not start. Nothing else was tried.
+    /// Tor did not start, or cannot be reached or used now. Nothing else was tried.
     TorUnavailable,
-    /// There is no connection, or it ended while nothing was being sent.
+    /// The destination cannot be reached, or the connection ended while nothing was
+    /// being sent.
     Closed,
     /// The connection ended during a send. The message may not have arrived.
     Uncertain,

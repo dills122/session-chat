@@ -27,6 +27,11 @@ zeroize = { version = "=1.9.0", default-features = false, features = ["alloc"] }
 [profile.release]
 overflow-checks = true
 
+[dev-dependencies]
+safelog = "=0.10.2"
+tor-hscrypto = "=0.49.0"
+tor-llcrypto = "=0.49.0"
+
 [lints.rust]
 unsafe_code = "forbid"
 
