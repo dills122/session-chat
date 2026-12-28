@@ -89,16 +89,23 @@ one hour and does not start early.
   private keys while it waits, for up to 7 days instead of one hour. Someone who
   takes over the guest's device in that time could open the answer. In the first
   version these keys end when the app closes.
-- **A KeyPackage is still for one use.** The host refuses one that it has already
-  seen on any of its cards whose opening key still exists
+- **A KeyPackage is still for one use.** The host refuses one whose init key it has
+  already seen on any of its cards whose opening key still exists
   ([ADR 0043](0043-admit-a-guest-through-a-public-card.md#repeats-and-restarts)).
   Our app also gives each KeyPackage one join attempt
   ([ADR 0033](0033-make-transient-mls-identities-one-shot.md)).
-- **One kind of reuse is not noticed.** A guest with a changed app could send the
-  same KeyPackage to a newer card after the old card's opening key is destroyed,
-  while the KeyPackage is still valid. The host would still have to approve it, and
-  that would make a separate chat. The guest would have the same member keys in
-  both, so the two chats could be linked. ADR 0033 prevents this in our own app.
+- **Reuse can go unnoticed after the old card's opening key is destroyed,** because the
+  host's record goes with it. ADR 0033 prevents both cases in our own app, but a guest
+  could run a changed one:
+  - *The same KeyPackage.* This needs a clock error. The
+    [format specification](../specs/PUBLIC_CARD_V1.md#host-checks-a-first-message) requires
+    it to start before the old card's end, and it lasts at most 7 days. By a correct clock
+    it has ended when that key is destroyed. The host could accept it only if its clock
+    were set back after that.
+  - *The same keys, signed again with new dates.* This needs no clock error.
+
+  In both, the host would still have to approve it, and that would make a separate chat.
+  The guest would have the same member keys in both, so the two chats could be linked.
 - **This does not limit how long a chat lasts.** ADR 0041 does not either.
 - **Clocks more than 5 minutes apart can still cause a refusal.** Clock rules for
   other profiles stay open as

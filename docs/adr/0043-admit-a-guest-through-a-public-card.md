@@ -110,7 +110,9 @@ mailbox only. A copy can still reach a second one, because the operator of the
 first can copy what it holds and drop it off there.
 
 To do this, the host keeps one record for each request it has seen, with the
-request ID and the KeyPackage. The record stays until that card's opening key is
+request ID and the KeyPackage's init key, the one-use key that the Welcome is locked
+to. The KeyPackage's bytes would not be enough, because a guest can sign the same
+keys again and get other bytes. The record stays until that card's opening key is
 destroyed. The host keeps at most 100,000 records for each card. A card that
 reaches the limit stops collecting, and the app tells the host. A new card starts
 its own count. The app never drops an old record to make room.
@@ -162,11 +164,18 @@ Each change applies to mode 2 only.
   specification and a formal model first.
 - Approval, locking and storage work only with a secret invitation today. Mode 2
   needs new code for each.
-- **A flood can stop a card.** Anyone can write to a public card, so anyone can
-  fill its 100,000 records. At 15,000 bytes a message, that takes about 1.5 GB.
-  The card then collects nothing more, and messages still waiting in its mailboxes
-  are not read. A new card works again, until someone floods that one too. A flood
-  can also fill the mailbox itself, with far fewer messages.
+- **A small flood can stop every card.** Anyone can write to a public card. The 200
+  waiting messages are counted over all of the host's cards. So 200 valid messages,
+  about 3 MB, stop collection on every card, new ones included, until the host clears
+  them. The app offers one action that ignores every waiting message. It erases them,
+  keeps their records and sends nothing. Real messages among them are lost, and
+  anyone can fill the places again at once.
+- **A larger flood can stop one card for good.** Filling its 100,000 records takes
+  about 1.5 GB at 15,000 bytes a message. The card then collects nothing more, and
+  messages still waiting in its mailboxes are not read. A new card has its own
+  records, but shares the 200 places.
+- A flood can also fill a mailbox itself. A SimpleX queue holds
+  [128 messages by default](../plans/PUBLIC_CARD_CHAT.md#flooding).
 - A lookalike site can publish its own valid card. Only a trusted list helps, and
   only if the guest notices that it is missing.
 - If the signing key is stolen, a swapped card signed with it still matches the
