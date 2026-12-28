@@ -39,7 +39,9 @@ These rules apply only to the public card profile.
    from their own mailbox for the chat and drops messages in the other person's.
    A running chat may therefore bind two adapters, one for each of its two
    mailboxes. An adapter is bound before its first connection. A chat's network
-   path and mailboxes stay the same until it ends.
+   path and mailboxes stay the same until it ends. The guest's mailbox must be of
+   a kind that the card lists, because the host's app has shown that it can use
+   that kind. So a guest cannot bring in a network that the card does not list.
 4. **A card's mailbox is separate.** It has its own binding, which does not count
    towards those two.
 5. **One request belongs to one mailbox on the card.** A request is one first
