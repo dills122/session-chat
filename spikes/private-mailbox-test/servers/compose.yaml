@@ -1,0 +1,44 @@
+# Throwaway test servers. Start with ./up.sh and stop with ./down.sh.
+name: session-chat-mailbox-test
+
+services:
+  smp-server:
+    image: simplexchat/smp-server@sha256:e6b8254fcc5d463d6ee910222a773ab95566c926195c6a50129a3059f74b323a
+    restart: "no"
+    environment:
+      ADDR: mailbox.example
+      WEB_MANUAL: "1"
+      # The image refuses to start without a choice.
+      ACCEPT_REPORTS: "off"
+    ports:
+      - "127.0.0.1:15223:5223"
+    volumes:
+      - smp-config:/etc/opt/simplex
+      - smp-state:/var/opt/simplex
+
+  relay:
+    image: scsibug/nostr-rs-relay@sha256:48d54c2d2781577cf3ed2951112f0953dc2c5e7c9d2ea20c64e8c0fa37d16e4d
+    platform: linux/amd64
+    restart: "no"
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - ./relay.toml:/usr/src/app/config.toml:ro
+      - relay-data:/usr/src/app/db
+
+  tor:
+    build:
+      context: .
+      dockerfile: tor.Dockerfile
+    restart: "no"
+    depends_on:
+      - smp-server
+      - relay
+    volumes:
+      - tor-data:/var/lib/tor
+
+volumes:
+  smp-config:
+  smp-state:
+  relay-data:
+  tor-data:

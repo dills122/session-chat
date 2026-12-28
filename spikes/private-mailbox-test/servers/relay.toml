@@ -1,0 +1,24 @@
+# Throwaway test relay. Invented data only.
+
+[info]
+# NIP-42 compares only the host name, so clients claim ws://relay.example/
+# whether they connect by loopback or by onion address.
+relay_url = "ws://relay.example/"
+name = "Throwaway test relay"
+description = "Local test relay. Invented data only."
+
+[database]
+engine = "sqlite"
+
+[network]
+address = "0.0.0.0"
+port = 8080
+
+[limits]
+max_event_bytes = 131072
+max_ws_message_bytes = 131072
+max_ws_frame_bytes = 131072
+
+[authorization]
+nip42_auth = true
+nip42_dms = true

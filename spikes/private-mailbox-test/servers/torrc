@@ -1,0 +1,15 @@
+# Onion services only. No SOCKS listener.
+SocksPort 0
+DataDirectory /var/lib/tor
+Log notice stdout
+
+# Listens inside this container only. up.sh asks it whether each onion
+# address can be fetched from the Tor network.
+ControlPort 127.0.0.1:9051
+CookieAuthentication 1
+
+HiddenServiceDir /var/lib/tor/smp
+HiddenServicePort 5223 smp-server:5223
+
+HiddenServiceDir /var/lib/tor/relay
+HiddenServicePort 80 relay:8080
