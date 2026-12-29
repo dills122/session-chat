@@ -2,8 +2,9 @@
 
 Status: draft. **Do not send it before the owner has decided the points under
 [Also open](#also-open) and the [changes since the design was
-approved](PUBLIC_CARD_CHAT.md#changed-since-the-approval).** The handshake is proposed, not in
-force.
+approved](PUBLIC_CARD_CHAT.md#changed-since-the-approval), and before this request and the pages
+it names have the [additions](PUBLIC_CARD_CHAT.md#added-on-2026-12-28).** The handshake is
+proposed, not in force.
 
 Repository: **[OWNER: link]**. Commit to review: **[OWNER: full hash]**.
 

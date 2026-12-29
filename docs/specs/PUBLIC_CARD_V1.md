@@ -6,6 +6,10 @@ outside the project has reviewed the handshake.
 
 Date: 2026-12-28
 
+**Out of date on some points.** The design has [additions](../plans/PUBLIC_CARD_CHAT.md#added-on-2026-12-28)
+that this page does not have yet: a main key kept apart, cancel notices, own limits for each
+card, private cards, and 512 bytes beside each object.
+
 This page gives the exact bytes, checks and states for starting a chat from a
 public card. It carries out the [approved design](../plans/PUBLIC_CARD_CHAT.md), with
 changes that the owner has not approved yet. The top of that page lists them. It follows

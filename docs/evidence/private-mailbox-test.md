@@ -15,7 +15,7 @@ what is known, what is not, and what has to be decided next.
 | Part | State |
 | --- | --- |
 | [Design](../plans/PUBLIC_CARD_CHAT.md) | Approved. The [later changes](../plans/PUBLIC_CARD_CHAT.md#changed-since-the-approval) are not approved yet. |
-| [Exact formats](../specs/PUBLIC_CARD_V1.md), decisions and threat model | Written and reviewed by the project's own agents. Four small gaps are open, below. |
+| [Exact formats](../specs/PUBLIC_CARD_V1.md), decisions and threat model | Written and reviewed by the project's own agents. They do not have the additions of 2026-12-28 yet. The open points are below. |
 | [Checked model](../models/public-card/README.md) of the handshake | 12 of 12 runs give the expected result |
 | Tor, SimpleX and Nostr clients for the test | Work on our own servers. Reviewed, except for a last commit of small fixes. |
 | Message for somebody who is offline, over Tor | Works. **The test code is not finished or reviewed.** |
@@ -74,6 +74,12 @@ servers that use Ed448 certificates do not work with our TLS library.
 **Flooding is the largest open problem.** Anyone who has a card can block its mailbox.
 Neither network solves this.
 
+We also tried Nostr's own puzzle for senders on 2026-12-28. Our relay took a message without
+it although its setting asked for one. The puzzle would also cost a real visitor about 330
+times more work than somebody who sends junk. A small program that empties the mailbox all
+the time did help, with an unchanged SimpleX server: 19 of 20 visitors got in during a flood,
+and none without it. See lessons W16 and W17 in [Mailbox lessons](../MAILBOX_LESSONS.md).
+
 ## Not shown
 
 - A chat in both directions, or with one person on each network
@@ -87,19 +93,21 @@ The plan also asked for a look at the limits of 30 public relays. That was not d
 
 ## Decisions for the owner
 
-1. **The changes since the approval.** They are listed on the
-   [design page](../plans/PUBLIC_CARD_CHAT.md#changed-since-the-approval). Two are missing
-   there: the host picks the server for the chat, and the app shows the address exactly as
-   the guest typed it.
-2. **Four upgrades, recommended before an outside review:**
-   - A main key kept offline, a short-lived key for each card, and a way to retire a key
+1. **The changes since the approval,** and the
+   [additions of 2026-12-28](../plans/PUBLIC_CARD_CHAT.md#added-on-2026-12-28). Both are
+   listed on the [design page](../plans/PUBLIC_CARD_CHAT.md#changed-since-the-approval).
+   The additions are a main key kept apart from the computer, a way to cancel a stolen key,
+   own limits for each card, private cards, room for a puzzle, and a front desk as a later
+   part.
+2. **Three more upgrades, recommended before an outside review:**
    - A new opening key for the card every day
    - New chat keys right after joining, and regularly after that
    - A clock check against the time that Tor's directory is signed with
 
    They limit the damage if a host's keys are stolen. Related: whether a guest should be
    able to prove to others what the host wrote.
-3. **Flooding.** Limits for each card, a cost for each message, or both.
+3. **Flooding.** Which puzzle a front desk asks for, or how else it tells junk. This can wait
+   until that part is built.
 4. **Message dates on Nostr.** Rounding to the full hour shows a stranger where to aim
    junk. A random moment in the past may be better. Not tested.
 5. **An outside reviewer:** who, the fee, the dates and who decides on the findings.
@@ -108,16 +116,18 @@ The plan also asked for a look at the limits of 30 public relays. That was not d
 
 ## Open points
 
-**In the formats.** Fix all four before the review request is sent, and the first two
+**In the formats.** Fix all of these before the review request is sent, and the first two
 before host storage is built.
 
 1. A second running copy of the host's app takes an open chat for a crashed one and closes
    it. Only one copy may use the data.
 2. "This card is destroyed" can appear although the app could not save that. The warning
    must also say that the disk may keep traces of the key.
-3. The list of changes on the design page is not complete, as said above.
+3. Fixed on 2026-12-28: the list of changes on the design page was not complete.
 4. One line in the specification reads as if destroying a card stops a thief who has
    already copied its key. It does not.
+5. The specification, the decision records, the threat model, the formal model and the review
+   request do not have the additions of 2026-12-28 yet.
 
 **In the test.** The commit "settle open points in the mailbox clients" and the offline
 test have had no review. The test that cuts Tor off has not run to its end.

@@ -53,6 +53,18 @@ same time as the other person's.
 - The addresses go to `target/tmp/offline/addresses.txt`. They show which Tor relays this
   computer uses, so do not publish them.
 
+One test shows that our relay ignores its own puzzle setting, and one measures what the
+puzzle would cost. They use a relay of their own. From `servers`:
+
+    docker compose --file puzzle.yaml up --detach
+    cargo test --locked --release --test nostr_puzzle -- --ignored --nocapture
+    docker compose --file puzzle.yaml down --volumes
+
+One test floods our SimpleX server for about half a minute, with and without a small
+program that empties the public mailbox:
+
+    cargo test --locked --release --test smp_flood -- --ignored --nocapture
+
 Add `--release` after `cargo test` for times that are closer to a real app.
 
 ## Commands

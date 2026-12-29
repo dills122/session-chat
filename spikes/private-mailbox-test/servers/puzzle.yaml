@@ -1,0 +1,15 @@
+# One more throwaway relay, for tests/nostr_puzzle.rs only. It has its own project
+# name, so it never touches the servers of compose.yaml. From this folder:
+#   docker compose --file puzzle.yaml up --detach
+#   docker compose --file puzzle.yaml down --volumes
+name: session-chat-puzzle-test
+
+services:
+  relay:
+    image: scsibug/nostr-rs-relay@sha256:48d54c2d2781577cf3ed2951112f0953dc2c5e7c9d2ea20c64e8c0fa37d16e4d
+    platform: linux/amd64
+    restart: "no"
+    ports:
+      - "127.0.0.1:18081:8080"
+    volumes:
+      - ./relay-puzzle.toml:/usr/src/app/config.toml:ro

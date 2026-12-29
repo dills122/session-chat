@@ -4,6 +4,9 @@ Status: proposed, not in force
 
 Date: 2026-12-28
 
+This record does not have the design's [additions](../plans/PUBLIC_CARD_CHAT.md#added-on-2026-12-28)
+yet. They change who signs a card and how many messages can wait.
+
 ## Context
 
 Today a chat starts with a secret invitation. The host passes it over a private
