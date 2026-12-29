@@ -20,6 +20,7 @@ what is known, what is not, and what has to be decided next.
 | Tor, SimpleX and Nostr clients for the test | Work on our own servers. Reviewed, except for a last commit of small fixes. |
 | Message for somebody who is offline, over Tor | Works. **The test code is not finished or reviewed.** |
 | Review by somebody outside the project | Not started. The [request](../plans/PUBLIC_CARD_REVIEW_REQUEST.md) is a draft. |
+| [Plan for the groundwork and SimpleX](../plans/PUBLIC_CARD_GROUNDWORK.md) | Written, not approved yet |
 | The real app | Not started |
 
 The test program is in [`spikes/private-mailbox-test`](../../spikes/private-mailbox-test/README.md).
@@ -129,6 +130,21 @@ test have had no review. The test that cuts Tor off has not run to its end.
 
 ## What comes next
 
-After the decisions: shared groundwork, the SimpleX connection, the Tor path, host
-storage, then Nostr. The parts that let a stranger join and check a card wait for the
-outside review. The order is in the [design](../plans/PUBLIC_CARD_CHAT.md#work).
+**Where we stopped on 2026-12-28.** The [work plan](../plans/PUBLIC_CARD_GROUNDWORK.md) for the
+shared groundwork and the SimpleX connection is written. The owner has not approved it yet, and
+none of it is built.
+
+To go on:
+
+1. The owner approves the plan with its
+   [three choices](../plans/PUBLIC_CARD_GROUNDWORK.md#three-choices-to-approve), or changes it.
+2. Build its six tasks in order, with one review at the end by somebody who did not write them.
+3. Write a plan for the Tor path and one for host storage. Both can start after task 2. Nostr
+   follows.
+
+None of the decisions above holds up that plan. The size beside each object can still change,
+because the plan keeps it in one place. More questions for the owner are in the
+[specification](../specs/PUBLIC_CARD_V1.md#for-the-owner-to-decide).
+
+The parts that let a stranger join and check a card wait for the outside review. The order of
+all parts is in the [design](../plans/PUBLIC_CARD_CHAT.md#work).
