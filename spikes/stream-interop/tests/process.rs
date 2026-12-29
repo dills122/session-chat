@@ -450,9 +450,11 @@ fn reverse_checks_both_roles(
         let run = launch(&[launcher, &copy(name)], "reverse");
         refused(&format!("reverse guest {name}"), run, guest_text, 5);
     }
-    // Passing control for both role checks. Only the attempt itself fails.
+    // Passing control for both role checks. Only the attempt itself fails. The
+    // host program ends at once, so the stage depends on whether the launcher
+    // gives the opt-in before or after that.
     let run = launch(&[launcher, &copy("waits")], "reverse");
-    let text = "reverse agree: FAILED, refused at invitation";
+    let text = "reverse agree: FAILED, refused at";
     refused("reverse roles accepted", run, text, 5);
     // A role check grants nothing, so it can create no invitation or key.
     let run = launch(&[&copy("tells"), launcher], "reverse");
@@ -583,8 +585,9 @@ fn dialogues_need_every_frame(launcher: &Path, copy: &(impl Fn(&str) -> PathBuf 
         refused(&format!("dialogue {name}"), run, text, 5);
     }
     // The role checks use the dialogue arguments, which are all that this knows.
+    // The host program ends at once, so the stage can be opt-in or invitation.
     let run = launch_with(&[launcher, &talks], "reverse", &script);
-    let text = "reverse dialogue 8 guest: FAILED, refused at invitation";
+    let text = "reverse dialogue 8 guest: FAILED, refused at";
     refused("dialogue role checks", run, text, 5);
     let run = launch(&[launcher, &talks], "reverse");
     refused(
