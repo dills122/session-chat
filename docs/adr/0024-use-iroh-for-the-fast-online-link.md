@@ -1,7 +1,8 @@
 # ADR 0024: Use Iroh for the Fast online link
 
 Status: accepted; bounded link, headless composition, and first connected
-delivery-adapter slice implemented; Task 10 external-network evidence open
+delivery-adapter slice implemented; Task 10 external-network evidence open; exception for
+public cards proposed in [ADR 0043](0043-admit-a-guest-through-a-public-card.md), not in force
 
 Date: 2026-09-04
 

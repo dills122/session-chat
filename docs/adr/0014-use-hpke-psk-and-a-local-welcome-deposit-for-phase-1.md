@@ -3,7 +3,8 @@
 Status: accepted; canonical protocol values, one-shot HPKE, bounded in-memory
 approval-gated MLS coordination, and local Welcome delivery implemented;
 SQLCipher laboratory composition retained; restart behavior extended by ADR
-0023
+0023; exception for
+public cards proposed in [ADR 0043](0043-admit-a-guest-through-a-public-card.md), not in force
 
 Date: 2026-08-20
 

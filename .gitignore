@@ -24,6 +24,7 @@ fast-smoke-*/
 session-smoke-*/
 /spikes/sqlcipher-inviter-store/target/
 /spikes/stream-guest/target/
+/spikes/private-mailbox-test/target/
 
 # CCE (code-context-engine)
 # CCE local cache (per-machine, not for version control)

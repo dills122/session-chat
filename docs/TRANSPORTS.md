@@ -63,6 +63,7 @@ and acknowledgement for the one-time Welcome. It is not adopted.
 | Local | In-memory or deterministic test adapter | Protocol testing and simulation | No production privacy claim |
 | Fast | Direct encrypted QUIC with relay fallback | Low latency and NAT traversal | Peer or relay metadata exposure |
 | Private Interactive (research) | Tor/Arti onion-hosted delivery | Public anonymity network, endpoint-IP hiding, and interactive latency | End-to-end timing correlation remains possible; mailbox integration required |
+| Public card (proposed) | Tor for every connection, to mailboxes on SimpleX or Nostr | Works while one person is offline. The app gives mailboxes no network address. | Timing can be matched, floods can block a card, and deletion is only an operator's promise |
 | Private Mixnet | Katzenpost-backed mailboxes, compared with Nym | Stronger resistance to peer-IP and timing correlation | Latency, unreliable delivery, operational complexity |
 | Experimental | Veilid, Reticulum, or another explicitly evaluated adapter | Routed P2P or disruption-tolerant exploration | Maturity, metadata, and interoperability risk |
 
@@ -107,10 +108,11 @@ See the accepted
 
 ## Invitation publication is separate
 
-Publication depends on the invitation mode. Only a future targeted or verified-
-request descriptor whose admission policy does not rely on a secret in the
-link may be posted to GitHub or a public website. That public invitation mode
-is not implemented in the current laboratory.
+Publication depends on the invitation mode. Only a descriptor whose admission
+policy does not rely on a secret in the link may be posted to GitHub or a public
+website. That could be a future targeted or verified-request descriptor, or the
+proposed [public card](#public-card-transport-proposed). None of these is
+implemented in the current laboratory.
 
 Current signed capability invitation v1/v2 objects contain a bearer secret.
 Transfer the complete invitation only to the intended recipient over an
@@ -127,7 +129,8 @@ Neither ID nor code verifies personal identity.
 
 The transport begins when a client sends an encrypted join request to an opaque
 rendezvous location. This keeps "GitHub-based product workflow" from becoming
-"GitHub is part of the chat transport."
+"GitHub is part of the chat transport." For public cards, fetching the card is
+network traffic too, and it must go through Tor.
 
 ## Fast transport
 
@@ -180,7 +183,42 @@ renders the complete Fast disclosure before either role starts public network
 work. This remains an operator-only conformance artifact, not a product
 invitation or sender endpoint.
 
+## Public card transport, proposed
+
+This is the transport of [public card chat](plans/PUBLIC_CARD_CHAT.md). The project
+owner approved the design on 2026-12-28. Nothing is built, and nobody outside the
+project has reviewed it. [ADR 0044](adr/0044-require-tor-and-separate-mailboxes-per-direction.md)
+is proposed and not in force. The rules below are for this profile only. Its proposed
+name is [`session-chat.transport.public-card.v1`](specs/PUBLIC_CARD_V1.md#transport-profile).
+
+- **Tor is required, for both people and every connection.** This includes the website
+  that serves the card and the name lookup. If Tor fails, the app stops and says so. It
+  never connects directly. It connects to nothing before the person has agreed once to use Tor.
+- One component opens every connection. No library may open its own. Each fetch and each
+  mailbox gets a separate connection and Tor circuit.
+- The app only connects out. It hosts no onion address. Tor for hosted mailboxes stays
+  research, as Private Interactive.
+- **SimpleX and Nostr come first.** Each person reads from their own mailbox, so one chat
+  may use both networks. Our own mailbox may come later, and so may a mixnet.
+- An adapter states five facts about its mailboxes, such as whether it deletes a message
+  after pickup. The app shows them before a person chooses. They are promises, not proof.
+- Every object is 15,000 bytes, unless the network test changes that.
+
+What we know about both networks was read in their own documents and source. **It has not
+been tested.** The [mailbox lessons](MAILBOX_LESSONS.md) record each point and how we know
+it. The [network test](plans/PUBLIC_CARD_NETWORK_TEST.md) comes before any adapter.
+
+Three rules of the [transport contract](specs/TRANSPORT_ABSTRACTION_V1.md#proposed-exception-for-public-cards-not-in-force)
+do not fit these networks. ADR 0044 would change them for this profile: one adapter for each
+mailbox instead of one for the chat, conflicts found by the receiving app, and rights
+separated only as far as the network really separates them.
+
+Tor does not make anyone anonymous. Someone who watches both ends may match times, and a
+network or provider may see that Tor is in use.
+
 ## Mixnet transport
+
+Mixnets stay research, for later. Public card chat does not use one.
 
 Katzenpost is the initial research target because it provides a Sphinx-based
 mix network intended as a substrate for metadata-sensitive applications. The
@@ -421,9 +459,12 @@ Private transport additionally:
 The following remain research questions:
 
 - Whether Tor/Arti can support a separately named Private Interactive profile
-  with verifiable egress isolation and acceptable desktop behavior
-- Whether SimpleX SMP should carry Session Chat envelopes directly or remain
-  prior art for an independently specified mailbox protocol
+  with verifiable egress isolation and acceptable desktop behavior. Connecting out
+  through Tor would be required for [public cards](#public-card-transport-proposed).
+- How SimpleX and Nostr mailboxes really behave. The owner chose both for public cards,
+  and the [network test](plans/PUBLIC_CARD_NETWORK_TEST.md) has to show it.
+- Whether a mailbox protocol of our own is worth building, using the
+  [mailbox lessons](MAILBOX_LESSONS.md)
 - Whether to use Katzenpost directly or through a mailbox service protocol
 - Whether an existing Nym anonymity set outweighs its additional operational
   and economic dependencies

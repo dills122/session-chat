@@ -55,6 +55,12 @@ works only in the verifier that made it, even if another holds the same request.
 [Vault tests](../crates/session-storage/tests/vault_lifecycle.rs).
 Local adapters cannot establish the behavior of a hosted provider.
 
+**Proposed for public cards, not in force:** some networks use one key to read and
+delete. [ADR 0044](adr/0044-require-tor-and-separate-mailboxes-per-direction.md#existing-rules-this-changes)
+would have the adapter declare which rights are really separate. The app would treat
+joined rights as one power. The right to deposit must still never allow reading.
+Nothing is built, so no test exists.
+
 ## SEC-004 · Delivery carries protected content
 
 The client protects application content before handing it to transport.
@@ -144,6 +150,16 @@ Closing a local client cannot ensure remote erasure or revoke copies.
 These checks use supplied or laboratory time. The durable commit refuses a
 regressing elapsed clock and [counts a partial second as a whole one](adr/0023-use-restartable-durable-capability-authorization-shadows.md#amendment-round-elapsed-time-up). Expiry across system sleep or a regressing Unix clock
 [remains open](plans/POLICY_BEFORE_CONTACT.md#current-clocks).
+
+**Proposed for public cards, not in force:** [ADR 0045](adr/0045-allow-longer-key-packages-for-public-cards.md)
+would allow a KeyPackage leaf of 604,800 seconds in that profile only. Every other
+profile keeps 3,600. Under [ADR 0043](adr/0043-admit-a-guest-through-a-public-card.md#repeats-and-restarts)
+a waiting message survives a restart and gets a new review. An earlier acceptance
+stays inactive. The host's app also saves the last clock value it used, and does
+nothing that depends on time while the clock is more than 300 seconds below it.
+A card or waiting message that it has seen end stays ended. This does not cover a clock
+that is slow but above the last value, or a wrong time that the person confirms. An ended
+request that the app has no record of can then pass. Nothing is built, so no test exists.
 
 ## SEC-010 · Claims stay within the evidence
 

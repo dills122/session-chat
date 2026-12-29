@@ -121,6 +121,10 @@ free-form domain, `psk_id`, `info`, AAD, mode, or suite.
 Unknown values fail closed. These code points do not authorize another mode,
 suite, transport, or compatibility fallback.
 
+**Proposed, not in force:** the [public card specification](PUBLIC_CARD_V1.md#numbers-and-labels)
+would add object types 7 to 12, admission mode 2, encryption suite 2, application protocol 3
+and transport value 3. No code accepts them.
+
 ## Restricted encoding profile
 
 All schemas below use ADR 0005's deterministic-CBOR profile:

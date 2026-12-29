@@ -16,7 +16,7 @@ Passing CI cannot establish production readiness.
 | Rust production coverage | Pinned source-based driver; integration-target production measurement; 92.23% workspace lines, 88.00% regions, 85.64% functions, and 90% lines for every vital library component |
 | Repository policy | Checker and L2 candidate tests, local Markdown links, JSON parsing, evidence-manifest references/digests, absence of developer-local paths/placeholders, and immutable action references |
 | Rust dependency policy | RustSec advisories/yanks, reviewed license allowlist and exact-crate exceptions, supported application target graph, crates.io-only sources, and no wildcard requirements |
-| Pull-request dependency review | Rejects newly introduced moderate-or-higher vulnerabilities in runtime or unknown scopes |
+| Pull-request dependency review | Rejects newly introduced moderate-or-higher vulnerabilities in runtime or unknown scopes, with [one exception](#pull-request-advisory-exception) |
 | Gate | Uses `always()` and verifies every intended job result, including an intentional dependency-review skip outside pull requests |
 
 The exact reviewed non-instrumented source allowance set is canonical in
@@ -156,6 +156,30 @@ an affected-path analysis, owner, expiry or removal condition, and review.
 License exceptions must be exact-crate scoped and justified in the selecting
 ADR; unsupported target-only dependencies are excluded through the explicit
 three-platform graph rather than silently licensed repository-wide.
+
+### Pull-request advisory exception
+
+Pull-request dependency review allows one advisory,
+[GHSA-c38w-74pg-36hr](https://github.com/advisories/GHSA-c38w-74pg-36hr)
+(CVE-2023-49092, moderate): `rsa` before 0.10.0 can leak a private key through
+timing.
+
+- **Where it is:** `rsa` 0.9.10, only in the lockfile of the throwaway
+  [mailbox test](../spikes/private-mailbox-test/README.md). `arti-client` 0.49.0
+  brings it in through `tor-llcrypto` and `ssh-key-fork-arti`.
+- **Affected path:** the weakness needs an RSA private key in use. In the Arti
+  0.49.0 source, RSA private keys appear in code for relays, directory
+  authorities and stored keys. The test runs only a Tor client and gives it no
+  RSA key. This comes from reading the source, not from a timing test.
+- **Why not upgrade:** `rsa` 0.10.0 has the fix, but Arti 0.49.0 requires 0.9.
+- **What it exposes:** the action cannot limit an exception to one folder, so
+  this check no longer reports this advisory anywhere in the repository.
+  `deny.toml` has no exception for it, so cargo-deny still rejects it in the
+  main workspace.
+- **Owner:** @dills122, who approved it on 2026-12-28.
+- **Remove it** when Arti uses `rsa` 0.10 or the mailbox test is deleted, and
+  review it by 2027-03-12. It does not cover using Arti in the main
+  application. That needs its own analysis.
 
 The [real-world E2E security test strategy](plans/REAL_WORLD_E2E_TESTING.md)
 defines when deterministic two-client scenarios enter this required gate and

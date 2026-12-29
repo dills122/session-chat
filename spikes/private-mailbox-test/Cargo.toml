@@ -1,0 +1,66 @@
+[package]
+name = "private-mailbox-test"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Throwaway test of leaving a locked message over Tor"
+
+# This spike must never depend on a Session Chat crate. See README.md.
+[dependencies]
+arti-client = { version = "=0.49.0", default-features = false, features = [
+  "onion-service-client",
+  "rustls",
+  "tokio",
+] }
+base64ct = { version = "=1.8.3", default-features = false, features = ["alloc"] }
+# SimpleX requires NaCl crypto_box for message bodies.
+crypto_box = { version = "=0.9.1", default-features = false, features = ["alloc", "getrandom", "salsa20"] }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }
+# Only to send and receive on `tokio-tungstenite`, whose stream has no methods for it.
+futures-util = { version = "=0.3.34", default-features = false, features = ["sink", "std"] }
+hpke = { version = "=0.14.1", default-features = false, features = ["aes", "alloc", "getrandom", "x25519"] }
+# Messages only. It has no network client.
+nostr = { version = "=0.45.12", default-features = false, features = ["nip44", "os-rng", "std"] }
+# Not used by name. It makes Arti run on the one SQLite that Session Chat builds.
+rusqlite = { version = "=0.42.0", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+# The certificate checks inside rustls, at the version that rustls uses. Used
+# directly because rustls does not say which certificates it checked.
+rustls-webpki = { version = "=0.103.17", default-features = false, features = ["aws-lc-rs", "std"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+sha2 = { version = "=0.11.3", default-features = false }
+tokio = { version = "=1.55.1", default-features = false, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+tokio-rustls = { version = "=0.26.5", default-features = false }
+# Without "connect", so that it cannot open a connection.
+tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+tor-rtcompat = { version = "=0.49.0", default-features = false, features = ["rustls", "tokio"] }
+zeroize = { version = "=1.9.0", default-features = false, features = ["alloc"] }
+
+[features]
+# Commands that only tests may send. The line for this crate under dev-dependencies
+# turns them on for tests, and the program itself is built without them.
+test-commands = []
+
+[workspace]
+
+[profile.release]
+overflow-checks = true
+
+[dev-dependencies]
+private-mailbox-test = { path = ".", features = ["test-commands"] }
+rcgen = { version = "=0.14.12", default-features = false, features = ["aws_lc_rs", "crypto"] }
+safelog = "=0.10.2"
+tokio = { version = "=1.55.1", default-features = false, features = ["test-util"] }
+tor-hscrypto = "=0.49.0"
+tor-llcrypto = "=0.49.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+todo = "deny"
+unimplemented = "deny"

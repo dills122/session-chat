@@ -2,8 +2,9 @@
 
 ## Product thesis
 
-> I know someone through an existing context. We need a temporary conversation
-> without exchanging phone numbers, email addresses or permanent usernames.
+> I know someone through an existing context, or someone posted a way to reach
+> them. We need a temporary conversation without exchanging phone numbers, email
+> addresses or permanent usernames.
 
 Build a self-hostable way for two people to meet with external identities,
 credentials, pseudonyms or no external persona. Avoid permanent accounts,
@@ -21,6 +22,9 @@ a researcher may need the same separation. Test whether it is worth leaving
 their existing channel. A session cannot promise a filing receipt, a future
 reply or deletion of a recipient’s copy.
 
+**Next use case.** [Public card chat](#public-card-chat) would let a stranger write
+to someone who posted a card. The design is approved. Nothing is built.
+
 **Available for testing.** [Terminal chat](../apps/sessionctl/TERMINAL_BUILD.md)
 uses a confidential invitation, independent code comparison, host approval
 and one live Fast link. See [tested builds and limits](ROADMAP_V2.md#terminal-and-release-status).
@@ -36,6 +40,7 @@ Use disposable test data. The promises below are goals.
 - Let people choose identity and network privacy separately. Fail closed
   when a Private transport is unavailable.
 
+A public card brings no evidence about the guest, and the app must say so.
 Account control cannot establish trust. Recipients may save plaintext.
 Metadata exposure varies by transport.
 
@@ -44,7 +49,39 @@ Metadata exposure varies by transport.
 These are design targets. The live terminal supports only private
 capability handoff. It requires independent comparison before approval.
 The first [headless cases](plans/FIRST_CONTACT_VALIDATION.md) exercise
-that flow. A public invitation would require a separate safe format.
+that flow. A public invitation needs a separate safe format. The first one is
+[proposed for public cards](specs/PUBLIC_CARD_V1.md) and not in force.
+
+### Public card chat
+
+The project owner approved this [design](plans/PUBLIC_CARD_CHAT.md) on 2026-12-28.
+Nothing is built. Nobody outside the project has reviewed it. The joining and
+vouching parts wait for that review.
+
+**Who it is for.** Anyone who wants a private chat that ends. Two demanding cases
+come first. In both, one side can be checked and the other stays unnamed.
+
+- A stranger writes to a journalist who posted a card.
+- An outside agency posts a card so that a whistleblower can talk with it.
+
+**How it starts.** The host posts a card, which holds no secret. The guest's app
+fetches it through Tor, says who vouches for it, and locks a first message to it.
+The host reads the message later and accepts or ignores it. There is no private
+invitation, second channel or code to compare.
+
+**Who vouches.** The website that serves the card always does. A full address makes a
+false card much harder if the guest got it from somewhere they trust other than that
+website. So does a current signed list that names this address. A thief of the host's
+signing key passes both. Trust authorities stay in scope as
+publishers of such lists. The app names who vouched. It never says who a person is.
+**With only a website vouching, that website can swap the card and read the chat.**
+
+**What it does not do.** It is a chat. It does not deliver documents, and it does not
+handle tips or file reports. It is not a service to sign up to, and not a directory of
+people. It does not claim to make anyone anonymous. The first version needs the guest
+to keep the app open until the host replies.
+
+GitHub invitations, wallets and credentials come after it.
 
 ### Checking the recipient
 
@@ -52,7 +89,8 @@ An unnamed guest may need assurance about the host. Test whether an
 independently trusted organization authorizes the expected endpoint
 before contact and the actual group creator before conversation. A desk
 role alone cannot establish a named reporter. [Recipient verification](research/RECIPIENT_AUTHENTICATION.md)
-is open research. The terminal cannot establish either claim.
+is open research. The terminal cannot establish either claim. A public card would
+show only that a named voucher ties a key to an address.
 
 ### Targeted GitHub invitation
 
@@ -99,6 +137,7 @@ covers the first row. The remaining combinations are proposals.
 | GitHub Private | Targeted GitHub proof and approval | Mixnet | Verified guest account and intended reduction of network metadata |
 | Credential Private | Trusted credential and approval | Mixnet | Policy-based admission with stronger network-metadata protection |
 | Anonymous Private | Secret capability and approval | Mixnet | No external identity and stronger network-metadata protection |
+| Public card | Posted card and approval | Tor, to one mailbox for each reader | Mailboxes cannot read the chat, but a website that alone vouches for the card could. The app gives neither a network address. Timing may still be matched. |
 
 Deployment policy may disable profiles, identity providers, or transports. A
 session may only select a profile allowed by its realm.
@@ -113,6 +152,7 @@ These are design options. No current chat invitation is safe to post publicly.
 | Verified request | Yes | Any accepted identity or credential may request; inviter approves |
 | Secret capability | No | Possession of an unguessable, expiring capability permits a request |
 | Anonymous request | Risky | Anyone may request; requires abuse controls and explicit approval |
+| Public card, [proposed](adr/0043-admit-a-guest-through-a-public-card.md) | Yes | An anonymous request to a signed card. The card holds no secret. A person approves each request. A flood can still block real people. |
 
 A URL fragment can carry an invitation descriptor so a normal landing-page
 request does not send that descriptor to the web server. The descriptor still
@@ -138,7 +178,9 @@ state the remaining operator-collusion assumptions. See the
 "Ephemeral" should mean:
 
 - Relay and mailbox ciphertexts have enforced TTLs.
-- Invitations expire and can be consumed or revoked.
+- Secret invitations expire and can be consumed or revoked. A public card also expires,
+  but it is not used up, and its file cannot be recalled before its end. The host can destroy
+  its key early. Guests are not told.
 - Clients can destroy session and invitation keys.
 - Removed members cannot derive later MLS epochs.
 - Local encrypted history can be disabled or automatically deleted.
@@ -148,6 +190,9 @@ It cannot guarantee that a participant did not copy plaintext, take a
 screenshot, photograph a display, export a transcript, or run a compromised
 client. Product language should promise deletion of Session Chat's own retained
 copies and cryptographic access, not impossible control over recipient devices.
+
+For public cards, how long a mailbox keeps a locked message is only its operator's
+promise. The app can ask for deletion and must not say that the message is gone.
 
 ## Delivery milestones
 
@@ -202,6 +247,8 @@ Test each kind of independence separately.
   delivery profiles, including refusal when a profile is unavailable.
 - Change one service operator for a fresh session. Reissue only the rights
   needed for that service. Unrelated trust and admission rules must hold.
+- For public cards, run the same chat with both people on SimpleX, both on Nostr,
+  and one on each. The card, encryption and chat rules must not change.
 
 These are future demonstration criteria. Two instances of the same client
 cannot by themselves establish interoperability.

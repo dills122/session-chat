@@ -696,6 +696,8 @@ backdating, and applies when a host validates a KeyPackage and when a guest
 checks the joined tree before use. Loading committed groups does not change.
 The exact lifetime above fits within it. That decision is in force separately
 and adopts nothing else on this page.
+[ADR 0045](../adr/0045-allow-longer-key-packages-for-public-cards.md), proposed and not
+in force, would give public cards a longer limit. This profile keeps 3,600 seconds.
 
 ## Evidence before any claim
 
