@@ -266,6 +266,10 @@ jobs:
         with:
           fail-on-severity: moderate
           fail-on-scopes: runtime, unknown
+          # rsa 0.9.10, only in spikes/private-mailbox-test through the Tor
+          # library. Reason, owner and removal condition:
+          # docs/SECURE_DEVELOPMENT.md#pull-request-advisory-exception
+          allow-ghsas: GHSA-c38w-74pg-36hr
           license-check: false
 
   gate:
