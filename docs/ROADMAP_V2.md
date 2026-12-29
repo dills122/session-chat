@@ -71,8 +71,8 @@ not in force.
 | --- | --- | --- |
 | 1. [Decisions and formats](plans/PUBLIC_CARD_FORMATS.md) | ADRs, exact formats, limits, threat model and formal model. Written as proposals. | Owner approval |
 | 2. [Throwaway network test](plans/PUBLIC_CARD_NETWORK_TEST.md) | One locked test message over Tor to someone offline, through SimpleX and through Nostr. Never shipped. | Owner approval |
-| 3. Groundwork | Crates, the connection interface, mailbox facts and closing, a Tor profile and one shared test set | 2 |
-| 4. SimpleX adapter | Our own small client, from the public specification | 3 |
+| 3. [Groundwork](plans/PUBLIC_CARD_GROUNDWORK.md) | Crates, the connection interface, mailbox facts and closing, a Tor profile and one shared test set | 2 |
+| 4. [SimpleX adapter](plans/PUBLIC_CARD_GROUNDWORK.md) | Our own small client, from the public specification | 3 |
 | 5. Nostr adapter | A library for messages, our own connection | 3 |
 | 6. Tor path | The one component that opens connections | 3 |
 | 7. Host storage | Card keys, waiting messages, records, a passphrase and key destruction | 3 |

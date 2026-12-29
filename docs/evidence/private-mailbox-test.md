@@ -15,8 +15,8 @@ what is known, what is not, and what has to be decided next.
 | Part | State |
 | --- | --- |
 | [Design](../plans/PUBLIC_CARD_CHAT.md) | Approved. The [later changes](../plans/PUBLIC_CARD_CHAT.md#changed-since-the-approval) are not approved yet. |
-| [Exact formats](../specs/PUBLIC_CARD_V1.md), decisions and threat model | Written and reviewed by the project's own agents. They do not have the additions of 2026-12-28 yet. The open points are below. |
-| [Checked model](../models/public-card/README.md) of the handshake | 12 of 12 runs give the expected result |
+| [Exact formats](../specs/PUBLIC_CARD_V1.md), decisions and threat model | Written and reviewed by the project's own agents, with the additions of 2026-12-28. The fixes after the last review had no second one. |
+| [Checked model](../models/public-card/README.md) of the handshake | 17 of 17 runs give the expected result |
 | Tor, SimpleX and Nostr clients for the test | Work on our own servers. Reviewed, except for a last commit of small fixes. |
 | Message for somebody who is offline, over Tor | Works. **The test code is not finished or reviewed.** |
 | Review by somebody outside the project | Not started. The [request](../plans/PUBLIC_CARD_REVIEW_REQUEST.md) is a draft. |
@@ -119,18 +119,10 @@ The plan also asked for a look at the limits of 30 public relays. That was not d
 
 ## Open points
 
-**In the formats.** Fix all of these before the review request is sent, and the first two
-before host storage is built.
-
-1. A second running copy of the host's app takes an open chat for a crashed one and closes
-   it. Only one copy may use the data.
-2. "This card is destroyed" can appear although the app could not save that. The warning
-   must also say that the disk may keep traces of the key.
-3. Fixed on 2026-12-28: the list of changes on the design page was not complete.
-4. One line in the specification reads as if destroying a card stops a thief who has
-   already copied its key. It does not.
-5. The specification, the decision records, the threat model, the formal model and the review
-   request do not have the additions of 2026-12-28 yet.
+**In the formats.** The five points listed here before were settled on 2026-12-28. The
+[specification](../specs/PUBLIC_CARD_V1.md) now allows only one running copy, says "destroyed"
+only after that was saved, warns about traces on the disk, and says that destroying a card does
+not stop someone who already copied its key.
 
 **In the test.** The commit "settle open points in the mailbox clients" and the offline
 test have had no review. The test that cuts Tor off has not run to its end.
