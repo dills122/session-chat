@@ -98,7 +98,10 @@ The plan also asked for a look at the limits of 30 public relays. That was not d
    listed on the [design page](../plans/PUBLIC_CARD_CHAT.md#changed-since-the-approval).
    The additions are a main key kept apart from the computer, a way to cancel a stolen key,
    own limits for each card, private cards, room for a puzzle, and a front desk as a later
-   part.
+   part. The specification, the decision record, the threat model and the formal model have
+   them now. The numbers are proposals. One to look at: with 512 bytes beside each object, a
+   message on Nostr would grow from 27,851 to 33,315 bytes, and with 360 it would not. That is
+   worked out from Nostr's rounding rule, not measured.
 2. **Three more upgrades, recommended before an outside review:**
    - A new opening key for the card every day
    - New chat keys right after joining, and regularly after that

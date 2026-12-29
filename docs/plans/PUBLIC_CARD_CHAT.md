@@ -43,7 +43,7 @@ New or different rules:
 - **What the guest's computer keeps.** Settings and Tor's own files. They show that the app
   used Tor, and about when. Nothing about cards, requests or chats is saved.
 - **Two new actions for the host:** destroy a card early, and give up an address. Guests are
-  not told, and a card's file cannot be recalled.
+  not told when a card is destroyed, and its file cannot be recalled.
 
 Corrections. The first text was wrong or said too much:
 
@@ -67,10 +67,19 @@ details are proposals, and the owner has not approved them yet.
 - [Room for a puzzle](#room-for-a-puzzle) in the formats. No puzzle is chosen.
 - [A front desk](#a-front-desk-later), as a later part
 
-**The [specification](../specs/PUBLIC_CARD_V1.md), the decision records, the threat model, the
-formal model and the review request do not have these yet.** They still describe one signing key
-and one shared limit. Until they are changed, they are out of date on these points. The outside
-review must wait for that.
+The [specification](../specs/PUBLIC_CARD_V1.md), the [decision
+record](../adr/0043-admit-a-guest-through-a-public-card.md), the threat model, the [formal
+model](../models/public-card/README.md) and the review request have them too. Writing them out added
+these points:
+
+- **Numbers, not dates.** Every card key has a number. A cancel notice says which numbers still count,
+  so a wrong clock cannot bring a cancelled key back.
+- **A notice can stand alone on the website,** for a host who gave up the address or lost the main key.
+- **The website learns a little more.** The second look shows it that somebody is about to join.
+- **Lists count longer for cancels.** A list past its end vouches for nothing, but its cancels stay.
+- **Only one running copy** of the host's app may use its data. A second one would close open chats.
+- **The host's app watches for its own keys.** If the website or a list shows something signed with them
+  that it did not make, it says which key was probably stolen and what to do.
 
 ## Goal
 
@@ -102,7 +111,7 @@ Your main key is ready. It proves that a card is yours.
   Save it on something that you can unplug, such as a USB stick.  [choose where]
   Save your "give up" notice in another place.                   [choose where]
     You need the notice if the main key is lost or stolen.
-  This app keeps no copy of either. You need the main key about every four weeks.
+  This app keeps no copy of either. You need the main key at least every four weeks.
 
 Your card for news.example/anna is ready.
   Upload this file to:  https://news.example/.well-known/session-chat/anna
@@ -279,11 +288,14 @@ new code too.
 | **Main key** | On something the host can unplug. The app keeps no copy. | Signs card keys and cancel notices, and nothing else. The full address and the lists name it. |
 | **Card key** | On the host's computer | Signs one card, and the answers to people who wrote to that card |
 
-- **The main key is needed about every four weeks.** Each time, the app prepares keys for the
+- **The main key is needed at least every four weeks.** Each time, the app prepares keys for the
   next two public cards and for some private ones. No card key works for more than 35 days: two
   cards of 14 days, and 7 days for late messages.
 - The app asks for a passphrase for the main key, and warns if it is saved on the same disk as the
   app. It cannot know whether somebody left it plugged in. Then it protects nothing.
+- **Open the main key only on a computer you trust.** If a thief controls the computer at that moment,
+  they get the main key too, and only giving up the address helps. The key's file works on another
+  computer.
 - **Cancel.** With the main key, the host can cancel every card key made so far. The app makes a
   signed cancel notice and a new card that carries it. The host puts the new card on the website,
   and a list can carry the notice too. A cancelled card key is never valid again. People who wrote
@@ -480,9 +492,8 @@ On Nostr, the message format and size may show that a message came from this app
 | 10. Putting it together | The new terminal program and the three mailbox pairings. One owner. | 4 to 9 |
 | 11. Front desk | The program above, and a puzzle or another way to tell junk. Before people at real risk depend on a public card. | 10 |
 
-**Part 1 is open again.** The [additions](#added-on-2026-12-28) change the card, the statement, the
-limits, the threat model and the formal model. Do them before parts 7 to 9 and before the outside
-review. Parts 3 to 6 need only the new message size.
+**Part 1 has the [additions](#added-on-2026-12-28) now.** They changed the card, the statement, the
+limits, the threat model and the formal model.
 
 **Order.** Parts 1 and 2 start together. Parts 4 to 7 only carry or store locked
 bytes, so they can run at the same time and do not wait for the outside review.
@@ -547,7 +558,8 @@ messages.
 | Which group publishes the first real list | Owner, after the test list works |
 | Which public relays limit reading, if any | Builder, in part 2 |
 | Sizes and other limits above | Builder, in part 1 |
-| The numbers in the additions: four weeks, 35 days, 200 and 20 waiting messages, 20 private cards, 512 bytes | Owner, proposed here |
+| The numbers in the additions: four weeks, 35 days, 200 and 20 waiting messages, 20 private cards | Owner, proposed here |
+| 512 bytes beside each object, or 360. By our calculation, 512 makes each message on Nostr 33,315 bytes and not 27,851, and 360 does not. SimpleX has room for both. | Owner, 512 unless changed |
 | Three more upgrades: a new opening key every day, new chat keys after joining and regularly, and a clock check against Tor's signed time | Owner, before the outside review |
 | Whether a front desk may reach a server on its own computer without Tor | Before part 11 |
 

@@ -53,7 +53,7 @@ table website(bitstring).
 (* ---------- Host ---------- *)
 
 (* One request that arrives in card mailbox mb. *)
-let HostRequest(skS: skey, cd: bitstring, skO: xskey, mb: bitstring) =
+let HostRequest(skC: skey, cd: bitstring, skO: xskey, mb: bitstring) =
   in(c, x: bitstring);
   (* H2: this card's opening key and info, with this mailbox's digest. *)
   let fmpt = open(skO, (L_FM, COMMON, cd, xpk(skO), mailboxBinding(mb)), x) in
@@ -83,10 +83,10 @@ let HostRequest(skS: skey, cd: bitstring, skO: xskey, mb: bitstring) =
   let gisig = sign(hmSk, (L_GI, gid, EPOCH1, hmpk, gmpk, conf(k))) in
   new e1: nonce;
   let welcome = seal(ipk, L_WELCOME, (gid, EPOCH1, k, hmpk, gmpk, gisig), e1) in
-  (* A5: the statement, signed with the card's signing key, and one answer. *)
+  (* A5: the statement, signed with the card key, and one answer. *)
   let stmtBody = (STMT_FIXED, cd, firstMessageBinding(x), welcomeBinding(welcome),
                   gid, EPOCH1, hmpk, gmpk, hmb, rdpk, endT) in
-  let stmt = (stmtBody, sign(skS, (L_STMT, stmtBody))) in
+  let stmt = (stmtBody, sign(skC, (L_STMT, stmtBody))) in
   new e2: nonce;
   let ans = seal(rpk, (L_ANS, COMMON, cd, fmd, r, rpk), (ANS_FIXED, welcome, stmt), e2) in
   (* A6: the "used" mark. A7: drop off in the guest's mailbox. *)
@@ -102,24 +102,33 @@ let HostRequest(skS: skey, cd: bitstring, skO: xskey, mb: bitstring) =
   event HostSawJoin(cd, mb, r, fmd, ipk, gmpk, text, gmb, rpk, endT,
                     gid, k, hmpk, hmb, rdpk).
 
-(* One card. Each card has a new opening key skO, made by the caller, and
-   two new mailboxes. The signing key stays, so many cards share it, as after
-   a renewal. *)
-let HostCard(skS: skey, skO: xskey) =
+(* One card. Each card has a new card key skC and a new opening key skO, both
+   made by the caller, and two new mailboxes. The main key skM signs the card
+   key's certificate, with a number. The main key stays, so many cards share
+   it, as after a renewal. *)
+let HostCard(skM: skey, skC: skey, skO: xskey, num: bitstring) =
+  let certBody = (CERT_FIXED, SITE, NAME, spk(skM), spk(skC), num) in
+  let cert = (certBody, sign(skM, (L_CERT, certBody))) in
   new mb1: bitstring;
   new mb2: bitstring;
   new cstart: bitstring;
   new cend: bitstring;
-  let cardBody = (CARD_FIXED, SITE, NAME, spk(skS), xpk(skO), (mb1, mb2), cstart, cend) in
-  let card = (cardBody, sign(skS, (L_CARD, cardBody))) in
+  let cardBody = (CARD_FIXED, SITE, NAME, cert, xpk(skO), (mb1, mb2), cstart, cend) in
+  let card = (cardBody, sign(skC, (L_CARD, cardBody))) in
   insert website(card);
   out(c, card);
-  ((! HostRequest(skS, H(card), skO, mb1)) | (! HostRequest(skS, H(card), skO, mb2))).
+  ((! HostRequest(skC, H(card), skO, mb1)) | (! HostRequest(skC, H(card), skO, mb2))).
+
+(* The host cancels every card key with a number below NEW. *)
+let HostCancel(skM: skey) =
+  let noticeBody = (NOTICE_FIXED, SITE, NAME, spk(skM), NEW) in
+  out(c, (noticeBody, sign(skM, (L_NOTICE, noticeBody)))).
 
 (* ---------- Guest ---------- *)
 
 (* S1 to S6, then R1 to R8, then "ready", for one checked card. *)
-let GuestWrite(card: bitstring, cpk: pkey, opk: xpkey, cmb1: bitstring, cmb2: bitstring) =
+let GuestWrite(card: bitstring, mpk: pkey, cpk: pkey, num: bitstring, opk: xpkey,
+               cmb1: bitstring, cmb2: bitstring, lookAgain: bitstring) =
   let cd = H(card) in
   (* S1: the person picks one of the card's mailboxes. *)
   in(c, cmb: bitstring);
@@ -160,10 +169,13 @@ let GuestWrite(card: bitstring, cpk: pkey, opk: xpkey, cmb1: bitstring, cmb2: bi
   let (=STMT_FIXED, =cd, =firstMessageBinding(x), =welcomeBinding(welcome),
        gid: bitstring, =EPOCH1, hmpk: pkey, =gmpk, hmb: bitstring, rdpk: xpkey,
        =endT) = stmtBody in
-  (* R4: the signature, by the card's signing key. *)
+  (* R4: the signature, by the card key. *)
   if checksign(ssig, cpk, (L_STMT, stmtBody)) then
   (* R5: the inequalities of positions 11, 13 and 14. *)
-  if hmpk <> gmpk && hmpk <> cpk && hmb <> gmb && rdpk <> rpk then
+  if hmpk <> gmpk && hmpk <> cpk && hmpk <> mpk && hmb <> gmb && rdpk <> rpk then
+  (* L: the second look for a cancel notice. *)
+  in(c, seen: bitstring);
+  if look(lookAgain, seen, mpk, num) then
   (* R7: open the Welcome with the init key, the one join attempt. *)
   let (=gid, =EPOCH1, k: key, =hmpk, =gmpk, gisig: bitstring) =
     open(iSk, L_WELCOME, welcome) in
@@ -178,22 +190,38 @@ let GuestWrite(card: bitstring, cpk: pkey, opk: xpkey, cmb1: bitstring, cmb2: bi
   out(c, (hmb, seal(rdpk, (L_CHAT, COMMON, gid, rdpk), (ENV_FIXED, envId, msg), e3))).
 
 (* Card checks C3, C4 and C5, for a short address: the site and name that the
-   guest typed, and a valid signature by the key inside the card. *)
-let GuestShort(card: bitstring) =
+   guest typed, a certificate signed by the main key inside it, and a card
+   signed by the card key in that certificate. Then the first look for a cancel
+   notice (C9). lookFirst and lookAgain say at which of the two looks this
+   guest sees a notice. *)
+let GuestShort(card: bitstring, lookFirst: bitstring, lookAgain: bitstring) =
   let (cardBody: bitstring, csig: bitstring) = card in
-  let (=CARD_FIXED, =SITE, =NAME, cpk: pkey, opk: xpkey,
+  let (=CARD_FIXED, =SITE, =NAME, cert: bitstring, opk: xpkey,
        (cmb1: bitstring, cmb2: bitstring), cstart: bitstring, cend: bitstring) = cardBody in
+  let (certBody: bitstring, certSig: bitstring) = cert in
+  let (=CERT_FIXED, =SITE, =NAME, mpk: pkey, cpk: pkey, num: bitstring) = certBody in
+  if mpk <> cpk then
+  if checksign(certSig, mpk, (L_CERT, certBody)) then
   if checksign(csig, cpk, (L_CARD, cardBody)) then
-  GuestWrite(card, cpk, opk, cmb1, cmb2).
+  in(c, seen: bitstring);
+  if look(lookFirst, seen, mpk, num) then
+  GuestWrite(card, mpk, cpk, num, opk, cmb1, cmb2, lookAgain).
 
-(* The same, plus C6 for a full address: the fingerprint that the guest typed. *)
-let GuestFull(card: bitstring, typedFp: bitstring) =
+(* The same, plus C6 for a full address: the main key's fingerprint that the
+   guest typed. *)
+let GuestFull(card: bitstring, typedFp: bitstring, lookFirst: bitstring, lookAgain: bitstring) =
   let (cardBody: bitstring, csig: bitstring) = card in
-  let (=CARD_FIXED, =SITE, =NAME, cpk: pkey, opk: xpkey,
+  let (=CARD_FIXED, =SITE, =NAME, cert: bitstring, opk: xpkey,
        (cmb1: bitstring, cmb2: bitstring), cstart: bitstring, cend: bitstring) = cardBody in
+  let (certBody: bitstring, certSig: bitstring) = cert in
+  let (=CERT_FIXED, =SITE, =NAME, mpk: pkey, cpk: pkey, num: bitstring) = certBody in
+  if mpk <> cpk then
+  if checksign(certSig, mpk, (L_CERT, certBody)) then
   if checksign(csig, cpk, (L_CARD, cardBody)) then
-  if fp(cpk) = typedFp then
-  GuestWrite(card, cpk, opk, cmb1, cmb2).
+  if fp(mpk) = typedFp then
+  in(c, seen: bitstring);
+  if look(lookFirst, seen, mpk, num) then
+  GuestWrite(card, mpk, cpk, num, opk, cmb1, cmb2, lookAgain).
 
 (* ---------- Queries ----------
    Every guest in a scenario typed the honest host's address. The attacker

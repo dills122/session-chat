@@ -2,9 +2,9 @@
    gets one of the host's real cards, old or new. Run with
    -lib primitives -lib bindings -lib protocol. *)
 
-let Guest = get website(card: bitstring) in GuestShort(card).
+let Guest = get website(card: bitstring) in GuestShort(card, NO_LOOK, NO_LOOK).
 
 process
-  new skH: skey;
-  out(c, spk(skH));
-  ((! new skO: xskey; HostCard(skH, skO)) | (! Guest))
+  new skM: skey;
+  out(c, spk(skM));
+  ((! new skC: skey; new skO: xskey; HostCard(skM, skC, skO, OLD)) | (! Guest))

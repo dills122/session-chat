@@ -202,7 +202,7 @@ name is [`session-chat.transport.public-card.v1`](specs/PUBLIC_CARD_V1.md#transp
   may use both networks. Our own mailbox may come later, and so may a mixnet.
 - An adapter states five facts about its mailboxes, such as whether it deletes a message
   after pickup. The app shows them before a person chooses. They are promises, not proof.
-- Every object is 15,000 bytes, unless the network test changes that.
+- Every message is 15,512 bytes: a locked object of 15,000, and 512 beside it that are empty for now.
 
 What we know about both networks was read in their own documents and source. **It has not
 been tested.** The [mailbox lessons](MAILBOX_LESSONS.md) record each point and how we know

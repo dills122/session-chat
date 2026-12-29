@@ -43,12 +43,12 @@ awk '{ print $1, $2 }' "$out/expected.list" \
   | xargs -n 2 -P "$jobs" sh "$here/run.sh" --one
 
 failed=0
-printf '%-22s %-27s %5s  %s\n' scenario bindings secs result
+printf '%-25s %-27s %5s  %s\n' scenario bindings secs result
 while read -r scenario bindings expected; do
   name="$scenario.$bindings"
   log="$out/$name.log"
   if [ ! -f "$out/$name.status" ]; then
-    printf '%-22s %-27s %5s  %s\n' "$scenario" "$bindings" "-" "FAIL: did not run"
+    printf '%-25s %-27s %5s  %s\n' "$scenario" "$bindings" "-" "FAIL: did not run"
     failed=1
     continue
   fi
@@ -69,7 +69,7 @@ while read -r scenario bindings expected; do
   else
     verdict="ok"
   fi
-  printf '%-22s %-27s %5s  %s\n' "$scenario" "$bindings" "$secs" "$verdict"
+  printf '%-25s %-27s %5s  %s\n' "$scenario" "$bindings" "$secs" "$verdict"
 done < "$out/expected.list"
 
 echo "Logs: $out"

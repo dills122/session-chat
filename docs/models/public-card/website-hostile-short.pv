@@ -2,9 +2,9 @@
    The attacker chooses the card that the guest fetches. Run with
    -lib primitives -lib bindings -lib protocol. *)
 
-let Guest = in(c, card: bitstring); GuestShort(card).
+let Guest = in(c, card: bitstring); GuestShort(card, NO_LOOK, NO_LOOK).
 
 process
-  new skH: skey;
-  out(c, spk(skH));
-  ((! new skO: xskey; HostCard(skH, skO)) | (! Guest))
+  new skM: skey;
+  out(c, spk(skM));
+  ((! new skC: skey; new skO: xskey; HostCard(skM, skC, skO, OLD)) | (! Guest))

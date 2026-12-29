@@ -100,8 +100,8 @@ handles only the minimum information required for its role.
 - Identity-to-session-key bindings
 - Participant network addresses and communication relationships
 - Mailbox capabilities and undisclosed realm endpoints
-- Public cards: the card's signing key and opening keys, and first messages that
-  wait for the host
+- Public cards: the address's main key and give-up notice, the card keys and opening
+  keys, and first messages that wait for the host
 - User expectations about verification, ephemerality, and privacy profiles
 - Update-signing and release credentials
 
@@ -157,8 +157,8 @@ handles only the minimum information required for its role.
   in one chat. Each person has their own mailbox, and one operator may run both.
 - **Tor network** (public cards): carries every connection of both people through
   relays that other people run.
-- **List publisher** (public cards): signs a list that says which signing key
-  belongs to which address. It may be wrong or hacked.
+- **List publisher** (public cards): signs a list that says which main key
+  belongs to which address, and which card keys are cancelled. It may be wrong or hacked.
 - **Network attacker**: observes, delays, drops, reorders, duplicates, injects,
   or redirects traffic within their position.
 - **Software supply-chain attacker**: compromises dependencies, build systems,
@@ -384,7 +384,7 @@ says what each party would see:
 
 | Who | Sees | Does not see |
 | --- | --- | --- |
-| The website | A Tor visitor fetched the card, and when. **The network address of anyone who opens its pages in an ordinary browser. It may match the two by time.** | The network address, from our app. **Content too, unless it swapped the card.** |
+| The website | A Tor visitor fetched the card, and when. A visitor looks again just before joining, soon after the host answered. **The network address of anyone who opens its pages in an ordinary browser. It may match the two by time.** | The network address, from our app. **Content too, unless it swapped the card.** |
 | The card's mailbox | Whose card it is, times, a fixed message size | Content, or the guest's network address |
 | A chat mailbox | A random address, times, a fixed message size | Content, names, network addresses |
 | The public, on an open Nostr relay | When messages reach a card | Content. We refuse such relays for this reason. |
@@ -612,7 +612,7 @@ The system does not claim to prevent:
 - Availability when infrastructure or networks intentionally refuse service
 - A website from swapping a public card and reading the chat, when nothing else
   vouches for that card
-- A flood of valid first messages from stopping a host's public cards
+- A flood of valid first messages from stopping a public card, or from filling its mailbox
 - Real-world personhood from an arbitrary DID or self-issued credential
 
 These limitations do not make false UI statements, key leakage, identity
@@ -869,8 +869,8 @@ pending and unchanged, and Bob's answer must still admit only Bob.
 **Proposed and not in force.** Nothing here is built, and no control below has been
 tested or reviewed outside the project.
 
-Relevant attacks include a swapped card, a lookalike address, a stolen opening or
-signing key, a first message that is repeated, copied or moved to another mailbox,
+Relevant attacks include a swapped card, a lookalike address, a stolen opening key, card key
+or main key, a hidden cancel notice, a first message that is repeated, copied or moved to another mailbox,
 KeyPackage reuse, a false answer, junk that uses up the guest's join attempt,
 flooding, hidden characters, a wrong clock and links between a chat's mailboxes.
 
@@ -878,7 +878,10 @@ Required controls include two fetches over separate Tor circuits, a card checked
 against the typed address and against who vouches for it, a clear warning when only
 the website vouches, first messages locked to one card and one mailbox, a record of
 every request, a person's approval of each request, one signed answer for each
-request, and limits that are checked before each object. The app connects to nothing before the
+request, and limits for each card that are checked before each object. The main key stays out of
+the app's saved data. It certifies a new card key for each card, for at most 35 days, and signs the
+notice that cancels stolen ones. The guest's app looks for a notice when it fetches a card and again
+just before it joins. The app connects to nothing before the
 person has agreed once to use Tor. The host's app also fetches
 its own card and warns when it differs. A card or waiting message that it has seen end
 stays ended. A first message dated later than the host's clock is kept and shown with a
@@ -888,11 +891,14 @@ note. It cannot be accepted yet and never changes the app's time. The specificat
 
 A [formal model](models/public-card/README.md) covers part of the handshake with
 ideal cryptography. With no stolen key, it finds the website attack below with a short
-address, and not with a full address. A stolen opening key was run separately, with an
-honest website and a short address. The thief reads first messages, and can write to
+address, and not with a full address. Stolen keys were run separately. With a stolen
+opening key, the thief reads first messages, and can write to
 the host in a guest's place and read that chat. The guest still joins only a chat with
-the card's owner, and the thief cannot read that one. **Theft of a signing key was not
-run.** The model assumes that a typed full address is the host's own. It leaves out clocks,
+the card's owner, and the thief cannot read that one. **A thief of all that the host's app saves can
+also answer as the host.** With a cancel notice that the guest sees before writing, the model
+finds no attack from that thief. If the guest sees it only before joining, the thief has read the
+first message, but the guest joins no false chat. A thief of the main key can do everything.
+The model assumes that a typed full address is the host's own. It leaves out clocks,
 timing, sizes, storage, floods, signed lists, mailbox kinds, Tor, theft of the guest's own keys
 and real MLS. It says nothing about a program.
 
@@ -909,27 +915,28 @@ What remains:
   also write to the host in a guest's place. With that key alone, the thief cannot answer
   as the host. The key lives until 7 days after the card ends, so up to 21 days by a correct
   clock, and for as long as a copy or backup of it exists.
-- **A stolen signing key passes the full address and the list.** Its holder can
-  publish cards and answer guests as the host. If the host's app sees such a card on the
-  website, it says that only a new address helps.
-- **A copy of the host's device or app data gives all of these at once,** with the mailbox
-  rights, to anyone who can open it. The thief can collect first messages, answer as the host
-  through the real card, and write to the host in the guest's place. Every check of the guest
-  passes, and the host may see nothing. A backup or snapshot is such a copy. The model does not
-  cover it.
-- **Making a new card does not stop that thief on the old one.** The old card works until its
-  end, and for up to 7 days more for requests already sent. Recorded first messages to the old
-  cards stay readable for as long as the copy exists. After that time the thief needs a way to
-  give guests a false card, such as the website, its domain or a certificate for it. A new
-  address with a new signing key protects the guests who use the new full address, or a current
-  list that names the new key. With only the new short address, the website can still swap the
-  card. Those who hold the old full address stay exposed.
+- **A stolen card key passes the full address and the list.** Its holder needs a way to give
+  guests a false card. It counts until the guest's app sees a cancel notice, or at most 35 days.
+- **A copy of the host's device or app data gives the card keys, the opening keys and the mailbox
+  rights at once,** to anyone who can open it. The thief can collect first messages, answer as the
+  host through the real card, and write to the host in the guest's place. Every check of the guest
+  passes, and the host may see nothing. A backup or snapshot is such a copy. The host has to notice,
+  and cancel with the main key. Recorded first messages of that time stay readable.
+- **A cancel notice helps only a guest whose app sees it.** A website that works with the thief can
+  leave it out. Then only a current list helps.
+- **A stolen main key passes everything and does not end by itself.** Only the give-up notice ends
+  it, for guests who see that. The app cannot know whether the main key stays plugged in. If it does,
+  a copy of the computer can hold it too. **Whoever controls the computer while the host opens the main
+  key gets it,** also when the host opens it to cancel.
+- **Whoever is found with a private card can be linked to the host.** Nothing in the file says that it
+  is private, but it names the host.
 - **A guest can show others what the host wrote.** The signed statement names the host's member
   key for the chat, and that key signs every message. A changed guest app can also prove the
   text of the first message that the host accepted.
 - **A card's file cannot be recalled before its end.** A website can keep serving an older
-  card that is still live, for up to 14 days. The host can destroy the card's keys in their own
-  app, or give up the address. Guests are not told, and what they write gets no answer. A copy or
+  card that is still live, for up to 14 days. The host can destroy one card's keys in their own
+  app. Guests are not told, and what they write gets no answer. Only a cancel or a give-up notice
+  tells them. A copy or
   backup of the key still opens it.
 - **A chat ends without a word if either app stops.** The other person is not told. After a
   restart, the host's app tells the host and asks the chat's mailbox to close. For that it saves
@@ -941,9 +948,10 @@ What remains:
 - **A chat can last for weeks without a key update.** Whoever copies the chat state
   of one app can read everything that comes after it in that chat. The guest also adds no
   randomness to the chat key, so a weak random generator on the host exposes the chat.
-- **About 200 valid messages, about 3 MB, stop all of a host's cards** until a person
+- **About 200 valid messages, about 3 MB, stop a public card** until a person
   clears them. Real messages among them are lost, and the sender can fill the places
-  again at once. This is the largest open problem.
+  again at once. Fewer messages can fill the card's mailbox while the host is away. The host's
+  other cards go on. This is the largest open problem.
 - **Nothing in a first message proves who wrote it.** The host cannot match a request
   to a person.
 - **Invisible characters stay in the text.** A message can look empty or hide
@@ -1645,7 +1653,8 @@ Examples:
 - Removing a member fails to prevent future message decryption.
 - Private mode silently connects directly or through the fast relay.
 - An app connects outside Tor for a public card, accepts a card that does not match
-  the full address, or leaves out the warning that only the website vouches.
+  the full address, joins with a card key that a notice it has seen cancels, or leaves out the
+  warning that only the website vouches.
 - A remotely supplied deep link achieves code execution or extracts local
   session secrets.
 - The mailbox service can substitute a joiner's key without detection.

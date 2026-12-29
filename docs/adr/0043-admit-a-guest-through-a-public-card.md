@@ -4,9 +4,6 @@ Status: proposed, not in force
 
 Date: 2026-12-28
 
-This record does not have the design's [additions](../plans/PUBLIC_CARD_CHAT.md#added-on-2026-12-28)
-yet. They change who signs a card and how many messages can wait.
-
 ## Context
 
 Today a chat starts with a secret invitation. The host passes it over a private
@@ -16,12 +13,15 @@ neither. [Public card chat](../plans/PUBLIC_CARD_CHAT.md) is the approved design
 for that case.
 
 A **contact card** is a small signed file that anyone may read. It holds an
-address, the public halves of two keys, up to four mailbox addresses, and start
+address, the public halves of three keys, up to four mailbox addresses, and start
 and end times. A **mailbox** is a server that holds locked messages until they
 are collected.
 
-- The **signing key** signs the card. It stays the same when a card is renewed.
-- The **opening key** opens first messages. Every new card gets a new one.
+- The **main key** stands for the address. It signs card keys and cancel notices, and nothing
+  else. It stays the same when a card is renewed. The host keeps it on something that can be
+  unplugged, and the app keeps no copy.
+- The **card key** signs one card, and the answers to people who wrote to that card.
+- The **opening key** opens first messages. Every new card gets a new one, and a new card key.
 
 The host keeps the private halves, so the card holds no secret. A
 **fingerprint** is a short value computed from some data. If the data changes,
@@ -41,9 +41,10 @@ message and accepts or ignores it. Ignoring sends nothing.
 | Limit | Value |
 | --- | --- |
 | A card is valid for | At most 14 days |
+| A card key counts | At most 35 days: two cards of 14 days and 7 days for late messages. The host needs the main key at least every four weeks. |
 | Its opening key is destroyed | 7 days after that card ends, or earlier if the person [destroys the card](../specs/PUBLIC_CARD_V1.md#destroying-a-card-early) or [confirms a clock](../specs/PUBLIC_CARD_V1.md#confirming-the-clock) that is before the card's start |
 | A first message waits | At most 7 days, by the dates that it carries |
-| Waiting first messages the host holds | At most 200 |
+| Waiting first messages the host holds | At most 200 for each public card and 20 for each private one |
 | Requests the host remembers | At most 100,000 for each card |
 
 ### What replaces the handoff and the comparison
@@ -51,10 +52,10 @@ message and accepts or ignores it. Ignoring sends nothing.
 | Secret invitation | Public card | What is lost |
 | --- | --- | --- |
 | **Confidential handoff.** Only the guest gets the invitation, from someone the guest can recognize. | **A checked card.** There is no secret to hide. The guest's app checks the card and names who vouches for it. | The guest relies on whoever vouched. |
-| **Code comparison.** It helps the host match a request to the person they are talking to. It never proved who that person is. | **A signed statement.** It shows the guest that the card's signing key accepted this exact request and made this exact chat. | The host cannot match the request to anyone. Nothing in a first message proves who sent it. |
+| **Code comparison.** It helps the host match a request to the person they are talking to. It never proved who that person is. | **A signed statement.** It shows the guest that the card's own key accepted this exact request and made this exact chat. | The host cannot match the request to anyone. Nothing in a first message proves who sent it. |
 | **Explicit approval** | **Explicit approval.** A person accepts one request. The app adds that request's exact KeyPackage once. | Nothing |
 
-The statement is signed by the card's signing key. It covers:
+The statement is signed by the card key. It covers:
 
 - a version label and the end time
 - the host's mailbox for this chat, including the reader key that objects sent to
@@ -65,7 +66,8 @@ The statement is signed by the card's signing key. It covers:
   the MLS message that lets the guest join
 
 The guest's app ignores an answer that does not unlock or has no valid statement.
-It opens the Welcome only after an answer unlocks and its statement is valid.
+It opens the Welcome only after an answer unlocks, its statement is valid, and it has looked for a
+[cancel notice](#a-stolen-key).
 Opening it uses the guest's one join attempt under
 [ADR 0033](0033-make-transient-mls-identities-one-shot.md). The app then compares
 the group with the statement. A mismatch ends the attempt.
@@ -78,8 +80,8 @@ the same bytes. People who can compare a code may still do so as an extra.
 | Method | What it proves | What it does not prove |
 | --- | --- | --- |
 | **Website** (always) | The site published this card | That the site is honest, was not hacked, or is the site the guest meant |
-| **Full address** | The card's signing key matches the part after `#`, which is 120 bits of that key's fingerprint | That the guest got the address from an honest place |
-| **Signed list** | A named group confirms that this signing key belongs to this address | That the group is right or was not hacked |
+| **Full address** | The main key that signed the card's key matches the part after `#`, which is 120 bits of that key's fingerprint | That the guest got the address from an honest place |
+| **Signed list** | A named group confirms that this main key belongs to this address, and can pass on a cancel notice | That the group is right or was not hacked |
 
 **With only a website vouching, that website can swap the card and read the
 chat.** So can anyone who hacks it.
@@ -94,18 +96,47 @@ not prove that the site is honest.
 | What an app finds | What it does |
 | --- | --- |
 | The card has a bad signature, names another address or is outside its dates | The guest's app refuses |
-| A full address does not match the card's signing key | The guest's app refuses |
+| A full address does not match the card's main key | The guest's app refuses |
 | The two fetched copies differ | The guest's app refuses |
-| A current signed list names a different key for this address | The guest's app refuses |
+| A current signed list names a different main key for this address | The guest's app refuses |
+| A cancel notice, on the website or in a list, covers the card's key | The guest's app refuses |
 | A signed list is past its end date | The list never vouches. The guest's app shows "out of date". |
 | There is no full address, and no current list confirms the key | Before the guest writes, the guest's app says that only the website vouches, and that whoever controls it could give a false card, read the chat and answer as the host |
-| The published card is not one that the host's app made | The host's app warns its owner. If the card is signed with the address's own key, the app says that someone else has that key, unless the person restored an old copy of the app's data. A new card does not help then. It takes a new address. |
+| The published card is not one that the host's app made | The host's app warns its owner. If it is signed with one of the app's card keys, someone may have copied the app's data, and the host has to cancel. If its card key was signed by the main key and the app does not know it, someone may have the main key, and it takes a new address. In both cases it can also be the host's own old copy. |
 
 After a refusal, the guest's app sends no message.
 
 The app names who vouched. It never claims to know who the host is. The first
 list is a test list that we publish for invented sites. The project owner
 chooses a real group later.
+
+### A stolen key
+
+- **Cancel.** Every card key has a number. With the main key, the host signs a notice that every
+  number below the next one no longer counts. It goes on every later card, and lists can carry it.
+  A cancelled key never counts again. Waiting messages to those cards are lost. **The host must do this
+  on a computer that the thief does not control.** Opening the main key there gives it to the thief, and
+  then only giving up the address helps.
+- **When a guest finds out.** The guest's app looks when it fetches a card, and once more just
+  before it joins. If it cannot look, it says so and the person decides. A chat that has started
+  goes on.
+- **Give up.** When the app makes a main key, it also makes a notice that ends that key for good.
+  The host keeps it somewhere else. It is the way out if the main key is lost or stolen. The host
+  then needs a new full address.
+
+| Stolen | The thief can | What ends it |
+| --- | --- | --- |
+| The app's data | Open first messages to the cards of that time, and answer as the host | A cancel notice that the guest sees, or 35 days at most. Recorded messages stay readable. |
+| The main key | Make cards that pass the full address and the lists | Only the give-up notice, for guests who see it |
+
+**A website that works with the thief can hide a notice.** Then only a current list helps.
+
+### Private cards
+
+The host can make a card for one person they already know, and hand over the file. It is never on the
+website. It has its own keys, mailboxes and limit, so a flood on the public card does not reach it. A
+host has at most 20 at a time. It is an extra: a stranger never needs one. Whoever is found with the
+file can be linked to the host, and the app says so.
 
 ### Repeats and restarts
 
@@ -176,9 +207,9 @@ Each change applies to mode 2 only.
 | Lock a join request with a mode of HPKE, the public-key locking standard, that needs the invitation's secret. Replace the decision before using another mode or granting more than one local Welcome deposit. | [ADR 0014](0014-use-hpke-psk-and-a-local-welcome-deposit-for-phase-1.md#upgrade-and-removal-conditions) | There is no secret, so locking uses HPKE base mode, which needs only the reader's public key. Each person gives the other the right to drop off messages for the whole chat. |
 | Bind a request to an invitation ID and its challenge | [ADR 0009](0009-bind-admission-to-the-mls-key-package.md#decision) | It names the exact card and carries its own request ID |
 | Use up an invitation when a member joins. Reuse needs explicit counters and policy. | [ADR 0008](0008-use-an-inviter-owned-transactional-invitation-lifecycle.md#consequences) | A card is not used up. Each request is, and it leads to at most one chat. |
-| Sign with a key made for one invitation, not a long-lived one | [ADR 0007](0007-sign-capability-invitations-with-ed25519.md#a-long-lived-device-or-external-identity-key) | The signing key stays when a card is renewed, so full addresses and lists keep working. It is never a member's key inside a chat. |
+| Sign with a key made for one invitation, not a long-lived one | [ADR 0007](0007-sign-capability-invitations-with-ed25519.md#a-long-lived-device-or-external-identity-key) | The main key stays when a card is renewed, so full addresses and lists keep working. It signs no card and no answer. Each card has its own short-lived key. None of them is a member's key inside a chat. |
 | A restart abandons a request that was waiting for approval. The guest must send a new one. | [ADR 0023](0023-use-restartable-durable-capability-authorization-shadows.md#durable-authorization-shadow), [ADR 0022](0022-use-a-provider-neutral-approval-context.md#amendment-bind-one-answer-to-one-live-review) | The host saves the waiting message and reviews it afresh. It never saves a review, an acceptance to use later or the power to add a member. |
-| One waiting request for each invitation. At most 8 live attempts, and at most 8 remembered for each invitation. | ADR 0022 and ADR 0023, in the same sections | One card may have many waiting messages, up to 200 for the host in all. Each has its own review. The host remembers at most 100,000 requests for each card. The limits of 8 do not count any of these. |
+| One waiting request for each invitation. At most 8 live attempts, and at most 8 remembered for each invitation. | ADR 0022 and ADR 0023, in the same sections | One card may have many waiting messages, up to 200 for a public card and 20 for a private one. Each has its own review. The host remembers at most 100,000 requests for each card. The limits of 8 do not count any of these. |
 
 ## Rules that stay
 
@@ -205,27 +236,30 @@ Each change applies to mode 2 only.
   specification and a formal model first.
 - Approval, locking and storage work only with a secret invitation today. Mode 2
   needs new code for each.
-- **A small flood can stop every card.** Anyone can write to a public card. The 200
-  waiting messages are counted over all of the host's cards. So 200 valid messages,
-  about 3 MB, stop collection on every card, new ones included, until the host clears
-  them. The app offers one action that ignores every waiting message. It erases them,
-  keeps their records and sends nothing. Real messages among them are lost, and
-  anyone can fill the places again at once.
-- **A larger flood can stop one card for good.** Filling its 100,000 records takes
-  about 1.5 GB at 15,000 bytes a message. The card then collects nothing more, and
-  messages still waiting in its mailboxes are not read. A new card has its own
-  records, but shares the 200 places.
+- **A small flood can stop a public card.** Anyone can write to it. 200 valid messages, about 3 MB,
+  stop collection on that card until the host clears them. Other cards go on. The app offers one
+  action that ignores every waiting message of a card. It erases them, keeps their records and sends
+  nothing. Real messages among them are lost, and anyone can fill the places again at once.
+- **A larger flood can stop one card for good.** Filling its 100,000 records takes about 1.6 GB at
+  15,512 bytes a message. The card then collects nothing more, and messages still waiting in its
+  mailboxes are not read. A new card has its own records and places, and can be flooded too.
 - A flood can also fill a mailbox itself. A SimpleX queue holds
-  [128 messages by default](../plans/PUBLIC_CARD_CHAT.md#flooding).
+  [128 messages by default](../plans/PUBLIC_CARD_CHAT.md#flooding). That needs no valid message, and
+  turns real people away. Each message has 512 bytes to spare, and each mailbox on a card says what it
+  asks for, so that a puzzle can come later. This version asks for nothing.
 - A lookalike site can publish its own valid card. Only a trusted list helps, and
   only if the guest notices that it is missing.
-- If the signing key is stolen, a swapped card signed with it still matches the
-  full address and the list.
+- If a card key or the main key is stolen, a swapped card made with it still matches the
+  full address and the list, until the guest's app sees a [notice](#a-stolen-key).
+- **The second look tells the website that a guest is about to join.** Someone who runs or watches
+  both the website and a mailbox can match the two by time.
+- The host has one more thing to keep safe, and one more to lose. Without the main key and the give-up
+  notice, an address can neither get new cards nor be ended.
 - **A full address protects only if the guest got it from somewhere they trust other than the
   website that it checks.** A website that gives a false card can also show the full address that
   fits it.
-- The signing key links the host's cards to each other.
-- **A guest can show others what the host wrote.** The signing key signs the statement, and
+- The main key links the host's cards to each other, private ones too.
+- **A guest can show others what the host wrote.** The card key signs the statement, and
   the statement names the host's member key for that chat. That key signs every MLS message
   ([RFC 9420 section 6.1](https://www.rfc-editor.org/rfc/rfc9420#section-6.1)). So a guest who
   keeps the statement, an opened message with its signature and the full group context that the
@@ -235,41 +269,38 @@ Each change applies to mode 2 only.
 - An opening key can live for up to 21 days by a correct clock, and
   [longer by a wrong one](#a-wrong-clock). Until its last copy or backup is gone, someone who
   has it can open first messages that they had recorded.
-- **Someone who copies the host's device or the app's data, and can open the copy, gets the
-  signing key, the opening keys and the mailbox rights together.** They can collect first
-  messages and answer as the host through the real card, and every check of the guest passes.
-  The host may see nothing. A backup or snapshot is such a copy.
-- **Making a new card does not stop that thief on the old one.** The old card works until its
-  end, and for up to 7 days more for requests already sent. Recorded first messages to the old
-  cards stay readable for as long as the copy exists. After that time the thief needs a way to
-  give guests a false card, such as the website, its domain or a certificate for it. A new
-  address with a new signing key protects the guests who use the new full address, or a current
-  list that names the new key. With only the new short address, the website can still swap the
-  card. Those who hold the old full address stay exposed, and nothing tells them. The
-  [format specification](../specs/PUBLIC_CARD_V1.md#a-copy-of-everything-that-the-hosts-app-saves)
-  has the details.
-- **The host can [destroy a card early or give up an
-  address](../specs/PUBLIC_CARD_V1.md#destroying-a-card-early), but only in their own app.** The app
-  destroys the keys and asks the mailboxes to close. The card's file cannot be recalled. Guests can
-  still accept it until its end, are not told, and get no answer.
+- **Someone who copies the host's device or the app's data, and can open the copy, gets the card
+  keys, the opening keys and the mailbox rights together,** but not the main key, unless it was plugged
+  in. They can collect first messages and answer as the host through the real card, and every check of
+  the guest passes until the guest's app sees a cancel notice. The host may see nothing. A backup or
+  snapshot is such a copy. The [format
+  specification](../specs/PUBLIC_CARD_V1.md#a-copy-of-everything-that-the-hosts-app-saves) has the
+  details.
+- **The host can also [destroy one card early](../specs/PUBLIC_CARD_V1.md#destroying-a-card-early)
+  without the main key, but only in their own app.** The card's file cannot be recalled. Guests can
+  still accept it until its end, are not told, and get no answer. This does not stop a thief who has
+  copied the card's keys.
 
 ## For the owner to decide
 
 This record chooses none of these. The
 [format specification](../specs/PUBLIC_CARD_V1.md#for-the-owner-to-decide) says what holds today.
 
-- An offline main key that certifies a short-lived key for each card, and a way to retire a
-  key or a card
+- The numbers for the main key, card keys, waiting messages and private cards
 - An opening key for each day, instead of one for up to 21 days
 - Whether a chat should be deniable. The signed statement prevents that.
 - A key update right after joining, and regular ones after that
 - The time from the signed Tor directory, which the app's Tor client fetches anyway
-- Limits for each card instead of for all cards, or a cost for each first message
+- A cost for each first message
 - A wait of the app's own, between the person's confirmation and the fetch of the card
 - A guest's keys only in memory for up to 7 days, or saved under a passphrase
 
 ## Alternatives considered
 
+- **One long-lived key that signs every card and answer.** Simpler, and this record had it first. One
+  copy of the host's data then lets a thief answer as the host for good, and nobody is told.
+- **Cancel by time instead of by number.** A wrong clock on either side could then bring a stolen key
+  back.
 - **Keep requiring a secret invitation and a comparison.** People who already
   have a private channel and a second one do not need us.
 - **Refuse a card that only a website vouches for.** Safer, but a short address

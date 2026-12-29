@@ -1,0 +1,14 @@
+(* Scenario 9: the attacker has the main key. The website is hostile, the
+   guest typed the full address and looks for a cancel notice both times. Run with
+   -lib primitives -lib bindings -lib protocol. *)
+
+let Guest(pkM: pkey) =
+  in(c, card: bitstring); GuestFull(card, fp(pkM), LOOK, LOOK).
+
+process
+  new skM: skey;
+  out(c, spk(skM));
+  out(c, skM);
+  ((! new skC: skey; new skO: xskey; HostCard(skM, skC, skO, NEW))
+   | HostCancel(skM)
+   | (! Guest(spk(skM))))

@@ -1,0 +1,16 @@
+(* Scenario 7: the attacker has the card key and opening key of every OLD
+   card. The host cancelled them and made NEW cards, whose keys are safe. The
+   website is hostile, the guest typed the full address, and it sees the
+   cancel notice when it fetches the card. Run with
+   -lib primitives -lib bindings -lib protocol. *)
+
+let Guest(pkM: pkey) =
+  in(c, card: bitstring); GuestFull(card, fp(pkM), LOOK, NO_LOOK).
+
+process
+  new skM: skey;
+  out(c, spk(skM));
+  ((! new skC: skey; new skO: xskey; out(c, (skC, skO)); HostCard(skM, skC, skO, OLD))
+   | (! new skC: skey; new skO: xskey; HostCard(skM, skC, skO, NEW))
+   | HostCancel(skM)
+   | (! Guest(spk(skM))))
