@@ -17,8 +17,8 @@ nothing about a program. No program exists yet.
 
 ## Results
 
-ProVerif 2.05, run on 2026-12-28. Each run took 5 to 37 seconds on an Apple
-silicon laptop, with four runs at once. Every result matches
+ProVerif 2.05, run on 2026-12-28. Each run took 26 to 189 seconds on a busy Apple
+silicon laptop, with seven runs at once. Every result matches
 [expected.txt](expected.txt). The numbers in brackets are the queries in
 [protocol.pvl](protocol.pvl).
 
@@ -34,7 +34,7 @@ silicon laptop, with four runs at once. Every result matches
 | The "ready" that the host opens comes from that request's guest, with all 15 values the same (9) | holds | attack found | holds |
 | Anyone can write a first message (10), expected | trace found | trace found | trace found |
 | Sanity: a guest and the host finish (11) and the host opens "ready" (12) | reachable | reachable | reachable |
-| Run time, seconds, over all runs so far | 7 to 13 | 23 to 37 | 6 to 13 |
+| Run time, seconds | 34 | 189 | 37 |
 
 The first five rows are the work plan's table, with its last row split in two.
 "Card's owner" means the owner of the address that the guest typed. The first
@@ -67,16 +67,16 @@ No single query covers it.
 
 1. The host makes its card and the website receives it.
 2. The attacker makes its own card for the same site and name, with its own
-   signing key, opening key and mailboxes, signed by its own key.
+   main key, card key, opening key and mailboxes.
 3. The guest types the short address. The website gives the guest the
    attacker's card. C4 passes, because site and name match. C5 passes, because
-   the signature matches the key inside the card. Nothing else ties the card
+   both signatures match the keys inside the card. Nothing else ties the card
    to the host.
 4. The guest locks its first message to the attacker's opening key. The
    attacker opens it and reads the text, the request ID, the KeyPackage and the
    reply key (query 1).
 5. The attacker answers as if it were the host: a new group with the guest's
-   KeyPackage, and a statement signed by its own key. R2 to R8 pass, because
+   KeyPackage, and a statement signed by its own card key. R2 to R8 pass, because
    the guest checks the statement against the card that it used. The guest
    joins a chat whose key the attacker made (queries 2 and 4).
 6. The attacker writes to the real host through the real card, with the
@@ -89,7 +89,7 @@ No single query covers it.
 Query 13 fails in a similar way. After step 4, the attacker puts the guest's
 KeyPackage into a request of its own, and the host adds it there.
 
-The full address stops this at C6. The attacker's card has another signing key,
+The full address stops this at C6. The attacker's card has another main key,
 so its fingerprint differs from the one that the guest typed. The model treats
 the fingerprint as ideal: no other key has the same one. **It also assumes that the
 typed fingerprint is the honest host's,** so that the guest did not get the full address
@@ -129,17 +129,17 @@ show what the wrong belief leads to.
 
 The signed statement decides a result in these runs, so they are evidence that
 R4 is needed. It also decides one with a hostile website and a full address when
-C5 is removed, as [what each result rests on](#what-each-result-rests-on) shows.
+the card signature check of C5 is removed, as [what each result rests on](#what-each-result-rests-on) shows.
 [opening-key-stolen.pv](opening-key-stolen.pv) gives the attacker every card's
-opening key as soon as it is made. The main model leaves key theft out. The
+opening key as soon as it is made. The card keys and the main key are safe. The
 website is honest and the address is short.
 
-| Run | 1 | 2 | 3 | 4 | 8 | 9 | 13 | Run time, seconds, over all runs so far |
+| Run | 1 | 2 | 3 | 4 | 8 | 9 | 13 | Seconds |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Every check, as in the spec | attack | holds | attack | **holds** | attack | attack | attack | 21 to 23 |
-| No Welcome digest | attack | holds | attack | holds | attack | attack | attack | 15 to 18 |
-| No first message digest | attack | holds | attack | **attack** | attack | attack | attack | 24 to 27 |
-| No statement signature (a removal from a copy, not kept) | attack | **attack** | attack | **attack** | attack | attack | attack | 22 |
+| Every check, as in the spec | attack | holds | attack | **holds** | attack | attack | attack | 116 |
+| No Welcome digest | attack | holds | attack | holds | attack | attack | attack | 78 |
+| No first message digest | attack | holds | attack | **attack** | attack | attack | attack | 141 |
+| No statement signature (a removal from a copy, not kept) | attack | **attack** | attack | **attack** | attack | attack | attack | 108 |
 
 Queries 5 to 7 are as in every run, and 10 to 12 find their traces. The thief
 reads first messages, and can write to the host with a guest's request ID or
@@ -175,6 +175,47 @@ open that answer first, and only the guest can. So with the other checks in
 place, the Welcome digest adds no binding in this model that is not already
 there. The model does not look at theft of the guest's own keys.
 
+### Stolen keys and cancelling
+
+Five more scenarios give the attacker other keys, each from the moment it is made.
+The host's **main key** signs a certificate for each card key. A **cancel notice** is the main
+key's signature that older card keys no longer count.
+
+| Stolen, and what the guest sees | 1 | 2 | 3 | 4 | 8 | 9 | 13 | Seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Card keys](card-key-stolen.pv). Honest website, short address. | holds | holds | holds | holds | holds | holds | holds | 37 |
+| [Card keys and opening keys](host-data-stolen.pv). Honest website, short address, no notice. | attack | **attack** | attack | **attack** | attack | attack | attack | 154 |
+| [The same for OLD cards](cancelled-before-writing.pv). Hostile website, full address. Notice seen **before writing**. | holds | holds | holds | holds | holds | holds | holds | 92 |
+| [The same for OLD cards](cancelled-before-joining.pv). Hostile website, full address. Notice seen **only before joining**. | attack | **holds** | attack | **holds** | attack | attack | attack | 182 |
+| [Main key](main-key-stolen.pv). Hostile website, full address. Notice seen both times. | attack | attack | attack | attack | attack | attack | attack | 163 |
+
+Queries 5 to 7 are as in every run, and 10 to 12 find their traces.
+
+- **A card key alone** changes nothing with an honest website. The thief can sign a statement, but
+  does not know the reply key or the request ID, so no guest opens its answer. With a website that
+  gives out false cards the thief can put its own opening key in a card. Then every result is as
+  with a short address. That was not run by itself.
+- **Everything that the app saves** lets the thief open the first message, answer as the host, and
+  write to the host in the guest's place. That is what the spec says.
+- **A notice seen before writing** stops all of it, with a hostile website and the thief together.
+  The guest writes only to a card that was made after the cancel.
+- **A notice seen only before joining** comes too late for the first message. The thief has read it,
+  and can use what it says to write to the host. But the guest joins no false chat (query 4), and
+  nobody else can read the chat that it joins (query 2).
+- **The main key** gives the thief everything, although this guest looks for a notice both times. The
+  thief signs a certificate with a number that no notice cancels. A guest who does not look checks less,
+  and was not run. The give-up notice ends this. It is not in the model: a guest who sees one stops, so
+  there is nothing more to check.
+
+**How a notice is modelled.** Numbers are two constants: OLD for every number that the notice
+cancels, and NEW for the rest. "Sees the notice" means that this guest goes on only with a valid notice
+that allows its card's number. A guest who saw none and went on is a guest who does not look, as in the
+other runs. So these runs show what a notice does once it is seen. **They do not show that a guest will
+see it.** A hostile website can hold it back, and then only a list helps.
+
+In the two cancel scenarios the host still answers requests to OLD cards, although the spec has it
+finish them. That gives the attacker more, not less.
+
 ## What each result rests on
 
 To find out which checks the results depend on, I removed checks from a copy of
@@ -187,10 +228,14 @@ says nothing about what the model leaves out.
 
 | Check removed | Runs | What changed |
 | --- | --- | --- |
-| C5, card signature: the `checksign(csig, ...)` line in `GuestShort` and `GuestFull` | honest, hostile full | Hostile full: 1, 3, 8, 9 and 13 become attacks. 2 and 4 still hold. Honest: nothing. |
-| C5 and R4's statement signature together | hostile full | 1 to 4, 8, 9 and 13 become attacks |
-| C5 and R4's first message digest together | hostile full | The same as with C5 alone removed: 2 and 4 still hold |
-| C6, fingerprint: the `fp(cpk) = typedFp` line | hostile full | Every result becomes the same as with a short address |
+| C5, card signature: the `checksign(csig, ...)` line in `GuestShort` and `GuestFull` | honest, hostile full, stolen card key | Hostile full: 1, 3, 8, 9 and 13 become attacks. 2 and 4 still hold. The other two: nothing. |
+| C5, certificate signature: the `checksign(certSig, ...)` line in both | honest, hostile full | Hostile full: 1 to 4, 8, 9 and 13 become attacks. Honest: nothing. |
+| C5, both signatures together | hostile full | The same as with the certificate signature alone removed |
+| C5, card signature, and R4's statement signature together | hostile full | 1 to 4, 8, 9 and 13 become attacks |
+| C5, card signature, and R4's first message digest together | hostile full | The same as with the card signature alone removed: 2 and 4 still hold |
+| C5, certificate signature, and R4's statement signature together | hostile full | The same as with the certificate signature alone removed |
+| C6, fingerprint: the `fp(mpk) = typedFp` line | hostile full | Every result becomes the same as with a short address |
+| C9 and L, looking for a notice: the `look` rule in [`primitives.pvl`](primitives.pvl) accepts any file | both scenarios with a cancelled key | Seen before writing: 1 to 4, 8, 9 and 13 become attacks. Seen only before joining: 2 and 4 become attacks, and the rest were attacks already. |
 | R4, statement signature: the `checksign(ssig, ...)` line | honest, hostile short, hostile full, stolen opening key | Stolen opening key: 2 and 4 become attacks. The other three: nothing. |
 | R4, first message digest: [break 2](break-first-message-digest.pvl) | honest, hostile full, stolen opening key | Stolen opening key: 4 becomes an attack. The other two: nothing. |
 | R4, Welcome digest: [break 1](break-welcome-digest.pvl) | honest, hostile full, stolen opening key | No run |
@@ -213,12 +258,18 @@ answer to a reply key that it does not know, and cannot make a Welcome for an
 init key that it does not know. That is why removing the statement signature, the GroupInfo check, the
 KeyPackage signature or the answer `info` items changes nothing there. In the
 hostile full address column, the first message stays private because of C5 and
-C6. Without C5, the attacker serves a card with the host's signing key but its
+C6. Without the card's signature, the attacker serves a card with the host's certificate but its
 own opening key, and reads the first message: queries 1, 3, 8, 9 and 13 fail.
+Without the certificate's signature, it writes a certificate itself, for the host's main key and
+its own card key. Then it can also sign the statement, so queries 2 and 4 fail too.
 Without C6, it serves its own card, and every result is the same as with a
 short address.
 
-**What the signed statement adds.** R4 checks the statement with the signing key
+**What looking for a notice adds.** Nothing else in the model stops a thief who has everything
+that the app saved. With the look removed, both cancel scenarios give the same results as
+the theft without a notice.
+
+**What the signed statement adds.** R4 checks the statement with the card key
 in the guest's card. With an honest website or a full address, that key is the
 host's, and R4 is a second layer for queries 2 and 4. Either layer alone keeps
 them true in these runs: a private first message without R4, or R4 when someone
@@ -228,7 +279,7 @@ key can be the attacker's, and R4 does not help.
 R4 decides a result only when someone else knows what is in the first message.
 With a stolen opening key, query 4 needs both the statement signature and the
 first message digest, and query 2 needs the signature. In the hostile full
-address column with C5 removed, the statement signature keeps queries 2 and 4
+address column without the card's signature, the statement signature keeps queries 2 and 4
 true, and the first message digest is not needed there. Removing only the
 GroupInfo check, only the KeyPackage signature or only the Welcome digest
 changes no result in any run above.
@@ -312,6 +363,9 @@ For a break, replace `bindings` with the name of a break file, without `.pvl`.
 | [website-hostile-short.pv](website-hostile-short.pv) | The attacker gives the guest any card. The guest typed the short address. |
 | [website-hostile-full.pv](website-hostile-full.pv) | The same, but the guest typed the full address |
 | [opening-key-stolen.pv](opening-key-stolen.pv) | Honest website, but the attacker has every opening key: the runs that show what R4 does |
+| [card-key-stolen.pv](card-key-stolen.pv), [host-data-stolen.pv](host-data-stolen.pv) | Honest website, but the attacker has every card key, or every card key and opening key |
+| [cancelled-before-writing.pv](cancelled-before-writing.pv), [cancelled-before-joining.pv](cancelled-before-joining.pv) | The attacker has all keys of older cards and runs the website. The guest sees the cancel notice, early or late. |
+| [main-key-stolen.pv](main-key-stolen.pv) | The attacker has the main key and runs the website |
 | [expected.txt](expected.txt) | The expected result of every query in every run |
 | [run.sh](run.sh) | Runs everything and compares |
 
@@ -321,8 +375,8 @@ above.
 
 ## How the model works
 
-**Parties.** There is one honest host. It has one address and one signing
-key, and makes any number of cards. Each card has a new opening key and two new
+**Parties.** There is one honest host. It has one address and one main
+key, and makes any number of cards. Each card has a new card key, a new opening key and two new
 mailboxes, as after a renewal. One honest host is enough for these queries:
 each one is about the host at the address that the guest typed. Any other host
 is played by the attacker, with keys and cards of its own. Two honest hosts,
@@ -407,11 +461,12 @@ has no way to express, such as a wrong length, that check is left out.
 | ---: | --- | --- | --- |
 | 0–6 | Version, type, suites, mode, application, transport | Simplified: one constant | Not tested |
 | 7, 8 | Site, name | Modelled: the honest host's constants. C4 compares them. | Not tested |
-| 9 | Signing key | Modelled. C5 checks the signature with it. C6 compares its fingerprint. | Yes: C5 and C6 carry the hostile full address column |
+| 9 | Certificate: site, name, main key, card key, number, signature | Modelled, except its dates and fixed positions. C5 checks its signature. C6 compares the main key's fingerprint. The number is one of two constants. | Yes: its signature and C6 carry the hostile full address column. The number: yes, in the two cancel scenarios. |
 | 10 | Opening key | Modelled, new for every card | Not tested |
 | 11 | Mailboxes | Simplified: exactly two, each an opaque public value | Yes, through the mailbox digest: break 3 |
 | 12, 13 | Start, end | Modelled as public values in the signed card. Time checks left out. | Not tested |
-| 14 | Signature | Modelled, with the card label | Yes: C5 carries the hostile full address column |
+| 14 | Notices | Left out of the card. The guest gets the notice from the network, which is the same for the check. | Yes, in the two cancel scenarios |
+| 15 | Signature | Modelled, by the card key with the card label | Yes: C5 carries the hostile full address column |
 | — | Card digest | Modelled: digest of the whole card | Not tested |
 
 ### First message
@@ -442,12 +497,12 @@ has no way to express, such as a wrong length, that check is left out.
 | 8 | Welcome digest | Modelled. R4 compares it. Break 1 removes it. | No run |
 | 9 | Group ID | Modelled. R8 compares it. The all-zeros rule is left out. | Not tested |
 | 10 | Epoch | Modelled as the constant 1, compared in R5 and R8 | Not tested |
-| 11 | Host's member signature key | Modelled. R5 refuses the guest's own key and the card's signing key. R8 compares it. The decoding rules are left out. | Not tested |
+| 11 | Host's member signature key | Modelled. R5 refuses the guest's own key, the card key and the main key. R8 compares it. The decoding rules are left out. | Not tested |
 | 12 | Guest's member signature key | Modelled. R5 and R8 compare it with the guest's own key. | Not tested |
 | 13 | Host's chat mailbox | Modelled as an opaque public value. R5 refuses the guest's own mailbox. Kind rules left out. | Not tested |
 | 14 | Reader key | Modelled. R5 refuses the guest's own reply key. The X25519 rule is left out. | Not tested |
 | 15 | End time | Modelled. R5 compares it with the request's end time. Time checks left out. | Not tested |
-| 16 | Signature | Modelled, by the card's signing key with the statement label | Yes, only with a stolen opening key, or with C5 removed |
+| 16 | Signature | Modelled, by the card key with the statement label | Yes, only with a stolen opening key, or with C5 removed |
 
 ### HPKE `info`
 
@@ -469,24 +524,26 @@ has no way to express, such as a wrong length, that check is left out.
 
 ### Checks left out entirely
 
-C0 (reading the address), C1 and C2 (two fetches), C7 (card dates), C8 (X25519
-rule), C9 (lists), C10 and every rule about mailbox kinds, S4 and S5 (the wait),
+C0 (reading the address), C1 and C2 (two fetches), C7 (dates of the card and its certificate), C8
+(X25519 rule), C9 for lists, C10 and every rule about mailbox kinds, S4 and S5 (the wait),
 H1 (size), H5 (dates), H6 (text), A0, A2, the host's own fetch of its card (W1
-to W5), retries, restarts and the limits of 200 and 100,000.
+to W6), a guest who cannot look and joins anyway, private cards, retries, restarts and the limits of
+200, 20 and 100,000.
 
 ## What the model leaves out
 
 - Timing: when objects are sent, how long a step waits, and what timing shows
   to someone watching.
-- Sizes: the 15,000-byte object, padding, and every length limit.
+- Sizes: the 15,512-byte message, the 512 bytes beside the object, padding, and every length limit.
 - Real MLS. MLS here is one chat key and a few signatures.
 - Real HPKE, Ed25519, SHA-256 and the 120-bit fingerprint. All are ideal.
 - Clocks: every start, end and expiry check, and clocks that differ.
 - Storage: atomic saves, restarts and records that expire. Accept once is an
   assumption, described above.
-- Key theft, except in the stolen opening key runs. In those, the signing key is safe.
-  Theft of the signing key, of everything that the host's app saves, and of the guest's
-  own keys was not run.
+- Key theft, except in the [stolen opening key](#a-stolen-opening-key-the-evidence-for-r4) and
+  [other stolen key](#stolen-keys-and-cancelling) runs. Theft of the guest's own keys was not run,
+  and neither was theft of the rights to the mailboxes. The attacker runs every mailbox anyway.
+- When a key is stolen. The thief has it from the start, and "after the cancel" means another card.
 - A second honest host. There is only one.
 - Denial of service: floods, full mailboxes and dropped objects. The attacker
   can always stop a chat from starting.

@@ -26,9 +26,16 @@ website-honest         break-mailbox-digest        true  true  true  false true 
 website-hostile-full   break-mailbox-digest        true  true  true  false true true true false false false false false false
 #
 # The attacker has every opening key (key theft). Of the runs in this file,
-# these are the only ones in which the statement's signature and digests
+# these three are the only ones in which the statement's signature and digests
 # decide a result.
 # Every row was written down before the run that it describes.
 opening-key-stolen     bindings                    false true  false true  true true true false false false false false false
 opening-key-stolen     break-welcome-digest        false true  false true  true true true false false false false false false
 opening-key-stolen     break-first-message-digest  false true  false false true true true false false false false false false
+#
+# Stolen keys and cancelling. The attacker has the keys that the scenario names.
+card-key-stolen        bindings                    true  true  true  true  true true true true  true  false false false true
+host-data-stolen       bindings                    false false false false true true true false false false false false false
+cancelled-before-writing bindings                  true  true  true  true  true true true true  true  false false false true
+cancelled-before-joining bindings                  false true  false true  true true true false false false false false false
+main-key-stolen        bindings                    false false false false true true true false false false false false false

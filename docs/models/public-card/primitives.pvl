@@ -27,7 +27,7 @@ fun seal(xpkey, bitstring, bitstring, nonce): bitstring.
 reduc forall sk: xskey, info: bitstring, m: bitstring, e: nonce;
   open(sk, info, seal(xpk(sk), info, m, e)) = m.
 
-(* SHA-256 digest, the 120-bit fingerprint of a signing key, the MLS
+(* SHA-256 digest, the 120-bit fingerprint of a main key, the MLS
    confirmation value that the GroupInfo signature covers, and an MLS
    PrivateMessage under the chat key. All ideal. *)
 fun H(bitstring): bitstring.
@@ -37,16 +37,39 @@ fun menc(key, bitstring): bitstring.
 reduc forall k: key, m: bitstring; mdec(k, menc(k, m)) = m.
 
 (* Signature labels and HPKE info labels. *)
-const L_CARD, L_STMT, L_FM, L_ANS, L_CHAT: bitstring.
+const L_CARD, L_STMT, L_FM, L_ANS, L_CHAT, L_CERT, L_NOTICE: bitstring.
 (* MLS's own labels: KeyPackage, GroupInfo, Welcome and message signatures. *)
 const L_KP, L_GI, L_WELCOME, L_MSG: bitstring.
 (* The 8-byte common part of every info: suite, mode, application, transport. *)
 const COMMON: bitstring.
 (* The fixed leading positions of each object, one constant per object:
-   card 0-6, first message 0-4, answer 0-3, statement 0-5, envelope 0-1. *)
+   card 0-6, first message 0-4, answer 0-3, statement 0-5, envelope 0-1,
+   certificate 0-2, cancel notice 0-2. *)
 const CARD_FIXED, FM_FIXED, ANS_FIXED, STMT_FIXED, ENV_FIXED: bitstring.
+const CERT_FIXED, NOTICE_FIXED: bitstring.
 const EPOCH1, READY: bitstring.
 (* Stands in for a field that a deliberate break removes. *)
 const NO_FIELD: bitstring.
 (* The honest host's address, site and name, in normal form. Public. *)
 const SITE, NAME: bitstring.
+
+(* Certificate numbers. ProVerif cannot count well, so two constants stand for
+   all numbers: OLD for every number below the one in the host's cancel
+   notice, and NEW for that number and all above it. *)
+const OLD, NEW: bitstring.
+
+(* The look for a cancel notice (C9 and check L). Arguments: whether this guest
+   looks, what the network gave it, the main key in the card's certificate, and
+   the certificate's number. With LOOK it is true only for a notice by that
+   main key whose lowest number is the certificate's, so an OLD card never
+   passes a notice that says NEW. There is no rule for a guest who looked and
+   saw no notice: such a guest stops here, where the spec asks the person or
+   goes on. NO_LOOK stands for a guest who saw none and went on. *)
+const LOOK, NO_LOOK: bitstring.
+fun look(bitstring, bitstring, pkey, bitstring): bool
+reduc
+  forall x: bitstring, m: pkey, n: bitstring; look(NO_LOOK, x, m, n) = true
+  otherwise forall k: skey, n: bitstring;
+    look(LOOK, ((NOTICE_FIXED, SITE, NAME, spk(k), n),
+                sign(k, (L_NOTICE, (NOTICE_FIXED, SITE, NAME, spk(k), n)))),
+         spk(k), n) = true.

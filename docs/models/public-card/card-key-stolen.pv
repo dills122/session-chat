@@ -1,0 +1,10 @@
+(* Scenario 5: as scenario 1, but the attacker has every card key. The
+   opening keys and the main key are safe. Run with
+   -lib primitives -lib bindings -lib protocol. *)
+
+let Guest = get website(card: bitstring) in GuestShort(card, NO_LOOK, NO_LOOK).
+
+process
+  new skM: skey;
+  out(c, spk(skM));
+  ((! new skC: skey; new skO: xskey; out(c, skC); HostCard(skM, skC, skO, OLD)) | (! Guest))

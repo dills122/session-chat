@@ -72,7 +72,7 @@ invitation, second channel or code to compare.
 **Who vouches.** The website that serves the card always does. A full address makes a
 false card much harder if the guest got it from somewhere they trust other than that
 website. So does a current signed list that names this address. A thief of the host's
-signing key passes both. Trust authorities stay in scope as
+keys passes both, until the guest's app sees that the host cancelled them. Trust authorities stay in scope as
 publishers of such lists. The app names who vouched. It never says who a person is.
 **With only a website vouching, that website can swap the card and read the chat.**
 

@@ -1,0 +1,14 @@
+(* Scenario 8: as scenario 7, but the guest sees the cancel notice only at the
+   second look, just before it joins. Run with
+   -lib primitives -lib bindings -lib protocol. *)
+
+let Guest(pkM: pkey) =
+  in(c, card: bitstring); GuestFull(card, fp(pkM), NO_LOOK, LOOK).
+
+process
+  new skM: skey;
+  out(c, spk(skM));
+  ((! new skC: skey; new skO: xskey; out(c, (skC, skO)); HostCard(skM, skC, skO, OLD))
+   | (! new skC: skey; new skO: xskey; HostCard(skM, skC, skO, NEW))
+   | HostCancel(skM)
+   | (! Guest(spk(skM))))
